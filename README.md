@@ -174,6 +174,31 @@ Soft signals cannot stop a request on their own, however many fire or however lo
 | Probes API docs, admin and debug routes | skills, prompts | Scored only when your app answers 404, so routes you really serve cost nobody anything |
 | Browser disguise from Go and Python clients | recorded MITM proxy, scripts | Browser User-Agent without `Accept-Language` is flagged |
 
+## Keeping up with ARTEX
+
+This shield is only as good as its reading of ARTEX, and ARTEX changes. `.github/workflows/artex-watch.yml` runs every Monday: it clones ARTEX, and `tools/artex_watch.py` reads it as text (it never runs ARTEX code) and checks two things.
+
+- **Has anything the shield relies on changed?** It compares against `tools/artex_baseline.json`:
+  - the User-Agents: the harvester and spider, the update check, the assessment label, and the opening probe, which sets none and so sends Go's own;
+  - the pacing profiles, the jitter cap and the `Retry-After` handling (`egress/egress.go`);
+  - the harvest patterns (`skills/api-recon/scripts/harvest_static.py`);
+  - every path in the API recon wordlist (`skills/api-recon/wordlists/api.txt`);
+  - the opening probe (`server/target_fingerprint.go`): the paths it tries, in order, the requests it makes for each (a `HEAD`, then a `GET` only after a 405), what turns it on, and its time limits;
+  - the tools the Dockerfile installs, and whether the browser runs headless or hides `navigator.webdriver`.
+
+  Code the shield depends on but cannot reduce to a value (the backoff, the jitter, the endpoint extraction, the probe) is compared by a hash of its source.
+- **Does the shield still cover it?** Each User-Agent must match a signature, each pacing profile must trip the flood or cadence sensor and give up before the shield's `Retry-After`, and ARTEX's current harvest rules must still pick up every canary shape.
+
+If anything changed, it opens one issue labelled `artex-drift` that lists exactly what: each changed value before and after, each wordlist path or tool added or removed, each gap, and a link to the upstream diff. The issue is updated when the findings change, left alone while they stay the same, and closed when none are left. If ARTEX cannot be cloned at all, that is reported too.
+
+Once the shield is adjusted, record the new state and commit it:
+
+```bash
+git clone --depth 1 https://github.com/BaaRai/ARTEX /tmp/artex
+python tools/artex_watch.py check --artex /tmp/artex      # what changed
+python tools/artex_watch.py baseline --artex /tmp/artex   # accept it
+```
+
 ## Development
 
 ```bash
