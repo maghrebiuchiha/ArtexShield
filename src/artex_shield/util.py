@@ -1,6 +1,7 @@
 """Address, path and decoding helpers."""
 from __future__ import annotations
 
+import functools
 import ipaddress
 import json
 import os
@@ -79,6 +80,7 @@ def _wider(key: str) -> Optional[str]:
     return str(net.supernet(new_prefix=step)) if step else None
 
 
+@functools.lru_cache(maxsize=4096)     # asked on every request and every answer; parsing IPv6 takes ~14 µs
 def _track_key(ip: str) -> str:
     """IPv4 by address; IPv6 by /64, since one host owns the whole prefix."""
     try:

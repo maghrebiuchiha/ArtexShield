@@ -131,11 +131,14 @@ def _check(self, ip, method, path, query="", headers=None, body=None):
             request["headers"] = dict(headers)
         if body:
             request.update(_body(body))
-        rec["steps"].append({"at": _time(at), "request": request, "expect": _decision(d)})
+        expect = _decision(d)
+        if d.method != method.upper():         # a CORS preflight, or a method the matrix does not count
+            expect["method"] = d.method
+        rec["steps"].append({"at": _time(at), "request": request, "expect": expect})
     return d
 
 
-def _observe(self, ip, path, status, induced=False, content_type=""):
+def _observe(self, ip, path, status, induced=False, content_type="", method=""):
     rec = _recording(self)
     if rec is not None:
         step = {"at": _at(self), "observe": {"ip": ip, "path": path, "status": status}}
@@ -143,8 +146,10 @@ def _observe(self, ip, path, status, induced=False, content_type=""):
             step["observe"]["induced"] = True
         if content_type:
             step["observe"]["content_type"] = content_type
+        if method:
+            step["observe"]["method"] = method
         rec["steps"].append(step)
-    return _orig["observe"](self, ip, path, status, induced, content_type)
+    return _orig["observe"](self, ip, path, status, induced, content_type, method)
 
 
 def _client_check_reply(self, ip, query, headers=None, secure=False):
@@ -369,6 +374,7 @@ def patterns() -> Dict[str, Any]:
         "recon_paths": src(sig.RECON_PATHS),
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
+        "matrix_methods": list(sig.MATRIX_METHODS),
         "odd_methods": sorted(sig.ODD_METHODS),
         "soft_methods": sorted(sig.SOFT_METHODS),
         # Paths, not patterns: matched exactly against the normalised path.

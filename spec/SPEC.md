@@ -23,8 +23,8 @@ A case starts a fresh shield with the default config (below) overridden by `conf
 
 | Step | Do | Check |
 | --- | --- | --- |
-| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given |
-| `{"at", "observe": {ip, path, status, induced?, content_type?}}` | feed back the status (and `Content-Type`) the app answered with | nothing |
+| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased |
+| `{"at", "observe": {ip, path, status, induced?, content_type?, method?}}` | feed back the status (and `Content-Type`) the app answered with, for a request with this decision `method` | nothing |
 | `{"at", "client_check": {ip, query, headers?, secure?}, "expect": {status, headers}}` | answer the client check endpoint (see "Client check") | `status` equal; `headers` equal, in order, as `[name, value]` pairs |
 | `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it) | whether one was lifted |
 | `{"at", "expect_blocklist": [...]}` | list active blocks | the networks, sorted |
@@ -49,7 +49,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `throttle_score` / `block_score` | 50 / 100 | `enum_ignore_prefixes` | `[]` |
 | `half_life` | 600 s | `enum_ignore_extensions` | js mjs css map png jpg jpeg gif svg webp avif ico woff woff2 ttf otf eot mp3 mp4 webm |
 | `block_ttl` / `max_block_ttl` | 3600 / 86400 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
-| `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | | |
+| `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
@@ -72,6 +72,8 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 
 In this order; the first that applies decides.
 
+Whatever it decides, the decision carries `method`, which the adapter passes on to `observe` with the answer: the request's method upper-cased (as Python's `str.upper`) if it is one of `matrix_methods` in `patterns.json` (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS), and empty for any other method and for a CORS preflight, an `OPTIONS` request with both an `Origin` and an `Access-Control-Request-Method` header (any value).
+
 1. **Allowlisted:** address in `allow_cidrs`: pass, score 0, no hits. Otherwise, path under `exempt_paths`: whole segments, and never a path that climbs at any decoding depth, where a segment climbs when, cut at its first `;` or NUL, it starts with `..` and holds only dots and spaces (`..`, `..;jsessionid=1`, `...`; not `..x`). If the address is blocked (in either mode): `block`, score = `block_score`, hits `["blocklist"]`, nothing scored. Otherwise pass, score 0, no hits.
 2. **Unidentified:** see above.
 3. **Assessment label:** a User-Agent with `ARTEX-Assessment/<version>`.
@@ -86,6 +88,7 @@ In this order; the first that applies decides.
    - `score_induced` turns this step off.
 8. **Score the client.**
    - Decay the score (below).
+   - If `method` is not empty, GET or HEAD, and `method_matrix_threshold` is not 0, begin watching this path's methods (see "After the app answers") unless they are watched already.
    - Count each soft signal at most once per `half_life` per label; a repeat inside that window is dropped from the hits.
    - Add the volume and cadence signals, and the client check's (see "Client check").
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
@@ -98,12 +101,13 @@ In this order; the first that applies decides.
      - `retry_after = max(retry_after, ceil(half_life × log2(score / throttle_score)) + 1)`, and the client is "told to wait" until then.
    - **Otherwise:** `pass`, which clears any wait.
 
-**After the app answers** (`observe`), only 404s count, apart from one thing: with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. 404s are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
+**After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
 
 - `recon:probe-404` (25) and the missing dump or backup names (`decoy:sensitive-file-probe`, 60) score on every hit.
 - A path counts toward enumeration only the first time it is missing for this client, and again after a `half_life` without asking for it. Paths under `enum_ignore_prefixes` or with `enum_ignore_extensions` never count. 15 counted paths within 60 s add `behavior:path-enumeration` (40) and reset the count.
 - Each counted path beyond `slow_enum_budget` within `slow_enum_window` adds `behavior:slow-enumeration` (10).
 - A normalised path that is exactly one of `wordlist_paths` in `patterns.json` (ARTEX's API recon wordlist, less `/`, `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt`), and is not under `enum_ignore_prefixes` or with an `enum_ignore_extensions` extension, is remembered once for this client with the time it was first missing. Entries older than `wordlist_window` are forgotten first. When `wordlist_threshold` different ones are remembered, `artex:api-wordlist` (60) is added and they are all forgotten. This is independent of the enumeration count above: the same 404 can feed both. A block does not clear them. `wordlist_threshold` 0 turns it off.
+- **Method matrix**, for an answer with a `method` (upper-cased, and one of `matrix_methods`) while `method_matrix_threshold` is not 0. A client has a list of watched paths, oldest first, at most 64; each is a normalised path, when watching it began, and two sets of methods: answered and turned down. Before each look at the list, entries older than `method_matrix_window` are dropped. A 404, 405 or 501 turns the method down: it begins watching the path if it is not watched (dropping the oldest entry when 64 are held), and adds the method to its turned-down set. Any other status adds the method to the answered set of a path already watched, and does nothing otherwise. Then, for that path, *tried* is the number of methods in either set and *down* the number turned down and never answered; if tried ≥ `method_matrix_threshold` and 2 × down > tried, `behavior:method-matrix` (40) is added and the path is no longer watched. A block does not clear the list. Step 8 of deciding begins watching for a method that is not GET or HEAD, so that the methods a REST client uses are known as answered before it deletes what it made.
 - A score reaching `block_score` here blocks, as above.
 
 **Decay:** `score × 0.5^(elapsed / half_life)`, applied to the hard and soft parts alike; a total under 0.5 becomes 0.
@@ -126,6 +130,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `ua:headless-browser` | 40 | soft |
 | `tls:denylisted-fingerprint` | 40 | soft |
 | `behavior:path-enumeration` | 40 | hard, from 404s |
+| `behavior:method-matrix` (`method_matrix_threshold` methods tried on one path, most turned down) | 40 | hard, from answers |
 | `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
 | `method:PROPFIND` | 30 | soft |

@@ -116,6 +116,26 @@ check('statuses the site answered with are fed back when the script ends', funct
     truthy((int) ($headers['retry-after'] ?? 0) >= 120, 'Retry-After');
 });
 
+check('methods turned down are fed back with the method, and a CORS preflight is left out', function () use ($port) {
+    $from = from('203.0.113.40');
+    foreach (['/readonly/items', '/readonly/users'] as $n => $route) {
+        foreach (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            same($method === 'GET' ? 200 : 405, http($port, $method, $route, $from)[0], "$method $route");
+        }
+        same($n ? 429 : 200, http($port, 'GET', '/', $from)[0], $n ? 'two routes: throttled' : 'one route: 40, served');
+    }
+    // Three methods and a preflight turned down on one route, then a matrix on another: 40, not 80.
+    $from = from('203.0.113.41');
+    $preflight = from('203.0.113.41', BROWSER + ['Origin' => 'https://app.example', 'Access-Control-Request-Method' => 'PUT']);
+    foreach ([['POST', $from], ['OPTIONS', $preflight], ['PUT', $from], ['DELETE', $from]] as [$method, $headers]) {
+        same(405, http($port, $method, '/readonly/items', $headers)[0], $method);
+    }
+    foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+        same(405, http($port, $method, '/readonly/users', $from)[0], $method);
+    }
+    same(200, http($port, 'GET', '/', $from)[0], 'the preflight counted for nothing');
+});
+
 check('a planted password in a form body is blocked', function () use ($port, $site) {
     $password = ArtexShield\Decoys::honeytokens(SECRET)['passwords'][1];
     $form = from('203.0.113.30', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded']);

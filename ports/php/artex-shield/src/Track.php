@@ -19,6 +19,10 @@ final class Track
     public array $missing = [];            // missing path -> when last asked for (128 kept)
     public array $wordlistIds = [];        // ARTEX wordlist paths answered 404 (places in wordlist_paths),
     public array $wordlistAt = [];         // and when each was first, oldest first
+    public array $matrixKeys = [];         // paths whose methods are watched (digests), oldest first,
+    public array $matrixAt = [];           // when each began,
+    public array $matrixOk = [];           // the methods answered there (bits in matrix_methods' order),
+    public array $matrixNo = [];           // and those turned down
     public array $soft = [];               // soft label -> when it last counted
     public int $strikes = 0;
     public float $throttledUntil = 0.0;
@@ -55,7 +59,8 @@ final class Track
         }
         return ['h' => $this->hard, 's' => $this->softPoints, 'u' => $this->updated, 't' => array_slice($times, $i),
             'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'l' => $this->wordlistIds,
-            'la' => $this->wordlistAt, 'f' => $this->soft, 'k' => $this->strikes,
+            'la' => $this->wordlistAt, 'xk' => $this->matrixKeys, 'xa' => $this->matrixAt, 'xo' => $this->matrixOk,
+            'xn' => $this->matrixNo, 'f' => $this->soft, 'k' => $this->strikes,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt];
     }
 
@@ -70,6 +75,10 @@ final class Track
         $t->missing = array_map('floatval', $a['m']);
         $t->wordlistIds = array_map('intval', $a['l'] ?? []);       // absent from tracks saved before it
         $t->wordlistAt = array_map('floatval', $a['la'] ?? []);
+        $t->matrixKeys = array_map('strval', $a['xk'] ?? []);       // absent from tracks saved before it
+        $t->matrixAt = array_map('floatval', $a['xa'] ?? []);
+        $t->matrixOk = array_map('intval', $a['xo'] ?? []);
+        $t->matrixNo = array_map('intval', $a['xn'] ?? []);
         $t->soft = array_map('floatval', $a['f']);
         $t->strikes = (int) $a['k'];
         $t->throttledUntil = (float) $a['r'];

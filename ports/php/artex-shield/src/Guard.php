@@ -45,7 +45,7 @@ final class Guard
                 }
             }
             try {
-                $shield->observe($ip, $request->path, $status, $d->induced, $type);
+                $shield->observe($ip, $request->path, $status, $d->induced, $type, $d->method);
             } catch (\Throwable $e) {
                 error_log('artex-shield: observe failed: ' . $e->getMessage());
             }

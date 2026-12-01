@@ -104,6 +104,11 @@ ARTEX_API_WORDLIST_NOT_COUNTED = frozenset({"/", "/robots.txt", "/sitemap.xml", 
 # The paths whose 404s the wordlist sensor counts, sorted: spec/patterns.json carries this.
 WORDLIST_PATHS = tuple(sorted(set(ARTEX_API_WORDLIST) - ARTEX_API_WORDLIST_NOT_COUNTED))
 
+# The methods of the HTTP method matrix ARTEX's discovery gate wants run on
+# every route it finds (agent/discovery_gate.go: GET, POST, PUT, PATCH,
+# DELETE and OPTIONS), and HEAD. Only these count toward the method-matrix
+# sensor; WebDAV's and the like do not.
+MATRIX_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 ODD_METHODS = {"TRACE", "TRACK", "CONNECT", "DEBUG"}
 # Scanners use it, but so do Windows and Office whenever someone opens a link
 # from a document (WebDAV discovery). Soft: once per half-life.

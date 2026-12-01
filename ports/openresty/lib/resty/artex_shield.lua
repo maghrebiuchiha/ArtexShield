@@ -268,7 +268,7 @@ function _M.access()
         body = read_body(limit)
     end
     local d = s:check(addr, method, path, query, headers, body)
-    local ctx = {ip = addr, path = path, induced = d.induced}
+    local ctx = {ip = addr, path = path, induced = d.induced, method = d.method, watch = d.watch}
     ngx.ctx.artex_shield = ctx
     if d.stop then
         ctx.answered = true
@@ -287,12 +287,12 @@ end
 
 -- Hand a status to the shield after the response has gone. The log phase
 -- cannot wait for a lock, so this runs in a timer straight after it.
-function _M.observe_later(addr, path, status, induced, content_type)
+function _M.observe_later(addr, path, status, induced, content_type, method)
     local ok, err = ngx.timer.at(0, function(premature)
         if premature then
             return
         end
-        local fine, why = pcall(shield.observe, shield, addr, path, status, induced, content_type)
+        local fine, why = pcall(shield.observe, shield, addr, path, status, induced, content_type, method)
         if not fine then
             ngx.log(ngx.ERR, "artex-shield: observe failed: ", why)
         end
@@ -302,16 +302,22 @@ function _M.observe_later(addr, path, status, induced, content_type)
     end
 end
 
--- log_by_lua: feed back what the site answered. Only a 404, or with the
--- client check on a 2xx page, can matter, so nothing else is passed on.
+-- log_by_lua: feed back what the site answered. Only a 404, a 405 or 501
+-- (a method turned down), any answer on a path whose methods are being
+-- watched, or with the client check on a 2xx page, can matter, so nothing
+-- else is passed on.
 function _M.log()
     local s = _M.shield()
     local status = ngx.status
-    if status ~= 404 and not (s.cfg.client_check and status >= 200 and status < 300) then
-        return
-    end
     local ctx = ngx.ctx.artex_shield
     if ctx and ctx.answered then
+        return
+    end
+    local wanted = status == 404 or (s.cfg.client_check and status >= 200 and status < 300)
+    if not wanted and s.cfg.method_matrix_threshold > 0 then
+        wanted = (not ctx or ctx.method ~= "") and (status == 405 or status == 501 or (ctx and ctx.watch))
+    end
+    if not wanted then
         return
     end
     if not ctx then
@@ -319,9 +325,10 @@ function _M.log()
         local _, h = _M.read_headers(false)
         local path = target()
         ctx = {ip = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"]), path = path,
-            induced = not s.cfg.score_induced and util.induced(h)}
+            induced = not s.cfg.score_induced and util.induced(h), method = s:observe_method(ngx.req.get_method(), h)}
     end
-    _M.observe_later(ctx.ip, ctx.path, status, ctx.induced, py.latin1(ngx.var.sent_http_content_type or ""))
+    _M.observe_later(ctx.ip, ctx.path, status, ctx.induced, py.latin1(ngx.var.sent_http_content_type or ""),
+        ctx.method)
 end
 
 -- ---- for the site owner ------------------------------------------------------------------------

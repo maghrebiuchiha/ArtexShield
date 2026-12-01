@@ -84,7 +84,7 @@ function Runner:fail(where, message)
     self.failures[#self.failures + 1] = self.case.id .. " step " .. where .. ": " .. message
 end
 
-function Runner:compare(where, got, want, full)
+function Runner:compare(where, got, want, full, method)
     local hits = {}
     for k, v in ipairs(got.hits) do
         hits[k] = v
@@ -102,6 +102,11 @@ function Runner:compare(where, got, want, full)
     if full and not null(want.retry_after) and got.retry_after ~= want.retry_after then
         self:fail(where, "retry_after " .. got.retry_after .. ", expected " .. want.retry_after)
     end
+    -- The method observe() is to get: the request's own unless the file says otherwise.
+    local want_method = want.method == nil and string.upper(method or "GET") or want.method
+    if full and got.method ~= want_method then
+        self:fail(where, "method " .. tostring(got.method) .. ", expected " .. tostring(want_method))
+    end
 end
 
 function Runner:step(where, step, expect, full)
@@ -111,11 +116,12 @@ function Runner:step(where, step, expect, full)
         local d = s:check(r.ip, null(r.method) and "GET" or r.method, r.path, null(r.query) and "" or r.query,
             null(r.headers) and {} or ojson.pairs_of(r.headers), body(r))
         if not null(expect) then
-            self:compare(where, d, expect, full)
+            self:compare(where, d, expect, full, null(r.method) and "GET" or r.method)
         end
     elseif not null(step.observe) then
         local o = step.observe
-        s:observe(o.ip, o.path, o.status, o.induced == true, null(o.content_type) and "" or o.content_type)
+        s:observe(o.ip, o.path, o.status, o.induced == true, null(o.content_type) and "" or o.content_type,
+            null(o.method) and "" or o.method)
     elseif not null(step.client_check) then
         local c = step.client_check
         local r = s:client_check_reply(c.ip, c.query, null(c.headers) and {} or c.headers, c.secure == true)

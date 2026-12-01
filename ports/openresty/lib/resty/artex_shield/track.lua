@@ -12,6 +12,7 @@ function _M.new(now)
     return {hard = 0, soft_points = 0, updated = now, times = {}, not_found = {}, slow = {},
         missing = {},            -- {{path key, when}, ...}, oldest first (128 kept)
         wordlist = {},           -- {{place in wordlist_paths, when}, ...}: ARTEX wordlist paths answered 404, oldest first
+        matrix = {},             -- {{path key, began, methods answered, methods turned down}, ...}, oldest first
         soft = {},               -- soft label -> when it last counted
         strikes = 0, throttled_until = 0,
         page_at = nil,           -- first HTML page served (client check)
@@ -71,13 +72,17 @@ function _M.encode(t, now, rate_window, cadence_samples)
     for k, w in ipairs(t.wordlist) do
         wordlist[k] = w[1] .. "=" .. format("%.17g", w[2])
     end
+    local matrix = {}
+    for k, r in ipairs(t.matrix) do
+        matrix[k] = r[1] .. "=" .. format("%.17g", r[2]) .. "=" .. r[3] .. "=" .. r[4]
+    end
     local soft = {}
     for label, when in pairs(t.soft) do
         soft[#soft + 1] = esc(label) .. "=" .. format("%.17g", when)
     end
     return concat({"1", num(t.hard), num(t.soft_points), num(t.updated), num(t.strikes), num(t.throttled_until),
         num(t.page_at), num(t.checked_at), num(t.automation_at), nums(times, first), nums(t.not_found), nums(t.slow),
-        concat(missing, ";"), concat(soft, ";"), concat(wordlist, ";")}, "|")
+        concat(missing, ";"), concat(soft, ";"), concat(wordlist, ";"), concat(matrix, ";")}, "|")
 end
 
 local function split(s, sep)
@@ -108,13 +113,13 @@ end
 -- A track from encode()'s text, or nil if it is not one.
 function _M.decode(text)
     local f = split(text, "|")
-    if f[1] ~= "1" or (#f ~= 15 and #f ~= 14) then     -- 14: saved before the wordlist field
+    if f[1] ~= "1" or #f < 14 or #f > 16 then     -- 14, 15: saved before the wordlist and matrix fields
         return nil
     end
     local t = {hard = tonumber(f[2]), soft_points = tonumber(f[3]), updated = tonumber(f[4]),
         strikes = tonumber(f[5]), throttled_until = tonumber(f[6]), page_at = tonumber(f[7]),
         checked_at = tonumber(f[8]), automation_at = tonumber(f[9]), times = list(f[10]), not_found = list(f[11]),
-        slow = list(f[12]), missing = {}, soft = {}, wordlist = {}}
+        slow = list(f[12]), missing = {}, soft = {}, wordlist = {}, matrix = {}}
     for k, pair in ipairs(split(f[13], ";")) do
         local key, when = pair:match("^(.-)=(.*)$")
         t.missing[k] = {key, tonumber(when)}
@@ -126,6 +131,10 @@ function _M.decode(text)
     for k, pair in ipairs(split(f[15] or "", ";")) do
         local place, when = pair:match("^(.-)=(.*)$")
         t.wordlist[k] = {tonumber(place), tonumber(when)}
+    end
+    for k, item in ipairs(split(f[16] or "", ";")) do
+        local key, began, ok, no = item:match("^(.-)=(.-)=(.-)=(.*)$")
+        t.matrix[k] = {key, tonumber(began), tonumber(ok), tonumber(no)}
     end
     return t
 end

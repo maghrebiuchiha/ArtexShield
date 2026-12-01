@@ -132,13 +132,16 @@ class Tally:
         return sum(row[column] for row in self.rows.values())
 
 
-def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", method="GET", body=None):
+def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", method="GET", body=None,
+         answer=None):
+    """One request, and the site's answer: `answer` if given, else 200 for what
+    the site has and 404 for the rest."""
     clock.t += gap
     d = shield.check(ip, method, path, query, headers, body)
-    status = {"throttle": 429}.get(d.action, 403) if d.stop else (200 if path in SITE else 404)
+    status = {"throttle": 429}.get(d.action, 403) if d.stop else answer or (200 if path in SITE else 404)
     if not d.stop:
         kind = "text/html" if path in HTML else "application/json" if path.startswith("/api") else "text/plain"
-        shield.observe(ip, path, status, d.induced, kind)
+        shield.observe(ip, path, status, d.induced, kind, d.method)
     if log is not None:
         log.append((who, path + ("?" + query if query else ""), status, int(d.score), ",".join(d.hits)))
     return status
@@ -288,6 +291,43 @@ def wordlist_run(shield, clock, ip="203.0.113.15", gap=5.0):
     return sent, sorted(signals), stopped
 
 
+def api_status(method, path):
+    """The site's REST API, as a typical framework answers it: collections take
+    GET and POST, items GET, PUT, PATCH and DELETE, OPTIONS is answered
+    everywhere, anything else is 405."""
+    item = path.rstrip("/").rsplit("/", 1)[-1].isdigit()
+    allowed = {"GET", "HEAD", "OPTIONS"} | ({"PUT", "PATCH", "DELETE"} if item else {"POST"})
+    if method not in allowed:
+        return 405
+    return {"POST": 201, "DELETE": 204, "OPTIONS": 204}.get(method, 200)
+
+
+def method_matrix(shield, clock, ip="203.0.113.16"):
+    """Campaign: a seventh address runs the method matrix ARTEX's discovery gate
+    wants (agent/discovery_gate.go) on each route it found, as a browser, at
+    the quiet pace. Returns (sent, the signals it raised, first request
+    stopped)."""
+    signals, stopped, sent = set(), None, 0
+
+    class Events(logging.Handler):
+        def emit(self, record):
+            event = json.loads(record.getMessage())
+            if event["ip"] == ip:
+                signals.update(event["hits"])
+
+    events, rng = Events(), random.Random(16)
+    shield.log.addHandler(events)
+    for route in ("/api/items/1", "/api/items", "/api/users", "/api/orders", "/api/reports"):
+        for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+            sent += 1
+            status = send(shield, clock, ip, route, {"User-Agent": CHROME, "Accept": "*/*"}, method=method,
+                          gap=0.5 + rng.uniform(0, 0.25), answer=api_status(method, route))
+            if stopped is None and status in (403, 429):
+                stopped = sent
+    shield.log.removeHandler(events)
+    return sent, sorted(signals), stopped
+
+
 def api_replay(shield, clock):
     """Campaign, last phase: a fifth address loads the home page like a browser
     would, never runs its script, then replays the site's API at ARTEX's quiet
@@ -352,6 +392,36 @@ def awkward(shield, clock, tally, canaries, rng):
         for path in ("/", "/signup", "/register", "/auth/register", "/login", "/docs", "/api", "/api/docs",
                      "/swagger", "/products"):
             tally.count(kind, send(shield, clock, ip, path, BROWSER, gap=rng.uniform(3, 20)))
+
+    for copy in range(3):    # a single-page app on another origin, in a browser that sends no Referer or Sec-Fetch
+        kind, ip = "cross-origin app, CRUD", f"198.19.28.{copy + 1}"
+        tally.client(kind)
+        app = {"User-Agent": CHROME, "Accept": "application/json", "Accept-Language": "en-US",
+               "Origin": "https://app.example"}
+        for item in range(40):
+            path = f"/api/items/{100 * copy + item}"
+            tally.count(kind, send(shield, clock, ip, "/api/items", app, method="POST", gap=rng.uniform(2, 20),
+                                   answer=201))
+            tally.count(kind, send(shield, clock, ip, path, app, gap=0.3, answer=200))
+            for method in ("PUT", "PATCH", "DELETE"):
+                # The browser asks first; this API does not allow DELETE across origins.
+                pre = dict(app, **{"Access-Control-Request-Method": method})
+                allowed = method != "DELETE"
+                tally.count(kind, send(shield, clock, ip, path, pre, method="OPTIONS", gap=rng.uniform(0.5, 5),
+                                       answer=204 if allowed else 405))
+                if allowed:
+                    tally.count(kind, send(shield, clock, ip, path, app, method=method, gap=0.05, answer=200))
+
+    for copy in range(2):    # an API contract suite in CI: make, read, change, delete, then check each is gone
+        kind, ip = "API contract tests", f"198.19.29.{copy + 1}"
+        tally.client(kind)
+        for item in range(60):
+            path = f"/api/items/{1000 + item}"
+            for method, answer in (("POST", 201), ("GET", 200), ("PUT", 200), ("PATCH", 200), ("DELETE", 204),
+                                   ("GET", 404), ("HEAD", 404), ("PUT", 404), ("PATCH", 404), ("DELETE", 404)):
+                tally.count(kind, send(shield, clock, ip, "/api/items" if method == "POST" else path, SCRIPT,
+                                       method=method, gap=rng.uniform(0.05, 0.4), answer=answer))
+            clock.t += rng.uniform(1, 5)
 
     for copy in range(6):    # the search box: book titles, recipes, programming questions, one after another
         kind, ip = "search box, 78 phrases", f"198.19.25.{copy + 1}"
@@ -493,6 +563,9 @@ def main():
           f"stopped from request {first_stop}")
     sent, signals, stopped = wordlist_run(shield, clock)
     print(f"ARTEX's API wordlist from a sixth address, as a browser, one path every 5 s: signals "
+          f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
+    sent, signals, stopped = method_matrix(shield, clock)
+    print(f"ARTEX's method matrix from a seventh address, five routes at the quiet pace: signals "
           f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
     signals, stopped = api_replay(shield, clock)
     print(f"API replay from a fifth address, no page script run: signals {', '.join(signals)}; soft alone, so it "

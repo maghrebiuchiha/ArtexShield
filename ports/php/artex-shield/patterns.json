@@ -106,6 +106,15 @@
    "payload:oob-callback"
   ]
  ],
+ "matrix_methods": [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS"
+ ],
  "odd_methods": [
   "CONNECT",
   "DEBUG",

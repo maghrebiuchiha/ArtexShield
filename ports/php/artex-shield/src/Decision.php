@@ -21,6 +21,9 @@ final class Decision
         public readonly int $retryAfter = 0,
         public readonly bool $friendly = false,
         public readonly bool $induced = false,
+        // The method, as observe() wants it: '' for a CORS preflight and for
+        // methods outside the method matrix. Pass it on to observe().
+        public readonly string $method = '',
     ) {
     }
 

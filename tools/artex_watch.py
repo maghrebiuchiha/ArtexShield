@@ -47,6 +47,7 @@ EGRESS = "egress/egress.go"
 DOCKERFILE = "Dockerfile"
 WORDLIST = "skills/api-recon/wordlists/api.txt"
 FINGERPRINT = "server/target_fingerprint.go"
+GATE = "agent/discovery_gate.go"
 GO_DEFAULT_UA = "Go-http-client/1.1"     # what Go's net/http sends when a request sets no User-Agent
 
 # Code that would hide a browser's automation from the page (and so from a
@@ -206,6 +207,20 @@ def _wordlist(text: Optional[str]) -> Optional[List[str]]:
     return [p for p in paths if p and not p.startswith("#")] or None
 
 
+def _gate_facts(text: str) -> Dict[str, Any]:
+    """The discovery gate in agent/discovery_gate.go: what a worker must have
+    run on a target before it may call its routes exhausted."""
+    out: Dict[str, Any] = {}
+    m = re.search(r"const\s+MinDiscoveryWordlistEntries\s*=\s*(\d+)", text)
+    out["wordlist_min"] = m and int(m.group(1))
+    body = re.search(r"type\s+DiscoveryArtifact\s+struct\s*\{([^}]*)\}", text)
+    checks = re.findall(r'`json:"(\w+)"`', body.group(1)) if body else []
+    out["checks"] = checks or None
+    m = re.search(r"\bMethodMatrix\b[^\n]*//[^\n]*?\(([A-Z]+(?:/[A-Z]+)+)\)", body.group(1)) if body else None
+    out["method_matrix"] = m and m.group(1).split("/")
+    return out
+
+
 def _go_strings(body: str) -> List[str]:
     return re.findall(r'"((?:[^"\\]|\\.)*)"', body)
 
@@ -317,6 +332,12 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
         "func FingerprintTarget, probeHeadThenGet and allowFingerprintExtraProbes")
     put("ua.fingerprint", FINGERPRINT, fp.get("user_agent"), "func (s *Server) FingerprintTarget")
 
+    gate = _gate_facts(_read(root, GATE) or "")
+    put("gate.wordlist_min", GATE, gate.get("wordlist_min"), "const MinDiscoveryWordlistEntries")
+    put("gate.checks", GATE, gate.get("checks"), "the json fields of type DiscoveryArtifact")
+    put("gate.method_matrix", GATE, gate.get("method_matrix"),
+        "the methods in the MethodMatrix field's comment, (GET/POST/...)")
+
     runtime = _read(root, RUNTIME) or ""
     put("browser.runtime_headless_default", RUNTIME,
         True if re.search(r"headless\s*=\s*\w+\.headless\s*!==\s*false", runtime) else
@@ -329,7 +350,8 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
 def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Gaps between what ARTEX does and what artex-shield, as checked out here, catches."""
     from artex_shield import Config, js_trap, make_canaries
-    from artex_shield.signatures import ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA, HARD_UA, SOFT_UA
+    from artex_shield.signatures import (ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA, HARD_UA,
+                                         MATRIX_METHODS, SOFT_UA)
 
     gaps = []
 
@@ -362,6 +384,23 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
             gap("Path lists", "paths.api_wordlist", facts["paths.api_wordlist"]["file"],
                 f"signatures.ARTEX_API_WORDLIST, vendored at {ARTEX_API_WORDLIST_SOURCE['commit'][:12]}, is out of "
                 f"date: {'; '.join(parts)}. Vendor the list again with its commit")
+    least, cfg_ = value("gate.wordlist_min"), Config()
+    if least is not None and least < cfg_.wordlist_threshold:
+        gap("Discovery gate", "gate.wordlist_min", GATE,
+            f"a worker now needs only {least} wordlist entries, fewer than the {cfg_.wordlist_threshold} missing "
+            f"paths it takes the wordlist sensor (Config.wordlist_threshold) to fire")
+    matrix = value("gate.method_matrix")
+    if matrix is not None:
+        counted = [m for m in matrix if m in MATRIX_METHODS]
+        if len(set(counted)) < cfg_.method_matrix_threshold:
+            gap("Discovery gate", "gate.method_matrix", GATE,
+                f"the method matrix is now {'/'.join(matrix)}: {len(set(counted))} of them count toward the "
+                f"method-matrix sensor, fewer than the {cfg_.method_matrix_threshold} it takes to fire")
+        outside = [m for m in matrix if m not in MATRIX_METHODS]
+        if outside:
+            gap("Discovery gate", "gate.method_matrix", GATE,
+                f"the method matrix now tries {', '.join(f'`{m}`' for m in outside)}, which "
+                f"signatures.MATRIX_METHODS does not count")
     base, fmt = value("ua.assessment"), value("ua.assessment_format")
     if base:
         for ref in ("FS-17", "a" * 64, "x.y_z-1"):
@@ -423,7 +462,8 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 # ---- comparing ------------------------------------------------------------------
 CATEGORY = {"ua": "User-Agents", "pacing": "Pacing", "harvest": "Harvest", "paths": "Path lists",
-            "probe": "Probe sequences", "tools": "Tools ARTEX installs", "browser": "Browser automation"}
+            "probe": "Probe sequences", "gate": "Discovery gate", "tools": "Tools ARTEX installs",
+            "browser": "Browser automation"}
 
 
 def compare(baseline: Dict[str, Dict[str, Any]], current: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -488,8 +528,8 @@ def report(findings: List[Dict[str, Any]], artex_commit: str, baseline_commit: s
              f"baseline recorded at `{baseline_commit[:12]}`."]
     if baseline_commit != "unknown" and artex_commit != "unknown":
         lines.append(f"Everything that changed upstream: {ARTEX_URL}/compare/{baseline_commit[:12]}...{artex_commit[:12]}")
-    order = ["User-Agents", "Pacing", "Harvest", "Path lists", "Probe sequences", "Tools ARTEX installs",
-             "Browser automation", "Other"]
+    # Every category gets its section, one CATEGORY does not name included: a finding is never left out.
+    order = dict.fromkeys(list(CATEGORY.values()) + ["Other"] + [f["category"] for f in findings])
     for category in order:
         items = [f for f in findings if f["category"] == category]
         if not items:

@@ -39,7 +39,7 @@ local function configure(cfg, hold_replies)
         local d = check(self, addr, method, path, query, headers, body)
         record("asked", {addr, method, path, query, headers, body and ngx.encode_base64(body) or false})
         record("decision", {action = d.action, hits = d.hits, score = d.score, retry_after = d.retry_after,
-            stop = d.stop, enforced = d.enforced, induced = d.induced})
+            stop = d.stop, enforced = d.enforced, induced = d.induced, method = d.method, watch = d.watch == true})
         return d
     end
     real_reply = s.client_check_reply
@@ -71,9 +71,9 @@ function _M.init()
         end
         return kept, map
     end
-    edge.observe_later = function(addr, path, status, induced, content_type)
+    edge.observe_later = function(addr, path, status, induced, content_type, method)
         local list = cjson.decode(test:get("reported") or "[]")
-        list[#list + 1] = {addr, path, status, induced, content_type}
+        list[#list + 1] = {addr, path, status, induced, content_type, method}
         record("reported", list)
     end
 end
@@ -111,10 +111,12 @@ function _M.step()
         local body = not null(r.body_base64) and ngx.decode_base64(r.body_base64) or (not null(r.body) and r.body or nil)
         local d = s:check(r.ip, null(r.method) and "GET" or r.method, r.path, null(r.query) and "" or r.query,
             null(r.headers) and {} or r.headers, body)
-        return answer({action = d.action, hits = d.hits, score = d.score, retry_after = d.retry_after})
+        return answer({action = d.action, hits = d.hits, score = d.score, retry_after = d.retry_after,
+            method = d.method})
     elseif not null(step.observe) then
         local o = step.observe
-        s:observe(o.ip, o.path, o.status, o.induced == true, null(o.content_type) and "" or o.content_type)
+        s:observe(o.ip, o.path, o.status, o.induced == true, null(o.content_type) and "" or o.content_type,
+            null(o.method) and "" or o.method)
         return answer({})
     elseif not null(step.client_check) then
         local c = step.client_check

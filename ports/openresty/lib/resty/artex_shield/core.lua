@@ -22,6 +22,7 @@ local py = require "resty.artex_shield.py"
 local signatures = require "resty.artex_shield.signatures"
 local track_ = require "resty.artex_shield.track"
 local util = require "resty.artex_shield.util"
+local bit = require "bit"
 
 local sub, find, gsub, format, concat, sort = string.sub, string.find, string.gsub, string.format, table.concat,
     table.sort
@@ -30,6 +31,8 @@ local insert, remove = table.insert, table.remove
 local push, score_of = track_.push, track_.score
 
 local MISSING_MEMORY = 128
+local MATRIX_MEMORY = 64                  -- paths per client whose methods are being watched
+local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
 local LOCK_TTL, LOCK_WAIT = 2, 1          -- seconds a lock lives, and the longest a call waits for one
 local BLOCK_GRACE = 3600                  -- an expired block's entry is kept this long for pruning to find
 
@@ -124,6 +127,10 @@ function _M.new(options, opts)
     self.track_ttl = max(7 * 86400, 2 * cfg.max_block_ttl, 2 * cfg.client_check_ttl)
     self.stats = {requests = 0, throttled = 0, blocked = 0, friendly = 0, unidentified = 0, refused = 0}
     self.sig = signatures.get()
+    self.matrix_bits = {}
+    for i, m in ipairs(self.sig.matrix_methods) do
+        self.matrix_bits[m] = lshift(1, i - 1)
+    end
     self.bdict:safe_add("bp", self.clock())    -- a new table is stamped as pruned now, as the reference does
     return self
 end
@@ -729,8 +736,81 @@ local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref
     return decision("pass", enforce, score_of(t), labels, ref, addr)
 end
 
+-- ---- the method matrix ------------------------------------------------------------------------
+-- t.matrix holds the paths whose methods are watched, oldest first: {path key,
+-- when it began, methods answered there, methods turned down}, the methods as
+-- bits in matrix_methods' order.
+local function matrix_stale(self, t, now)
+    local list, window = t.matrix, self.cfg.method_matrix_window
+    while list[1] and now - list[1][2] > window do
+        remove(list, 1)
+    end
+end
+
+-- The record of methods tried on npath, after dropping records older than
+-- method_matrix_window; nil if there is none. If start, one is begun, pushing
+-- out the oldest past MATRIX_MEMORY.
+local function matrix_record(self, t, npath, now, start)
+    matrix_stale(self, t, now)
+    local k = sub(ngx.md5(npath), 1, 16)
+    for i, r in ipairs(t.matrix) do
+        if r[1] == k then
+            return r, i
+        end
+    end
+    if not start then
+        return nil
+    end
+    if #t.matrix >= MATRIX_MEMORY then
+        remove(t.matrix, 1)
+    end
+    local r = {k, now, 0, 0}
+    t.matrix[#t.matrix + 1] = r
+    return r, #t.matrix
+end
+
+-- Whether npath's methods are being watched, changing nothing.
+local function matrix_watching(self, t, npath, now)
+    local window, k = self.cfg.method_matrix_window
+    for _, r in ipairs(t.matrix) do
+        if now - r[2] <= window then
+            k = k or sub(ngx.md5(npath), 1, 16)
+            if r[1] == k then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function ones(n)
+    local count = 0
+    while n ~= 0 do
+        n = band(n, n - 1)
+        count = count + 1
+    end
+    return count
+end
+
+-- The method as observe() wants it: "" for a CORS preflight and for methods
+-- outside the method matrix.
+function Shield:observe_method(method, headers)
+    local verb = py.upper(py.utf8(method or "GET"))
+    if not self.matrix_bits[verb] then
+        return ""
+    end
+    if verb == "OPTIONS" then
+        -- A CORS preflight is the browser asking, not the client trying a method.
+        local h = header_map(headers or {})
+        if h["origin"] and h["access-control-request-method"] then
+            return ""
+        end
+    end
+    return verb
+end
+
 -- ---- before the site runs ---------------------------------------------------------------------
-local function decide(self, cx, addr, key, method, path, query, headers, body)
+local function decide(self, cx, addr, key, method, path, query, headers, body, verb)
     local cfg, sig = self.cfg, self.sig
     local now = self:now()
     local h, order = header_map(headers or {})
@@ -813,24 +893,43 @@ local function decide(self, cx, addr, key, method, path, query, headers, body)
     end
     local t = track(self, cx, key, now)
     decay(self, t, now)
+    -- A method that is not GET or HEAD starts watching the path's methods, so
+    -- that what the app accepts there is known if it later turns some down: a
+    -- REST client deleting what it made is not trying methods. (watch tells
+    -- the log phase that every answer here matters, not only 404s.)
+    local watch = false
+    if verb ~= "" and cfg.method_matrix_threshold > 0 then
+        if verb ~= "GET" and verb ~= "HEAD" then
+            matrix_record(self, t, npath, now, true)
+            watch = true
+        else
+            watch = matrix_watching(self, t, npath, now)
+        end
+    end
     hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
     push(t.times, now, self.history)
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end
     add(self, t, hits)
-    return engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce)
+    local d = engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce)
+    d.watch = watch
+    return d
 end
 
 -- Decide on one request. addr: the client address (from client_ip); path:
 -- percent-decoded once; query: as sent, without "?"; headers: see
 -- header_map; body: the start of the body, read only for honeytokens.
 -- Returns a decision: {action, enforced, stop, score, hits, ref, ip,
--- retry_after, friendly, induced}.
+-- retry_after, friendly, induced, method}; pass induced and method on to
+-- observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
-    return with_client(self, ip.track_key(addr), decide, addr, ip.track_key(addr), py.utf8(method or "GET"),
-        py.utf8(path or "/"), py.utf8(query or ""), headers, body)
+    local verb = self:observe_method(method, headers)
+    local d = with_client(self, ip.track_key(addr), decide, addr, ip.track_key(addr), py.utf8(method or "GET"),
+        py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb)
+    d.method = verb
+    return d
 end
 
 -- ---- after the site answered ------------------------------------------------------------------
@@ -862,7 +961,7 @@ local function client_page(self, cx, addr, key)
     end
 end
 
-local function observed(self, cx, addr, key, path, status, induced, content_type)
+local function observed(self, cx, addr, key, path, status, induced, content_type, method)
     local cfg, sig = self.cfg, self.sig
     if cfg.client_check and not induced and status >= 200 and status < 300 then
         local kind = py.lower(py.strip((content_type .. ";"):match("^([^;]*);")))
@@ -870,8 +969,18 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             client_page(self, cx, addr, key)
         end
     end
-    if status ~= 404 or induced then
+    local flag = method ~= "" and cfg.method_matrix_threshold > 0 and self.matrix_bits[py.upper(method)] or nil
+    local missing = status == 404
+    if induced or not (missing or flag) then
         return
+    end
+    local refused = status == 404 or status == 405 or status == 501
+    if not refused then
+        -- Only adds to a path already watched, and most clients have none.
+        local t = existing(self, cx, key)
+        if not t or not t.matrix[1] then
+            return
+        end
     end
     local now = self:now()
     local npath = util.norm_path(path)
@@ -879,13 +988,14 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
         return
     end
     local hits = {}
-    if search(sig.recon_paths, npath) then
+    if missing and search(sig.recon_paths, npath) then
         hits[#hits + 1] = {"recon:probe-404", 25, false}
     end
-    if search(sig.missing_sensitive, npath) and not search(sig.sensitive_paths, npath) then
+    if missing and search(sig.missing_sensitive, npath) and not search(sig.sensitive_paths, npath) then
         hits[#hits + 1] = {"decoy:sensitive-file-probe", 60, false}
     end
-    local guess = not util.under(path, cfg.enum_ignore_prefixes) and not self.enum_skip_ext[util.extension(npath)]
+    local guess = missing and not util.under(path, cfg.enum_ignore_prefixes)
+        and not self.enum_skip_ext[util.extension(npath)]
     local t = existing(self, cx, key)
     if not t or blocked(self, cx, key, now) then
         return
@@ -902,12 +1012,14 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             push(t.slow, now, most)
         end
     end
-    while t.not_found[1] and now - t.not_found[1] > cfg.enum_window do
-        remove(t.not_found, 1)
-    end
-    if #t.not_found >= cfg.enum_404_threshold then
-        hits[#hits + 1] = {"behavior:path-enumeration", 40, false}
-        t.not_found = {}
+    if missing then
+        while t.not_found[1] and now - t.not_found[1] > cfg.enum_window do
+            remove(t.not_found, 1)
+        end
+        if #t.not_found >= cfg.enum_404_threshold then
+            hits[#hits + 1] = {"behavior:path-enumeration", 40, false}
+            t.not_found = {}
+        end
     end
     -- ARTEX's API wordlist: many different paths from it, all missing here.
     local place = guess and cfg.wordlist_threshold > 0 and sig.wordlist_paths[npath]
@@ -931,6 +1043,23 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             end
         end
     end
+    -- The method matrix: many methods tried on one path, most turned down. A
+    -- method the app answered there at any point is not.
+    if flag then
+        local r, i = matrix_record(self, t, npath, now, refused)
+        if r then
+            if refused then
+                r[4] = bor(r[4], flag)
+            else
+                r[3] = bor(r[3], flag)
+            end
+            local tried, down = ones(bor(r[3], r[4])), ones(band(r[4], bnot(r[3])))
+            if tried >= cfg.method_matrix_threshold and 2 * down > tried then
+                hits[#hits + 1] = {"behavior:method-matrix", 40, false}
+                remove(t.matrix, i)
+            end
+        end
+    end
     if not hits[1] then
         return
     end
@@ -945,12 +1074,13 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     end
 end
 
--- Feed back the status (and Content-Type) the site answered with.
-function Shield:observe(addr, path, status, induced, content_type)
+-- Feed back the status (and Content-Type) the site answered with. Pass
+-- induced and method from check()'s decision.
+function Shield:observe(addr, path, status, induced, content_type, method)
     addr = py.utf8(addr or "")
     local key = ip.track_key(addr)
     with_client(self, key, observed, addr, key, py.utf8(path or "/"), tonumber(status) or 0, induced == true,
-        py.utf8(content_type or ""))
+        py.utf8(content_type or ""), py.utf8(method or ""))
 end
 
 -- ---- client check (optional) ----------------------------------------------------------------------

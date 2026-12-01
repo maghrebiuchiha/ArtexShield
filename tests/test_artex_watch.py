@@ -112,6 +112,19 @@ func probeHeadThenGet(ctx context.Context, client *http.Client, target string) i
 	return 0
 }
 ''',
+    "agent/discovery_gate.go": '''package agent
+
+// MinDiscoveryWordlistEntries enforces a real wordlist run (at least 50 entries)
+const MinDiscoveryWordlistEntries = 50
+
+type DiscoveryArtifact struct {
+	WordlistRun          DiscoveryWordlistRun `json:"wordlist_run"`            // (a) real wordlist run
+	NestedPaths          []string             `json:"nested_paths"`            // (b) nested path discovery
+	ParametersTested     []string             `json:"parameters_tested"`       // (c) parameter discovery
+	MethodMatrix         []string             `json:"method_matrix"`           // (d) HTTP method matrix (GET/POST/PUT/PATCH/DELETE/OPTIONS)
+	StaticDocsJSReviewed []string             `json:"static_docs_js_reviewed"` // (e) static docs/JS review
+}
+''',
 }
 
 
@@ -226,6 +239,27 @@ class Watch(unittest.TestCase):
         report = watch.report(findings, "c" * 40, "b" * 40)
         for text in ("### Path lists", "### Probe sequences", "`/api/v3/users`", "`/health`", "ARTEX_PROBES"):
             self.assertIn(text, report)
+
+    def test_discovery_gate_changes_are_listed_and_checked_against_the_shield(self):
+        gate = "agent/discovery_gate.go"
+        findings = self.check(changes={gate: [
+            ("MinDiscoveryWordlistEntries = 50", "MinDiscoveryWordlistEntries = 5"),
+            ("(GET/POST/PUT/PATCH/DELETE/OPTIONS)", "(GET/POST/QUERY)"),
+            ('	StaticDocsJSReviewed', '	HeadersReviewed      []string             `json:"headers_reviewed"`\n	StaticDocsJSReviewed')]})
+        got = self.by_fact(findings)
+        self.assertEqual((got[("changed", "gate.wordlist_min")]["was"], got[("changed", "gate.wordlist_min")]["now"]),
+                         (50, 5))
+        self.assertEqual(got[("added", "gate.checks")]["now"], "headers_reviewed")
+        self.assertEqual({f["was"] for f in findings if f["kind"] == "removed" and f["fact"] == "gate.method_matrix"},
+                         {"PUT", "PATCH", "DELETE", "OPTIONS"})
+        gaps = [f["now"] for f in findings if f["kind"] == "gap"]
+        self.assertTrue(any("only 5 wordlist entries" in g for g in gaps), gaps)
+        self.assertTrue(any("GET/POST/QUERY: 2 of them count" in g for g in gaps), gaps)
+        self.assertTrue(any("`QUERY`" in g and "MATRIX_METHODS" in g for g in gaps), gaps)
+        report = watch.report(findings, "c" * 40, "b" * 40)
+        self.assertIn("### Discovery gate", report)
+        for f in findings:
+            self.assertIn(f["fact"], report)
 
     def test_a_user_agent_set_on_the_opening_probe_is_read(self):
         fp = "server/target_fingerprint.go"

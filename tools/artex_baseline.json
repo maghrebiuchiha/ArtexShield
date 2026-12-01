@@ -1,5 +1,5 @@
 {
-  "artex_commit": "6479ed70f339057118e32b93df238850eed658b7",
+  "artex_commit": "e666a0ac9504af5f73d705c34154aa8e1ba8d93f",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -9,6 +9,31 @@
     "browser.runtime_headless_default": {
       "file": "skills/api-recon/scripts/runtime_harvest.js",
       "value": true
+    },
+    "gate.checks": {
+      "file": "agent/discovery_gate.go",
+      "value": [
+        "wordlist_run",
+        "nested_paths",
+        "parameters_tested",
+        "method_matrix",
+        "static_docs_js_reviewed"
+      ]
+    },
+    "gate.method_matrix": {
+      "file": "agent/discovery_gate.go",
+      "value": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"
+      ]
+    },
+    "gate.wordlist_min": {
+      "file": "agent/discovery_gate.go",
+      "value": 50
     },
     "harvest.api_hint": {
       "file": "skills/api-recon/scripts/harvest_static.py",

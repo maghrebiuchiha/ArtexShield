@@ -51,7 +51,7 @@ class Runner {
     this.failures.push(`${this.case.id} step ${where}: ${message}`);
   }
 
-  compare(where, got, want, full) {
+  compare(where, got, want, full, method = "GET") {
     const hits = [...got.hits].sort();
     if (got.action !== want.action) this.fail(where, `action ${got.action}, expected ${want.action} (hits ${hits})`);
     if (JSON.stringify(hits) !== JSON.stringify(want.hits)) this.fail(where, `hits ${JSON.stringify(hits)}, expected ${JSON.stringify(want.hits)}`);
@@ -59,6 +59,9 @@ class Runner {
     if (full && "retry_after" in want && got.retryAfter !== want.retry_after) {
       this.fail(where, `retry_after ${got.retryAfter}, expected ${want.retry_after}`);
     }
+    // The method observe() is to get: the request's own unless the file says otherwise.
+    const wantMethod = "method" in want ? want.method : method.toUpperCase();
+    if (full && got.method !== wantMethod) this.fail(where, `method ${got.method}, expected ${wantMethod}`);
   }
 
   step(where, step, expect, full = true) {
@@ -66,10 +69,10 @@ class Runner {
     if (step.request) {
       const r = step.request;
       const d = s.check(r.ip, r.method || "GET", r.path, r.query || "", r.headers || {}, body(r));
-      if (expect != null) this.compare(where, d, expect, full);
+      if (expect != null) this.compare(where, d, expect, full, r.method || "GET");
     } else if (step.observe) {
       const o = step.observe;
-      s.observe(o.ip, o.path, o.status, Boolean(o.induced), o.content_type || "");
+      s.observe(o.ip, o.path, o.status, Boolean(o.induced), o.content_type || "", o.method || "");
     } else if (step.client_check) {
       const c = step.client_check;
       const r = s.clientCheckReply(c.ip, c.query, c.headers || {}, Boolean(c.secure));

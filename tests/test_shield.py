@@ -493,6 +493,46 @@ class Adapters(unittest.TestCase):
         self.assertEqual(asyncio.run(call(CHROME)), 200)
         self.assertEqual(asyncio.run(call("Mozilla/5.0 (spa-api-recon spider)")), 403)
 
+    def test_both_adapters_hand_observe_the_method(self):
+        matrix = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+        def app(environ, start_response):
+            start_response("200 OK" if environ["REQUEST_METHOD"] == "GET" else "405 Method Not Allowed", [])
+            return [b""]
+
+        s, c = shield()
+        wrapped = ShieldWSGI(app, s)
+        for method in ("OPTIONS",) * 3 + matrix:             # the preflights first: they count for nothing
+            c.t += 0.5
+            env = {"REQUEST_METHOD": method, "PATH_INFO": "/api/items", "QUERY_STRING": "",
+                   "REMOTE_ADDR": "203.0.113.63", "HTTP_USER_AGENT": CHROME, "HTTP_ACCEPT_LANGUAGE": "en",
+                   "wsgi.input": io.BytesIO()}
+            if c.t < T0 + 2:
+                env.update(HTTP_ORIGIN="https://app.example", HTTP_ACCESS_CONTROL_REQUEST_METHOD="PUT")
+            b"".join(wrapped(env, lambda st, h, e=None: None))
+            if method == "PATCH":                            # POST and PUT turned down, and the preflights not counted
+                self.assertEqual(s._tracks["203.0.113.63"].hard, 0)
+        self.assertAlmostEqual(s._tracks["203.0.113.63"].hard, 40, delta=1)
+
+        async def asgi_app(scope, receive, send):
+            status = 200 if scope["method"] == "GET" else 405
+            await send({"type": "http.response.start", "status": status, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        s, c = shield()
+        wrapped = ShieldASGI(asgi_app, s)
+        for method in matrix:
+            c.t += 0.5
+            scope = {"type": "http", "method": method, "path": "/api/items", "query_string": b"",
+                     "client": ("203.0.113.64", 5555),
+                     "headers": [(b"user-agent", CHROME.encode()), (b"accept-language", b"en")]}
+
+            async def send(m):
+                pass
+
+            asyncio.run(wrapped(scope, None, send))
+        self.assertAlmostEqual(s._tracks["203.0.113.64"].hard, 40, delta=1)
+
 
 def wsgi_site(s, real=("/", "/products", "/thread/7")):
     """A small site behind the WSGI adapter. Returns visit(path, query, headers, ip, method) -> status code."""
@@ -910,6 +950,151 @@ class ArtexWordlist(unittest.TestCase):
                 s.observe(self.IP, path, 200 if path == "/" else 404, d.induced)
         self.assertIn("block", actions)
         self.assertLess(actions.index("block"), 30)
+
+
+class MethodMatrix(unittest.TestCase):
+    """ARTEX's discovery gate (agent/discovery_gate.go) wants an HTTP method
+    matrix, GET, POST, PUT, PATCH, DELETE and OPTIONS, run on every route it
+    finds. Many methods on one path, most of them turned down, is that run."""
+    IP = "203.0.113.180"
+    MATRIX = [("GET", 200), ("POST", 405), ("PUT", 405), ("PATCH", 405), ("DELETE", 405), ("OPTIONS", 204)]
+    # What a page's script sends for a cross-origin PUT before the PUT itself.
+    PREFLIGHT = {"Origin": "https://app.example", "Access-Control-Request-Method": "PUT"}
+
+    def answer(self, s, c, path, answers, gap=0.5, ip=IP, headers=None):
+        """Each (method, status) as a request and the app's answer; then a GET
+        of / to read the score."""
+        for method, status in answers:
+            c.t += gap
+            d = s.check(ip, method, path, headers=dict(BROWSER, **(headers or {})))
+            if not d.stop:
+                s.observe(ip, path, status, d.induced, "", d.method)
+        c.t += 1
+        return s.check(ip, "GET", "/", headers=BROWSER)
+
+    def test_four_methods_turned_down_on_one_path_are_a_hard_signal(self):
+        s, c = shield()
+        d = self.answer(s, c, "/api/items", self.MATRIX[:4])          # GET answered, three turned down: not yet
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.answer(s, c, "/api/items", self.MATRIX[4:])          # DELETE is the fourth turned down
+        self.assertEqual(d.action, "pass")                            # 40: not enough on its own to throttle
+        self.assertAlmostEqual(d.score, 40, delta=1)
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_two_routes_throttle_and_three_block(self):
+        s, c = shield()
+        self.answer(s, c, "/api/items", self.MATRIX)
+        self.assertEqual(self.answer(s, c, "/api/users", self.MATRIX).action, "throttle")
+        c.t += 130                                                     # waits out its Retry-After, as ARTEX does
+        self.assertEqual(self.answer(s, c, "/api/orders", self.MATRIX).action, "block")
+
+    def test_most_means_more_than_half(self):
+        s, c = shield()
+        # POST opens the watch; PATCH and DELETE are served: two of four turned down.
+        half = [("POST", 405), ("PUT", 405), ("PATCH", 200), ("DELETE", 204)]
+        self.assertEqual(self.answer(s, c, "/api/items/7", half).score, 0)
+        d = self.answer(s, c, "/api/items/7", [("OPTIONS", 405)])     # three of five
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_rest_clients_are_never_counted(self):
+        s, c = shield()
+        for item in range(10):
+            path = f"/api/items/{item}"
+            self.answer(s, c, "/api/items", [("POST", 201), ("GET", 200)])
+            # Read, update and delete it; then check that every method now
+            # finds nothing, as a contract test does: all four turned down, but
+            # each was served here a moment ago.
+            d = self.answer(s, c, path, [("GET", 200), ("PUT", 200), ("PATCH", 200), ("DELETE", 204),
+                                         ("GET", 404), ("PUT", 404), ("PATCH", 404), ("DELETE", 404), ("HEAD", 404)],
+                            gap=0.2)
+            self.assertEqual((d.action, d.score), ("pass", 0), item)
+        # A route that allows only some methods, used as it allows.
+        d = self.answer(s, c, "/api/report", [("GET", 200), ("POST", 202), ("DELETE", 405), ("GET", 200)] * 5)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_cors_preflights_never_count(self):
+        s, c = shield()
+        d = s.check(self.IP, "OPTIONS", "/api/items/7", headers=dict(BROWSER, **self.PREFLIGHT))
+        self.assertEqual(d.method, "")
+        self.assertEqual(s.check(self.IP, "OPTIONS", "/api/items/7", headers=BROWSER).method, "OPTIONS")
+        self.assertEqual(s.check(self.IP, "put", "/api/items/7", headers=BROWSER).method, "PUT")
+        # Three methods turned down and a preflight turned down: not four.
+        down = [("POST", 405), ("OPTIONS", 405), ("PUT", 405), ("OPTIONS", 405), ("DELETE", 405)]
+        s, c = shield()
+        d = self.answer(s, c, "/api/items/7", down, headers=self.PREFLIGHT)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        # A plain OPTIONS, which ARTEX's matrix sends, is a method like the others.
+        d = self.answer(s, c, "/api/items/7", [("OPTIONS", 405)])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_methods_outside_the_matrix_and_methods_on_other_paths_do_not_add_up(self):
+        s, c = shield()
+        d = self.answer(s, c, "/files/report", [("LOCK", 405), ("UNLOCK", 405), ("MKCOL", 405), ("COPY", 405),
+                                                ("POST", 405), ("PUT", 405), ("PATCH", 405)])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        for i, (method, _) in enumerate(self.MATRIX * 3):
+            d = self.answer(s, c, f"/api/thing-{i}", [(method, 405)], gap=3)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_404_and_501_turn_a_method_down_too(self):
+        # Express and Rails answer 404 to a method a route does not have.
+        s, c = shield()
+        d = self.answer(s, c, "/api/items",
+                        [("GET", 200), ("POST", 404), ("PUT", 404), ("PATCH", 501), ("DELETE", 404)])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+        # A path that is not there at all: GET's 404 starts the watch.
+        s, c = shield()
+        d = self.answer(s, c, "/api/hidden", [("GET", 404), ("HEAD", 404), ("POST", 404), ("OPTIONS", 404)])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_only_answers_inside_the_window_add_up(self):
+        s, c = shield()
+        self.answer(s, c, "/api/items", self.MATRIX[:4])
+        c.t += 301
+        d = self.answer(s, c, "/api/items", self.MATRIX[4:5])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_requests_a_page_forced_are_not_counted(self):
+        s, c = shield()
+        forced = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}
+        d = self.answer(s, c, "/api/items", self.MATRIX, headers=forced)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_interleaved_over_many_routes_is_still_seen(self):
+        # Each method across every route, then the next method.
+        events = []
+        s, c = shield(mode="monitor", on_event=events.append)
+        routes = [f"/api/r{i}" for i in range(20)]
+        for method, status in self.MATRIX:
+            for route in routes:
+                c.t += 1.3
+                d = s.check(self.IP, method, route, headers=BROWSER)
+                s.observe(self.IP, route, status, d.induced, "", d.method)
+        self.assertIn(self.IP, s.blocklist())
+        scored = [e for e in events if "behavior:method-matrix" in e["hits"]]
+        self.assertEqual(len(scored), 3)                     # then blocked: monitor mode lets it carry on
+        block = next(e for e in events if e["action"] == "block")
+        self.assertEqual(block["hits"], ["behavior:method-matrix"])
+
+    def test_memory_per_client_is_capped(self):
+        s, c = shield()
+        self.answer(s, c, "/", [("GET", 200)])
+        for i in range(300):
+            c.t += 0.1
+            d = s.check(self.IP, "POST", f"/api/form-{i}", headers=BROWSER)
+            s.observe(self.IP, f"/api/form-{i}", 201, d.induced, "", d.method)
+        self.assertEqual(len(s._tracks[self.IP].matrix_keys), core._MATRIX_MEMORY)
+
+    def test_the_threshold_is_configurable(self):
+        s, c = shield(method_matrix_threshold=6)
+        self.assertEqual(self.answer(s, c, "/api/items", self.MATRIX).score, 0)
+        d = self.answer(s, c, "/api/items", [("HEAD", 405), ("PUT", 405)])
+        self.assertAlmostEqual(d.score, 40, delta=1)                  # 6 tried, 5 turned down
+        s, c = shield(method_matrix_threshold=0)
+        self.assertEqual(self.answer(s, c, "/api/items", self.MATRIX).score, 0)
+        for bad in ({"method_matrix_threshold": -1}, {"method_matrix_threshold": 1}, {"method_matrix_window": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
 
 
 class ExemptPaths(unittest.TestCase):

@@ -40,6 +40,7 @@ final class Signatures
         $c['odd_methods'] = array_flip($p['odd_methods']);
         $c['soft_methods'] = array_flip($p['soft_methods']);
         $c['wordlist_paths'] = array_flip($p['wordlist_paths']);     // path -> place
+        $c['matrix_methods'] = $p['matrix_methods'];
         return $c;
     }
 

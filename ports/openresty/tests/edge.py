@@ -150,7 +150,7 @@ class EdgeRunner:
     def fail(self, where, message):
         self.failures.append(f"{self.case['id']} step {where}: {message}")
 
-    def compare(self, where, got, want, full):
+    def compare(self, where, got, want, full, method="GET"):
         hits = sorted(got["hits"])
         if got["action"] != want["action"]:
             self.fail(where, f"action {got['action']!r}, expected {want['action']!r} (hits {hits})")
@@ -160,6 +160,9 @@ class EdgeRunner:
             self.fail(where, f"score {got['score']}, expected {want['score']}")
         if full and "retry_after" in want and got["retry_after"] != want["retry_after"]:
             self.fail(where, f"retry_after {got['retry_after']}, expected {want['retry_after']}")
+        # The method observe() is to get: the request's own unless the file says otherwise.
+        if full and got["method"] != want.get("method", method.upper()):
+            self.fail(where, f"method {got['method']!r}, expected {want.get('method', method.upper())!r}")
 
     def direct(self, where, step, expect, full, now):
         self.stats.direct += 1
@@ -168,7 +171,7 @@ class EdgeRunner:
         out = self.conn.control("/__test/step", {"now": now, "step": step})
         if "request" in step:
             if expect is not None:
-                self.compare(where, out, expect, full)
+                self.compare(where, out, expect, full, step["request"].get("method", "GET"))
         elif "client_check" in step:
             if out != step["expect"]:
                 self.fail(where, f"client check answered {out}, expected {step['expect']}")
@@ -225,7 +228,7 @@ class EdgeRunner:
             self.stats.proxied += 1
             self.check_sent(where, r, query, payload, asked)
             if expect is not None:
-                self.compare(where, d, expect, full)
+                self.compare(where, d, expect, full, method)
             route = None
             if self.cfg.get("client_check"):
                 route = self.conn.control("/__test/step", {"now": t, "step": {"route": r["path"]}})["route"]
@@ -236,10 +239,14 @@ class EdgeRunner:
                 self.fail(where, f"HTTP {code}, expected {want} for {d['action']} (enforced {d['enforced']})")
             if d["stop"] and d["action"] == "throttle" and headers.get("retry-after") != str(d["retry_after"]):
                 self.fail(where, f"Retry-After {headers.get('retry-after')}, expected {d['retry_after']}")
-            # Only what observe() can act on is passed on: a 404, or a 2xx page with the client check on.
-            matters = status == 404 or (bool(self.cfg.get("client_check")) and 200 <= status < 300)
+            # Only what observe() can act on is passed on: a 404, a 2xx page with the client check on,
+            # and for the method matrix a 405 or 501, or any answer on a path whose methods are watched.
+            matters = status == 404 or (bool(self.cfg.get("client_check")) and 200 <= status < 300) or (
+                self.cfg.get("method_matrix_threshold", 4) > 0 and d["method"] != ""
+                and (status in (405, 501) or d["watch"]))
             sent = ctype.strip(" \t")         # what HTTP carries of it: a header value loses its outer spaces
-            want_reported = [[r["ip"], r["path"], status, d["induced"], sent]] if forwarded and matters else []
+            want_reported = [[r["ip"], r["path"], status, d["induced"], sent, d["method"]]] if forwarded and matters \
+                else []
             if report["reported"] != want_reported:
                 self.fail(where, f"the edge passed on {report['reported']}, expected {want_reported}")
             # The check's own path is answered by the edge; the reply is recorded, not made (edge_hooks.lua).

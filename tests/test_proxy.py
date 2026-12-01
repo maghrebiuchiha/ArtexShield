@@ -189,7 +189,7 @@ class ProxyTest(unittest.IsolatedAsyncioTestCase):
         self.shield = Shield(Config(**self.config))
         self.proxy = Proxy(Settings(backend=self.origin.url, listen="127.0.0.1:0", **self.settings), self.shield)
         await self.proxy.start()
-        self.decisions, self.observed, self.content_types = [], [], []
+        self.decisions, self.observed, self.content_types, self.methods = [], [], [], []
         check, observe = self.shield.check, self.shield.observe
 
         self.asked_headers = []
@@ -203,10 +203,11 @@ class ProxyTest(unittest.IsolatedAsyncioTestCase):
             self.asked_bodies.append(body)
             return d
 
-        def observing(ip, path, status, induced=False, content_type=""):
+        def observing(ip, path, status, induced=False, content_type="", method=""):
             self.observed.append((ip, path, status, induced))
             self.content_types.append(content_type)
-            return observe(ip, path, status, induced, content_type)
+            self.methods.append(method)
+            return observe(ip, path, status, induced, content_type, method)
 
         self.shield.check, self.shield.observe = checking, observing
 
@@ -391,6 +392,16 @@ class Monitor(ProxyTest):
         await self.fetch(get("/gone"))
         await self.fetch(get("/logo.png", extra=b"Sec-Fetch-Site: cross-site\r\nSec-Fetch-Dest: image\r\n"))
         self.assertEqual(self.observed, [("127.0.0.1", "/gone", 404, False), ("127.0.0.1", "/logo.png", 404, True)])
+
+    async def test_the_method_reaches_the_shield_and_a_preflight_is_left_out(self):
+        self.origin.status = 405
+        for method in (b"PUT", b"PATCH", b"DELETE", b"OPTIONS", b"PROPFIND"):
+            await self.fetch(get("/api/items/7", method=method))
+        await self.fetch(get("/api/items/7", method=b"OPTIONS",
+                             extra=b"Origin: https://app.example\r\nAccess-Control-Request-Method: PUT\r\n"))
+        self.assertEqual(self.methods, ["PUT", "PATCH", "DELETE", "OPTIONS", "", ""])
+        # four of the matrix, all turned down
+        self.assertAlmostEqual(self.shield._tracks["127.0.0.1"].hard, 40, delta=1)
 
 
 # ---- connections --------------------------------------------------------------------------------
@@ -1310,8 +1321,8 @@ class ProxyRunner(Runner):
             self.last = check(ip, method, path, query, headers, body)
             return self.last
         self.shield.check = checking
-        self.shield.observe = lambda ip, path, status, induced=False, content_type="": self.reported.append(
-            (ip, path, status, induced, content_type))
+        self.shield.observe = lambda ip, path, status, induced=False, content_type="", method="": self.reported.append(
+            (ip, path, status, induced, content_type, method))
         self.observe = type(self.shield).observe.__get__(self.shield)
         self.replied = []
         harness.proxy.shield = self.shield
@@ -1334,7 +1345,8 @@ class ProxyRunner(Runner):
             self.pending = (where, step, expect, full, self.clock.t)
         elif "observe" in step:
             o = step["observe"]
-            self.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""))
+            self.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""),
+                         o.get("method", ""))
             self.h.direct += 1
         else:
             if "request" in step:
@@ -1364,7 +1376,7 @@ class ProxyRunner(Runner):
         if self.asked != (r["ip"], r.get("method", "GET"), r["path"], self.h.query, headers_sent, read_ahead):
             self.fail(where, f"the shield was asked about {str(self.asked)[:300]}")
         if expect is not None:
-            self.compare(where, d, expect, full)
+            self.compare(where, d, expect, full, r.get("method", "GET"))
         method = r.get("method", "GET")
         route = type(self.shield).client_check_route(self.shield, r["path"])
         forwarded = not d.stop and not route and method != "CONNECT"
@@ -1375,12 +1387,13 @@ class ProxyRunner(Runner):
         if d.stop and d.action == "throttle" and headers.get("retry-after") != str(d.retry_after):
             self.fail(where, f"Retry-After {headers.get('retry-after')}, expected {d.retry_after}")
         sent = ctype.strip(" \t")             # what HTTP carries of it: a header value loses its outer spaces
-        if self.reported != ([(r["ip"], r["path"], status, d.induced, sent)] if forwarded else []):
+        if self.reported != ([(r["ip"], r["path"], status, d.induced, sent, d.method)] if forwarded else []):
             self.fail(where, f"the proxy reported {self.reported} to observe()")
         if self.replied != ([(r["ip"], self.h.query)] if route == "check" and not d.stop else []):
             self.fail(where, f"the proxy replied {self.replied} for the client check")
         if observe is not None:
-            self.observe(observe["ip"], observe["path"], observe["status"], observe.get("induced", False), ctype)
+            self.observe(observe["ip"], observe["path"], observe["status"], observe.get("induced", False), ctype,
+                         observe.get("method", ""))
 
     def run(self):
         super().run()

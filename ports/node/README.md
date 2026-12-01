@@ -75,7 +75,7 @@ Two settings are Node's own:
 
 ```js
 const d = shield.check(ip, method, path, query, headers, bodyStart);  // d.action, d.stop, d.hits, d.score, d.retryAfter, d.ref
-shield.observe(ip, path, status, d.induced, contentType);
+shield.observe(ip, path, status, d.induced, contentType, d.method);   // d.method: "" for a CORS preflight
 shield.blocklist();   // {network: expiry in Unix seconds}
 shield.unblock(ip);
 ```

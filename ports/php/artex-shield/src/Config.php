@@ -46,6 +46,8 @@ final class Config
         'slow_enum_points' => 10.0,
         'wordlist_threshold' => 8,
         'wordlist_window' => 600.0,
+        'method_matrix_threshold' => 4,
+        'method_matrix_window' => 300.0,
         'client_check' => false,
         'client_check_secret' => null,
         'client_check_path' => '/_artex/check',
@@ -62,9 +64,11 @@ final class Config
 
     private const FLOATS = ['throttle_score', 'block_score', 'half_life', 'block_ttl', 'max_block_ttl', 'ignored_throttle_points',
         'enum_window', 'rate_window', 'cadence_min_mean', 'cadence_max_mean', 'cadence_max_cv', 'slow_enum_window',
-        'slow_enum_points', 'wordlist_window', 'client_check_grace', 'client_check_ttl', 'client_check_points'];
+        'slow_enum_points', 'wordlist_window', 'method_matrix_window',
+        'client_check_grace', 'client_check_ttl', 'client_check_points'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
-        'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'honeytoken_body_limit'];
+        'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
+        'honeytoken_body_limit'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -90,7 +94,8 @@ final class Config
             throw new \InvalidArgumentException("mode must be 'monitor' or 'enforce'");
         }
         foreach (['rate_limit' => 1, 'cadence_samples' => 2, 'enum_404_threshold' => 1, 'max_tracks' => 1, 'max_blocks' => 1,
-                     'v6_escalate_after' => 0, 'slow_enum_budget' => 0, 'wordlist_threshold' => 0] as $name => $least) {
+                     'v6_escalate_after' => 0, 'slow_enum_budget' => 0, 'wordlist_threshold' => 0,
+                     'method_matrix_threshold' => 0] as $name => $least) {
             if ($c[$name] < $least) {
                 throw new \InvalidArgumentException("$name must be at least $least");
             }
@@ -98,7 +103,11 @@ final class Config
         if ($c['v6_escalate_after'] === 1) {
             throw new \InvalidArgumentException('v6_escalate_after must be 0 (off) or at least 2');
         }
-        foreach (['half_life', 'rate_window', 'enum_window', 'slow_enum_window', 'block_ttl', 'wordlist_window'] as $name) {
+        if ($c['method_matrix_threshold'] === 1) {
+            throw new \InvalidArgumentException('method_matrix_threshold must be 0 (off) or at least 2');
+        }
+        foreach (['half_life', 'rate_window', 'enum_window', 'slow_enum_window', 'block_ttl', 'wordlist_window',
+                     'method_matrix_window'] as $name) {
             if (!($c[$name] > 0)) {
                 throw new \InvalidArgumentException("$name must be positive");
             }

@@ -174,7 +174,7 @@ function artexShield(shield) {
           : shield.clientCheckReply(ip, query, headers, https(shield, req, peer, headers));
         return send(res, r.status, r.headers, r.body);
       }
-      watch(res, (status, type) => shield.observe(ip, path, status, d.induced, type));
+      watch(res, (status, type) => shield.observe(ip, path, status, d.induced, type, d.method));
       return next();
     };
     if (reading === null) return decide(null);

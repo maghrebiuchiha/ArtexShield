@@ -65,7 +65,7 @@ class Runner:
     def fail(self, where, message):
         self.failures.append(f"{self.case['id']} step {where}: {message}")
 
-    def compare(self, where, got, want, full=True):
+    def compare(self, where, got, want, full=True, method="GET"):
         if got.action != want["action"]:
             self.fail(where, f"action {got.action!r}, expected {want['action']!r} (hits {sorted(got.hits)})")
         if sorted(got.hits) != want["hits"]:
@@ -74,6 +74,9 @@ class Runner:
             self.fail(where, f"score {got.score}, expected {want['score']}")
         if full and "retry_after" in want and got.retry_after != want["retry_after"]:
             self.fail(where, f"retry_after {got.retry_after}, expected {want['retry_after']}")
+        # The method observe() is to get: the request's own unless the file says otherwise.
+        if full and got.method != want.get("method", method.upper()):
+            self.fail(where, f"method {got.method!r}, expected {want.get('method', method.upper())!r}")
 
     def step(self, where, step, expect=None, full=True):
         s = self.shield
@@ -81,10 +84,11 @@ class Runner:
             r = step["request"]
             d = s.check(r["ip"], r.get("method", "GET"), r["path"], r.get("query", ""), r.get("headers", {}), body(r))
             if expect is not None:
-                self.compare(where, d, expect, full)
+                self.compare(where, d, expect, full, r.get("method", "GET"))
         elif "observe" in step:
             o = step["observe"]
-            s.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""))
+            s.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""),
+                      o.get("method", ""))
         elif "client_check" in step:
             c = step["client_check"]
             status, headers, _ = s.client_check_reply(c["ip"], c["query"], c.get("headers", {}), c.get("secure", False))

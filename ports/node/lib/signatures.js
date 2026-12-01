@@ -20,4 +20,5 @@ module.exports = {
   ODD_METHODS: new Set(P.odd_methods),
   SOFT_METHODS: new Set(P.soft_methods),
   WORDLIST_PATHS: P.wordlist_paths,
+  MATRIX_METHODS: P.matrix_methods,
 };

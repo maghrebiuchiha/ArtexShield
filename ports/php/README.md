@@ -104,7 +104,7 @@ $shield = new ArtexShield\Shield(['mode' => 'monitor', 'trusted_proxies' => ['10
 $request = ArtexShield\Request::fromGlobals($_SERVER);            // read as the plugin reads it
 $ip = $shield->clientIp($request->peer, $request->headers['x-forwarded-for'] ?? null);
 $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers);   // ->action, ->stop(), ->hits, ->ref
-// ... after the response: $shield->observe($ip, $request->path, $status, $d->induced, $contentType);
+// ... after the response: $shield->observe($ip, $request->path, $status, $d->induced, $contentType, $d->method);
 ```
 
 Settings use the reference's snake_case names (`throttle_score`, `exempt_paths`, ...); unknown names are refused.

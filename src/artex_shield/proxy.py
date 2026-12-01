@@ -897,7 +897,7 @@ class Proxy:
         s = self.settings
         status = int(response.first[1])
         try:
-            self.shield.observe(ip, path, status, d.induced, (response.get("content-type") or [""])[0])
+            self.shield.observe(ip, path, status, d.induced, (response.get("content-type") or [""])[0], d.method)
         except Exception:
             log.exception("observe failed")
         no_body = method == "HEAD" or status in (204, 304)
@@ -970,7 +970,7 @@ class Proxy:
             return await self._respond(response, br, bw, writer, method, "HTTP/1.1", False, peer, ip, target, path,
                                        d, started, reuse=False)
         try:
-            self.shield.observe(ip, path, 101, d.induced)
+            self.shield.observe(ip, path, 101, d.induced, "", d.method)
         except Exception:
             log.exception("observe failed")
         writer.write(self._head_bytes(response, [], drop=frozenset({"keep-alive", "proxy-connection", "te",

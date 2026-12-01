@@ -102,6 +102,18 @@ test("the app's status and content type reach the shield, however it sets them",
   await s.close();
 });
 
+test("the method reaches the shield, and a CORS preflight is left out", async () => {
+  const s = await site({}, (req, res) => { res.statusCode = req.method === "GET" ? 200 : 405; res.end(); });
+  for (const method of ["PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND"]) {
+    await request(s.port, { method, path: "/api/items/7" });
+  }
+  await request(s.port, { method: "OPTIONS", path: "/api/items/7",
+    headers: { ...BROWSER, Origin: "https://app.example", "Access-Control-Request-Method": "PUT" } });
+  await s.close();
+  assert.deepStrictEqual(s.observed.map((args) => args[5]), ["PUT", "PATCH", "DELETE", "OPTIONS", "", ""]);
+  assert.ok(Math.abs(s.shield.tracks.get("127.0.0.1").hard - 40) < 1);   // four of the matrix, all turned down
+});
+
 test("404s from the app build a score", async () => {
   const s = await site({ mode: "enforce" }, (req, res) => { res.statusCode = req.url === "/" ? 200 : 404; res.end(); });
   assert.strictEqual((await request(s.port, { path: "/old-site-backup.sql" })).status, 404);

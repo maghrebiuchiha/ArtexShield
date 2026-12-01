@@ -19,6 +19,7 @@ use ArtexShield\Store\Store;
 final class Shield
 {
     private const MISSING_MEMORY = 128;
+    private const MATRIX_MEMORY = 64;            // paths per client whose methods are being watched
 
     public array $cfg;
     public array $stats = ['requests' => 0, 'throttled' => 0, 'blocked' => 0, 'friendly' => 0, 'unidentified' => 0, 'refused' => 0];
@@ -30,6 +31,7 @@ final class Shield
     private array $canaries = [];
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
+    private array $matrixBits = [];          // method -> its bit in a method-matrix record
     private array $engagements;
     private string $checkKey;
     private string $checkPath;
@@ -62,6 +64,9 @@ final class Shield
         }
         foreach ($this->cfg['enum_ignore_extensions'] as $e) {
             $this->enumSkipExt[ltrim(Py::lower((string) $e), '.')] = true;
+        }
+        foreach (Signatures::get()['matrix_methods'] as $i => $m) {
+            $this->matrixBits[$m] = 1 << $i;
         }
         $this->engagements = array_map(static fn (array $e): array => $e + ['nets' => $nets($e['cidrs'])], $this->cfg['engagements']);
         $secret = $this->cfg['client_check_secret'];
@@ -112,17 +117,33 @@ final class Shield
     /** Decide on one request. $headers: name => value; $body: the start of the body, read only for honeytokens. */
     public function check(string $ip, string $method, string $path, string $query = '', array $headers = [], ?string $body = null): Decision
     {
+        $verb = Py::upper($method);
+        if (!isset($this->matrixBits[$verb])) {
+            $verb = '';
+        } elseif ($verb === 'OPTIONS') {
+            // A CORS preflight is the browser asking, not the client trying a method.
+            $names = [];
+            foreach ($headers as $k => $_) {
+                $names[Py::lower((string) $k)] = true;
+            }
+            if (isset($names['origin'], $names['access-control-request-method'])) {
+                $verb = '';
+            }
+        }
         $key = Ip::trackKey($ip);
         $this->store->lock("t:$key");
         try {
-            return $this->decide($ip, $key, $method, $path, $query, $headers, $body);
+            $d = $this->decide($ip, $key, $method, $path, $query, $headers, $body, $verb);
+            return new Decision($d->action, $d->enforced, $d->score, $d->hits, $d->ref, $d->ip, $d->retryAfter,
+                $d->friendly, $d->induced, $verb);
         } finally {
             $this->flush();
             $this->store->unlock("t:$key");
         }
     }
 
-    private function decide(string $ip, string $key, string $method, string $path, string $query, array $headers, ?string $body): Decision
+    private function decide(string $ip, string $key, string $method, string $path, string $query, array $headers,
+                            ?string $body, string $verb): Decision
     {
         $cfg = $this->cfg;
         $now = $this->now();
@@ -211,6 +232,12 @@ final class Shield
         }
         $t = $this->track($key, $now);
         $this->decay($t, $now);
+        // A method that is not GET or HEAD starts watching the path's methods,
+        // so that what the app accepts there is known if it later turns some
+        // down: a REST client deleting what it made is not trying methods.
+        if ($verb !== '' && $verb !== 'GET' && $verb !== 'HEAD' && $cfg['method_matrix_threshold']) {
+            $this->matrixRecord($t, $npath, $now, true);
+        }
         $hits = array_merge($hits, $this->radar($t, $now, $seen), $this->clientHits($t, $now, $checked));
         Track::push($t->times, $now, $this->history);
         if ($enforce && $t->throttledUntil > $now) {
@@ -221,20 +248,22 @@ final class Shield
     }
 
     // ---- after the site answered -----------------------------------------------------
-    /** Feed back the status (and Content-Type) the site answered with. */
-    public function observe(string $ip, string $path, int $status, bool $induced = false, string $contentType = ''): void
+    /** Feed back the status (and Content-Type) the site answered with. Pass induced and method from the Decision. */
+    public function observe(string $ip, string $path, int $status, bool $induced = false, string $contentType = '',
+                            string $method = ''): void
     {
         $key = Ip::trackKey($ip);
         $this->store->lock("t:$key");
         try {
-            $this->observed($ip, $key, $path, $status, $induced, $contentType);
+            $this->observed($ip, $key, $path, $status, $induced, $contentType, $method);
         } finally {
             $this->flush();
             $this->store->unlock("t:$key");
         }
     }
 
-    private function observed(string $ip, string $key, string $path, int $status, bool $induced, string $contentType): void
+    private function observed(string $ip, string $key, string $path, int $status, bool $induced, string $contentType,
+                              string $method): void
     {
         $cfg = $this->cfg;
         if ($cfg['client_check'] && !$induced && $status >= 200 && $status < 300) {
@@ -243,8 +272,19 @@ final class Shield
                 $this->clientPage($ip, $key);
             }
         }
-        if ($status !== 404 || $induced) {
+        $bit = ($method !== '' && $cfg['method_matrix_threshold'])
+            ? ($this->matrixBits[Py::upper($method)] ?? null) : null;
+        $missing = $status === 404;
+        if ($induced || !($missing || $bit)) {
             return;
+        }
+        $refused = $status === 404 || $status === 405 || $status === 501;
+        if (!$refused) {
+            // Only adds to a path already watched, and most clients have none.
+            $t = $this->existing($key);
+            if ($t === null || !$t->matrixKeys) {
+                return;
+            }
         }
         $now = $this->now();
         $npath = Util::normPath($path);
@@ -253,13 +293,15 @@ final class Shield
         }
         $sig = Signatures::get();
         $hits = [];
-        if (Signatures::search($sig['recon_paths'], $npath)) {
+        if ($missing && Signatures::search($sig['recon_paths'], $npath)) {
             $hits[] = ['recon:probe-404', 25.0, false];
         }
-        if (Signatures::search($sig['missing_sensitive'], $npath) && !Signatures::search($sig['sensitive_paths'], $npath)) {
+        if ($missing && Signatures::search($sig['missing_sensitive'], $npath)
+            && !Signatures::search($sig['sensitive_paths'], $npath)) {
             $hits[] = ['decoy:sensitive-file-probe', 60.0, false];
         }
-        $guess = !Util::under($path, $cfg['enum_ignore_prefixes']) && !isset($this->enumSkipExt[Util::extension($npath)]);
+        $guess = $missing && !Util::under($path, $cfg['enum_ignore_prefixes'])
+            && !isset($this->enumSkipExt[Util::extension($npath)]);
         $t = $this->existing($key);
         if ($t === null || $this->blocked($key, $now)) {
             return;
@@ -276,12 +318,14 @@ final class Shield
                 Track::push($t->slow, $now, $max);
             }
         }
-        while ($t->notFound && $now - $t->notFound[0] > $cfg['enum_window']) {
-            array_shift($t->notFound);
-        }
-        if (count($t->notFound) >= $cfg['enum_404_threshold']) {
-            $hits[] = ['behavior:path-enumeration', 40.0, false];
-            $t->notFound = [];
+        if ($missing) {
+            while ($t->notFound && $now - $t->notFound[0] > $cfg['enum_window']) {
+                array_shift($t->notFound);
+            }
+            if (count($t->notFound) >= $cfg['enum_404_threshold']) {
+                $hits[] = ['behavior:path-enumeration', 40.0, false];
+                $t->notFound = [];
+            }
         }
         // ARTEX's API wordlist: many different paths from it, all missing here.
         $place = $guess && $cfg['wordlist_threshold'] ? ($sig['wordlist_paths'][$npath] ?? null) : null;
@@ -302,6 +346,28 @@ final class Shield
                 }
             }
         }
+        // The method matrix: many methods tried on one path, most turned down.
+        // A method the app answered there at any point is not.
+        if ($bit) {
+            $i = $this->matrixRecord($t, $npath, $now, $refused);
+            if ($i !== null) {
+                if ($refused) {
+                    $t->matrixNo[$i] |= $bit;
+                } else {
+                    $t->matrixOk[$i] |= $bit;
+                }
+                $ok = $t->matrixOk[$i];
+                $no = $t->matrixNo[$i];
+                $tried = self::ones($ok | $no);
+                $down = self::ones($no & ~$ok);
+                if ($tried >= $cfg['method_matrix_threshold'] && 2 * $down > $tried) {
+                    $hits[] = ['behavior:method-matrix', 40.0, false];
+                    foreach (['matrixKeys', 'matrixAt', 'matrixOk', 'matrixNo'] as $f) {
+                        array_splice($t->$f, $i, 1);
+                    }
+                }
+            }
+        }
         if (!$hits) {
             return;
         }
@@ -314,6 +380,52 @@ final class Shield
         } else {
             $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce');
         }
+    }
+
+    /**
+     * Where the record of methods tried on $npath is in the track, after
+     * dropping records older than method_matrix_window; null if there is none.
+     * If $start, one is begun, pushing out the oldest past MATRIX_MEMORY.
+     */
+    private function matrixRecord(Track $t, string $npath, float $now, bool $start): ?int
+    {
+        $stale = 0;
+        while ($stale < count($t->matrixAt) && $now - $t->matrixAt[$stale] > $this->cfg['method_matrix_window']) {
+            $stale++;
+        }
+        if ($stale) {
+            foreach (['matrixKeys', 'matrixAt', 'matrixOk', 'matrixNo'] as $f) {
+                $t->$f = array_slice($t->$f, $stale);
+            }
+        }
+        $k = 'p' . substr(md5($npath), 0, 16);
+        $i = array_search($k, $t->matrixKeys, true);
+        if ($i !== false) {
+            return $i;
+        }
+        if (!$start) {
+            return null;
+        }
+        if (count($t->matrixKeys) >= self::MATRIX_MEMORY) {
+            foreach (['matrixKeys', 'matrixAt', 'matrixOk', 'matrixNo'] as $f) {
+                array_shift($t->$f);
+            }
+        }
+        $t->matrixKeys[] = $k;
+        $t->matrixAt[] = $now;
+        $t->matrixOk[] = 0;
+        $t->matrixNo[] = 0;
+        return count($t->matrixKeys) - 1;
+    }
+
+    /** How many bits are set. */
+    private static function ones(int $n): int
+    {
+        $count = 0;
+        for (; $n; $n &= $n - 1) {
+            $count++;
+        }
+        return $count;
     }
 
     private function newlyMissing(Track $t, string $npath, float $now): bool

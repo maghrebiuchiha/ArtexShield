@@ -267,4 +267,14 @@ return array (
     '/vendor.js' => 120,
     '/version' => 121,
   ),
+  'matrix_methods' => 
+  array (
+    0 => 'GET',
+    1 => 'HEAD',
+    2 => 'POST',
+    3 => 'PUT',
+    4 => 'PATCH',
+    5 => 'DELETE',
+    6 => 'OPTIONS',
+  ),
 );

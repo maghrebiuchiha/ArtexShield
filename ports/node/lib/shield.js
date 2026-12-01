@@ -10,6 +10,19 @@ const { makeConfig, nets } = require("./config");
 const { decode, normPath, prefixes, under, extension, induced: isInduced, stripSqlComments, urlText } = require("./util");
 
 const MISSING_MEMORY = 128;
+const MATRIX_MEMORY = 64;          // paths per client whose methods are being watched
+
+/** A path as a short digest: kept whole, paths a client chose would make its track hold megabytes. */
+function digest(npath) {
+  return crypto.createHash("md5").update(npath).digest("hex").slice(0, 16);
+}
+
+/** How many bits are set. */
+function ones(n) {
+  let count = 0;
+  for (; n; n &= n - 1) count += 1;
+  return count;
+}
 const BASIC = new RegExp(`^[${py.SPACE}]*basic[${py.SPACE}]+([A-Za-z0-9+/_=-]{4,8192})`, "iu");
 
 class Decision {
@@ -23,6 +36,8 @@ class Decision {
     this.retryAfter = extra.retryAfter || 0;
     this.friendly = Boolean(extra.friendly);
     this.induced = Boolean(extra.induced);   // a page made the browser send it; pass on to observe()
+    this.method = "";                // the method, as observe() wants it: "" for a CORS preflight and for
+                                     // methods outside the method matrix; pass on to observe()
   }
 
   /** True when the request must not reach the app. */
@@ -57,6 +72,10 @@ class Track {
     this.missing = new Map();       // missing paths already counted (digests) -> last asked for
     this.wordlistIds = [];          // ARTEX wordlist paths answered 404 (places in WORDLIST_PATHS),
     this.wordlistAt = [];           // and when each was first, oldest first
+    this.matrixKeys = [];           // paths whose methods are watched (digests), oldest first,
+    this.matrixAt = [];             // when each began,
+    this.matrixOk = [];             // the methods answered there (bits in MATRIX_METHODS' order),
+    this.matrixNo = [];             // and those turned down
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;
     this.throttledUntil = 0;
@@ -99,6 +118,7 @@ class Shield {
     this.enumSkipExt = new Set(this.cfg.enumIgnoreExtensions.map((e) => String(e).toLowerCase().replace(/^\.+/, "")));
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
     this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
+    this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
     const secret = this.cfg.clientCheckSecret;
@@ -132,9 +152,19 @@ class Shield {
   /** Decide on one request. `headers`: object, Map or pairs. `body`: the
    * start of the request body (Buffer), read only for honeytokens. */
   check(clientIp, method, path, query = "", headers = null, body = null) {
+    const h = headerMap(headers);
+    let verb = String(method).toUpperCase();
+    // A CORS preflight is the browser asking, not the client trying a method.
+    const preflight = verb === "OPTIONS" && h.has("origin") && h.has("access-control-request-method");
+    if (!this.matrixBits.has(verb) || preflight) verb = "";
+    const d = this.decide(clientIp, method, path, query, h, body, verb);
+    d.method = verb;
+    return d;
+  }
+
+  decide(clientIp, method, path, query, h, body, verb) {
     const cfg = this.cfg;
     const now = this.clock();
-    const h = headerMap(headers);
     const ua = h.get("user-agent") || "";
     const key = ip.trackKey(clientIp);
     const ref = crypto.randomBytes(4).toString("hex");
@@ -204,6 +234,10 @@ class Shield {
     }
     const t = this.track(key, now);
     this.decay(t, now);
+    // A method that is not GET or HEAD starts watching the path's methods, so
+    // that what the app accepts there is known if it later turns some down: a
+    // REST client deleting what it made is not trying methods.
+    if (verb && verb !== "GET" && verb !== "HEAD" && cfg.methodMatrixThreshold) this.matrixRecord(t, npath, now, true);
     hits.push(...this.radar(t, now, seen), ...this.clientHits(t, now, checked));
     t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
@@ -212,22 +246,33 @@ class Shield {
   }
 
   // ---- after the app answered ------------------------------------------------------
-  /** Feed back the status (and Content-Type) the app answered with. */
-  observe(clientIp, path, status, induced = false, contentType = "") {
+  /** Feed back the status (and Content-Type) the app answered with. Pass
+   * induced and method from the Decision check() gave. */
+  observe(clientIp, path, status, induced = false, contentType = "", method = "") {
     const cfg = this.cfg;
     if (cfg.clientCheck && !induced && status >= 200 && status < 300) {
       const type = py.strip((contentType || "").split(";")[0]).toLowerCase();
       if (type === "text/html" || type === "application/xhtml+xml") this.clientPage(clientIp);
     }
-    if (status !== 404 || induced) return;
+    const bit = method && cfg.methodMatrixThreshold ? this.matrixBits.get(String(method).toUpperCase()) : undefined;
+    const missing = status === 404;
+    if (induced || !(missing || bit)) return;
+    const key = ip.trackKey(clientIp);
+    const refused = status === 404 || status === 405 || status === 501;
+    if (!refused) {
+      // Only adds to a path already watched, and most clients have none.
+      const t = this.tracks.get(key);
+      if (t === undefined || !t.matrixKeys.length) return;
+    }
     const now = this.clock();
     const npath = normPath(path);
     if (under(path, this.exempt) || ip.inNets(clientIp, this.allowed)) return;
-    const key = ip.trackKey(clientIp);
     const hits = [];
-    if (S.RECON_PATHS.test(npath)) hits.push(["recon:probe-404", 25, false]);
-    if (S.MISSING_SENSITIVE.test(npath) && !S.SENSITIVE_PATHS.test(npath)) hits.push(["decoy:sensitive-file-probe", 60, false]);
-    const guess = !under(path, this.enumSkip) && !this.enumSkipExt.has(extension(npath));
+    if (missing && S.RECON_PATHS.test(npath)) hits.push(["recon:probe-404", 25, false]);
+    if (missing && S.MISSING_SENSITIVE.test(npath) && !S.SENSITIVE_PATHS.test(npath)) {
+      hits.push(["decoy:sensitive-file-probe", 60, false]);
+    }
+    const guess = missing && !under(path, this.enumSkip) && !this.enumSkipExt.has(extension(npath));
     const t = this.tracks.get(key);
     if (t === undefined || this.blocked(key, now)) return;
     this.decay(t, now);
@@ -240,10 +285,12 @@ class Shield {
         t.slow.push(now);
       }
     }
-    while (t.notFound.length && now - t.notFound.items[0] > cfg.enumWindow) t.notFound.items.shift();
-    if (t.notFound.length >= cfg.enum404Threshold) {
-      hits.push(["behavior:path-enumeration", 40, false]);
-      t.notFound.items.length = 0;
+    if (missing) {
+      while (t.notFound.length && now - t.notFound.items[0] > cfg.enumWindow) t.notFound.items.shift();
+      if (t.notFound.length >= cfg.enum404Threshold) {
+        hits.push(["behavior:path-enumeration", 40, false]);
+        t.notFound.items.length = 0;
+      }
     }
     // ARTEX's API wordlist: many different paths from it, all missing here.
     const place = guess && cfg.wordlistThreshold ? this.wordlist.get(npath) : undefined;
@@ -262,6 +309,23 @@ class Shield {
         }
       }
     }
+    // The method matrix: many methods tried on one path, most turned down. A
+    // method the app answered there at any point is not.
+    if (bit) {
+      const i = this.matrixRecord(t, npath, now, refused);
+      if (i !== null) {
+        if (refused) t.matrixNo[i] |= bit;
+        else t.matrixOk[i] |= bit;
+        const ok = t.matrixOk[i];
+        const no = t.matrixNo[i];
+        const tried = ones(ok | no);
+        const down = ones(no & ~ok);
+        if (tried >= cfg.methodMatrixThreshold && 2 * down > tried) {
+          hits.push(["behavior:method-matrix", 40, false]);
+          for (const a of [t.matrixKeys, t.matrixAt, t.matrixOk, t.matrixNo]) a.splice(i, 1);
+        }
+      }
+    }
     if (!hits.length) return;
     this.add(t, hits);
     const labels = hits.map(([l]) => l);
@@ -274,10 +338,31 @@ class Shield {
     }
   }
 
+  /** Where the record of methods tried on `npath` is in the track, after
+   * dropping records older than methodMatrixWindow; null if there is none. If
+   * `start`, one is begun, pushing out the oldest past MATRIX_MEMORY. */
+  matrixRecord(t, npath, now, start) {
+    let stale = 0;
+    while (stale < t.matrixAt.length && now - t.matrixAt[stale] > this.cfg.methodMatrixWindow) stale += 1;
+    for (const a of [t.matrixKeys, t.matrixAt, t.matrixOk, t.matrixNo]) a.splice(0, stale);
+    const k = digest(npath);
+    const i = t.matrixKeys.indexOf(k);
+    if (i >= 0) return i;
+    if (!start) return null;
+    if (t.matrixKeys.length >= MATRIX_MEMORY) {
+      for (const a of [t.matrixKeys, t.matrixAt, t.matrixOk, t.matrixNo]) a.shift();
+    }
+    t.matrixKeys.push(k);
+    t.matrixAt.push(now);
+    t.matrixOk.push(0);
+    t.matrixNo.push(0);
+    return t.matrixKeys.length - 1;
+  }
+
   newlyMissing(t, npath, now) {
     // Keyed by a digest of the path, as in the other ports: kept whole, 128
     // long paths a client chose would make its track hold megabytes.
-    const k = crypto.createHash("md5").update(npath).digest("hex").slice(0, 16);
+    const k = digest(npath);
     const last = t.missing.get(k);
     t.missing.delete(k);
     t.missing.set(k, now);

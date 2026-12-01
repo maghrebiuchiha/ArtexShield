@@ -102,7 +102,8 @@ final class Runner
         $this->failures[] = "{$this->case['id']} step $where: $message";
     }
 
-    private function compare(string $where, \ArtexShield\Decision $got, array $want, bool $full): void
+    private function compare(string $where, \ArtexShield\Decision $got, array $want, bool $full,
+                             string $method = 'GET'): void
     {
         $hits = $got->hits;
         sort($hits, SORT_STRING);
@@ -118,6 +119,11 @@ final class Runner
         if ($full && isset($want['retry_after']) && $got->retryAfter !== $want['retry_after']) {
             $this->fail($where, "retry_after {$got->retryAfter}, expected {$want['retry_after']}");
         }
+        // The method observe() is to get: the request's own unless the file says otherwise.
+        $wantMethod = array_key_exists('method', $want) ? $want['method'] : strtoupper($method);
+        if ($full && $got->method !== $wantMethod) {
+            $this->fail($where, "method {$got->method}, expected $wantMethod");
+        }
     }
 
     private function step(string $where, array $step, mixed $expect, bool $full = true): void
@@ -127,11 +133,12 @@ final class Runner
             $r = $step['request'];
             $d = $s->check($r['ip'], $r['method'] ?? 'GET', $r['path'], $r['query'] ?? '', $r['headers'] ?? [], body($r));
             if ($expect !== null) {
-                $this->compare($where, $d, $expect, $full);
+                $this->compare($where, $d, $expect, $full, $r['method'] ?? 'GET');
             }
         } elseif (isset($step['observe'])) {
             $o = $step['observe'];
-            $s->observe($o['ip'], $o['path'], $o['status'], (bool) ($o['induced'] ?? false), $o['content_type'] ?? '');
+            $s->observe($o['ip'], $o['path'], $o['status'], (bool) ($o['induced'] ?? false), $o['content_type'] ?? '',
+                $o['method'] ?? '');
         } elseif (isset($step['client_check'])) {
             $c = $step['client_check'];
             $r = $s->clientCheckReply($c['ip'], $c['query'], $c['headers'] ?? [], (bool) ($c['secure'] ?? false));

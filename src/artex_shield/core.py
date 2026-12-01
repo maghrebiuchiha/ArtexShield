@@ -19,8 +19,9 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .signatures import (ASSESSMENT_UA, BROWSER_UA, CRAWLER_UA, HARD_UA, MISSING_SENSITIVE, ODD_METHODS,
-                         OOB, PAYLOADS, RECON_PATHS, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA, WORDLIST_PATHS)
+from .signatures import (ASSESSMENT_UA, BROWSER_UA, CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE,
+                         ODD_METHODS, OOB, PAYLOADS, RECON_PATHS, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA,
+                         WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
                    _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under, _url_text, _usable_ip,
                    _wider, _write_atomic)
@@ -28,6 +29,8 @@ from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced,
 _Hit = Tuple[str, float, bool]       # label, points, soft?
 _MISSING_MEMORY = 128                # missing paths remembered per client, so repeats are not recounted
 _NOT_FOUND_MEMORY = 512              # newly missing paths' times kept for the enumeration window
+_MATRIX_MEMORY = 64                  # paths per client whose methods are being watched
+_MATRIX_REFUSED = (404, 405, 501)    # answers that turn a method down
 
 
 def _push(times: "array", t: float, cap: int) -> None:
@@ -122,6 +125,14 @@ class Config:
     # never do, however ordinary (/login, /health). 0 switches it off.
     wordlist_threshold: int = 8
     wordlist_window: float = 600.0
+    # The method matrix ARTEX runs on each route it finds: a client trying this
+    # many different methods (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) on
+    # one path within method_matrix_window, most of them answered 404, 405 or
+    # 501, scores 40, a hard signal. A method answered otherwise on that path
+    # is not turned down, so REST clients never count, and CORS preflights are
+    # left out. 0 switches it off.
+    method_matrix_threshold: int = 4
+    method_matrix_window: float = 300.0
     # Optional client-side check, off by default; see client_check.py. Put
     # client_check_tag(config) on every HTML page first. API requests (under
     # client_check_api_prefixes) that a page's script made then score, softly,
@@ -152,12 +163,15 @@ class Config:
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
                             ("max_blocks", 1), ("v6_escalate_after", 0), ("slow_enum_budget", 0),
-                            ("wordlist_threshold", 0)):
+                            ("wordlist_threshold", 0), ("method_matrix_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
         if self.v6_escalate_after == 1:
             raise ValueError("v6_escalate_after must be 0 (off) or at least 2")
-        for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window"):
+        if self.method_matrix_threshold == 1:
+            raise ValueError("method_matrix_threshold must be 0 (off) or at least 2")
+        for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
+                     "method_matrix_window"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
         _prefixes(self.exempt_paths, "exempt_paths")
@@ -204,6 +218,8 @@ class Decision:
     retry_after: int = 0
     friendly: bool = False
     induced: bool = False            # a web page, not the person, made the browser send it; pass on to observe()
+    method: str = ""                 # the method, as observe() wants it: "" for a CORS preflight and for methods
+                                     # outside the method matrix; pass on to observe()
 
     @property
     def stop(self) -> bool:
@@ -217,8 +233,8 @@ class _Track:
     With its entry in the table a track takes about 0.8 KB after one request,
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
-                 "wordlist_ids", "wordlist_at", "soft", "strikes", "throttled_until", "page_at", "checked_at",
-                 "automation_at")
+                 "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "soft", "strikes",
+                 "throttled_until", "page_at", "checked_at", "automation_at")
 
     def __init__(self, now: float):
         self.hard = 0.0              # points from signals that repeat on every hit
@@ -231,6 +247,10 @@ class _Track:
         self.missing_at = array("d")     # and when each was last asked for
         self.wordlist_ids = array("H")   # ARTEX wordlist paths answered 404 (places in WORDLIST_PATHS),
         self.wordlist_at = array("d")    # and when each was first, oldest first
+        self.matrix_keys = array("q")    # paths whose methods are watched (hashes), oldest first,
+        self.matrix_at = array("d")      # when each began,
+        self.matrix_ok = array("B")      # the methods answered there (bits in MATRIX_METHODS' order),
+        self.matrix_no = array("B")      # and those turned down
         self.soft: Dict[str, float] = {}
         self.strikes = 0
         self.throttled_until = 0.0
@@ -266,6 +286,7 @@ class Shield:
         self._enum_skip_ext = {str(e).lower().lstrip(".") for e in self.cfg.enum_ignore_extensions}
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
+        self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
@@ -340,8 +361,19 @@ class Shield:
         """Decide on one request before the app sees it. `body` is only looked
         at for honeytokens: pass its first Config.honeytoken_body_limit bytes
         (the adapters do)."""
-        cfg, now = self.cfg, self.clock()
         h = {k.lower(): v for k, v in (headers or {}).items()}
+        verb = method.upper()
+        # A CORS preflight is the browser asking, not the client trying a method.
+        if verb not in self._matrix_bits or (verb == "OPTIONS" and "origin" in h
+                                             and "access-control-request-method" in h):
+            verb = ""
+        d = self._decide(ip, method, path, query, h, body, verb)
+        d.method = verb
+        return d
+
+    def _decide(self, ip: str, method: str, path: str, query: str, h: Dict[str, str], body: Optional[bytes],
+                verb: str) -> Decision:
+        cfg, now = self.cfg, self.clock()
         ua = h.get("user-agent", "")
         key = _track_key(ip)
         ref = secrets.token_hex(4)
@@ -432,6 +464,12 @@ class Shield:
 
             t = self._track(key, now)
             self._decay(t, now)
+            # A method that is not GET or HEAD starts watching the path's
+            # methods, so that what the app accepts there is known if it later
+            # turns some down: a REST client deleting what it made is not
+            # trying methods.
+            if verb and verb not in ("GET", "HEAD") and cfg.method_matrix_threshold:
+                self._matrix_record(t, npath, now, True)
             hits += self._radar(t, now, seen)
             hits += self._client_hits(t, now, checked)
             _push(t.times, now, self._history)
@@ -445,29 +483,42 @@ class Shield:
             return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce)
 
     # ---- after the app answered -------------------------------------------
-    def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "") -> None:
+    def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "",
+                method: str = "") -> None:
         """Feed the app's status code back in. 404s drive the enumeration,
         recon and missing-dump sensors, so what your site really serves never
-        counts against anyone. Pass `induced` from the Decision check() gave:
-        a 404 for a request some page forced is not the visitor's guess. Pass
-        the response's Content-Type for the client check: it needs to know
-        which clients have been served HTML pages."""
-        if (self.cfg.client_check and not induced and 200 <= status < 300
+        counts against anyone. Pass `induced` and `method` from the Decision
+        check() gave: a 404 for a request some page forced is not the
+        visitor's guess, and the method matrix needs to know which method each
+        answer was for (a CORS preflight's never counts). Pass the response's
+        Content-Type for the client check: it needs to know which clients have
+        been served HTML pages."""
+        cfg = self.cfg
+        if (cfg.client_check and not induced and 200 <= status < 300
                 and content_type.split(";", 1)[0].strip().lower() in ("text/html", "application/xhtml+xml")):
             self._client_page(ip)
-        if status != 404 or induced:
+        bit = self._matrix_bits.get(method.upper()) if method and cfg.method_matrix_threshold else None
+        missing = status == 404
+        if induced or not (missing or bit):
             return
-        cfg, now = self.cfg, self.clock()
+        key = _track_key(ip)
+        refused = status in _MATRIX_REFUSED
+        if not refused:
+            # Only adds to a path already watched, and most clients have none.
+            t = self._tracks.get(key)
+            if t is None or not t.matrix_keys:
+                return
+        now = self.clock()
         npath = _norm_path(path)
         if _under(path, self._exempt) or _in_nets(ip, self._allowed):
             return
-        key = _track_key(ip)
         hits: List[_Hit] = []
-        if RECON_PATHS.search(npath):
+        if missing and RECON_PATHS.search(npath):
             hits.append(("recon:probe-404", 25.0, False))
-        if MISSING_SENSITIVE.search(npath) and not SENSITIVE_PATHS.search(npath):   # not twice for /.env.bak
+        # not twice for /.env.bak
+        if missing and MISSING_SENSITIVE.search(npath) and not SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
-        guess = not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
+        guess = missing and not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
         with self._state():
             t = self._tracks.get(key)
             if t is None or self._blocked(key, now):
@@ -484,13 +535,14 @@ class Shield:
                     if len(t.slow) == cfg.slow_enum_budget and now - t.slow[0] <= cfg.slow_enum_window:
                         hits.append(("behavior:slow-enumeration", cfg.slow_enum_points, False))
                     _push(t.slow, now, cfg.slow_enum_budget)
-            stale = 0
-            while stale < len(t.not_found) and now - t.not_found[stale] > cfg.enum_window:
-                stale += 1
-            del t.not_found[:stale]
-            if len(t.not_found) >= cfg.enum_404_threshold:
-                hits.append(("behavior:path-enumeration", 40.0, False))
-                del t.not_found[:]
+            if missing:
+                stale = 0
+                while stale < len(t.not_found) and now - t.not_found[stale] > cfg.enum_window:
+                    stale += 1
+                del t.not_found[:stale]
+                if len(t.not_found) >= cfg.enum_404_threshold:
+                    hits.append(("behavior:path-enumeration", 40.0, False))
+                    del t.not_found[:]
             # ARTEX's API wordlist: many different paths from it, all missing here.
             place = self._wordlist.get(npath) if guess and cfg.wordlist_threshold else None
             if place is not None:
@@ -506,6 +558,21 @@ class Shield:
                         hits.append(("artex:api-wordlist", 60.0, False))
                         del t.wordlist_ids[:]
                         del t.wordlist_at[:]
+            # The method matrix: many methods tried on one path, most turned
+            # down. A method the app answered there at any point is not.
+            if bit:
+                i = self._matrix_record(t, npath, now, refused)
+                if i is not None:
+                    if refused:
+                        t.matrix_no[i] |= bit
+                    else:
+                        t.matrix_ok[i] |= bit
+                    ok, no = t.matrix_ok[i], t.matrix_no[i]
+                    tried, down = bin(ok | no).count("1"), bin(no & ~ok).count("1")
+                    if tried >= cfg.method_matrix_threshold and 2 * down > tried:
+                        hits.append(("behavior:method-matrix", 40.0, False))
+                        for a in (t.matrix_keys, t.matrix_at, t.matrix_ok, t.matrix_no):
+                            del a[i]
             if not hits:
                 return
             self._add(t, hits)
@@ -516,6 +583,30 @@ class Shield:
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce")
             else:
                 self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce")
+
+    def _matrix_record(self, t: _Track, npath: str, now: float, start: bool) -> Optional[int]:
+        """Where the record of methods tried on `npath` is in the track, after
+        dropping records older than method_matrix_window. If there is none,
+        one is begun when `start`, pushing out the oldest past _MATRIX_MEMORY."""
+        stale = 0
+        while stale < len(t.matrix_at) and now - t.matrix_at[stale] > self.cfg.method_matrix_window:
+            stale += 1
+        k = hash(npath)
+        for a in (t.matrix_keys, t.matrix_at, t.matrix_ok, t.matrix_no):
+            del a[:stale]
+        try:
+            return t.matrix_keys.index(k)
+        except ValueError:
+            if not start:
+                return None
+        if len(t.matrix_keys) >= _MATRIX_MEMORY:
+            for a in (t.matrix_keys, t.matrix_at, t.matrix_ok, t.matrix_no):
+                del a[0]
+        t.matrix_keys.append(k)
+        t.matrix_at.append(now)
+        t.matrix_ok.append(0)
+        t.matrix_no.append(0)
+        return len(t.matrix_keys) - 1
 
     def _newly_missing(self, t: _Track, npath: str, now: float) -> bool:
         """True the first time this client is told `npath` does not exist, and
