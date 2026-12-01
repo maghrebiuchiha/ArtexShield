@@ -1,5 +1,5 @@
 {
-  "artex_commit": "16d3a3f59d3912e49e3f1a08498ea0c6895d5e03",
+  "artex_commit": "6479ed70f339057118e32b93df238850eed658b7",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -223,7 +223,7 @@
     },
     "probe.fingerprint_source": {
       "file": "server/target_fingerprint.go",
-      "value": "sha256:413c5262d13b5517"
+      "value": "sha256:59feff12a66fdaf6"
     },
     "probe.fingerprint_timeouts": {
       "file": "server/target_fingerprint.go",

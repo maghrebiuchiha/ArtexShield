@@ -283,6 +283,25 @@ final class Shield
             $hits[] = ['behavior:path-enumeration', 40.0, false];
             $t->notFound = [];
         }
+        // ARTEX's API wordlist: many different paths from it, all missing here.
+        $place = $guess && $cfg['wordlist_threshold'] ? ($sig['wordlist_paths'][$npath] ?? null) : null;
+        if ($place !== null) {
+            $stale = 0;
+            while ($stale < count($t->wordlistAt) && $now - $t->wordlistAt[$stale] > $cfg['wordlist_window']) {
+                $stale++;
+            }
+            $t->wordlistAt = array_slice($t->wordlistAt, $stale);
+            $t->wordlistIds = array_slice($t->wordlistIds, $stale);
+            if (!in_array($place, $t->wordlistIds, true)) {
+                $t->wordlistIds[] = $place;
+                $t->wordlistAt[] = $now;
+                if (count($t->wordlistIds) >= $cfg['wordlist_threshold']) {
+                    $hits[] = ['artex:api-wordlist', 60.0, false];
+                    $t->wordlistIds = [];
+                    $t->wordlistAt = [];
+                }
+            }
+        }
         if (!$hits) {
             return;
         }

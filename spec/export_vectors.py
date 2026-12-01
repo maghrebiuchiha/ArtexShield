@@ -371,6 +371,10 @@ def patterns() -> Dict[str, Any]:
         "oob": [[src(rx), label] for rx, label in sig.OOB],
         "odd_methods": sorted(sig.ODD_METHODS),
         "soft_methods": sorted(sig.SOFT_METHODS),
+        # Paths, not patterns: matched exactly against the normalised path.
+        "wordlist_paths": list(sig.WORDLIST_PATHS),
+        "wordlist_source": dict(sig.ARTEX_API_WORDLIST_SOURCE, entries=len(sig.ARTEX_API_WORDLIST),
+                                not_counted=sorted(sig.ARTEX_API_WORDLIST_NOT_COUNTED)),
     }
 
 

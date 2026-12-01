@@ -329,7 +329,7 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
 def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Gaps between what ARTEX does and what artex-shield, as checked out here, catches."""
     from artex_shield import Config, js_trap, make_canaries
-    from artex_shield.signatures import ASSESSMENT_UA, HARD_UA, SOFT_UA
+    from artex_shield.signatures import ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA, HARD_UA, SOFT_UA
 
     gaps = []
 
@@ -348,6 +348,20 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     if ua and not any(rx.search(ua) for rx, _, _ in HARD_UA + SOFT_UA):
         gap("User-Agents", "ua.fingerprint", facts["ua.fingerprint"]["file"],
             f"the opening probe's `{ua}` matches no signature in signatures.HARD_UA or SOFT_UA")
+    upstream = value("paths.api_wordlist")
+    if upstream is not None:
+        vendored, now = set(ARTEX_API_WORDLIST), set(upstream)
+        parts = []
+        new = [p for p in upstream if p not in vendored]
+        gone = [p for p in ARTEX_API_WORDLIST if p not in now]
+        if new:
+            parts.append("ARTEX's list adds " + ", ".join(f"`{p}`" for p in new))
+        if gone:
+            parts.append("drops " + ", ".join(f"`{p}`" for p in gone))
+        if parts:
+            gap("Path lists", "paths.api_wordlist", facts["paths.api_wordlist"]["file"],
+                f"signatures.ARTEX_API_WORDLIST, vendored at {ARTEX_API_WORDLIST_SOURCE['commit'][:12]}, is out of "
+                f"date: {'; '.join(parts)}. Vendor the list again with its commit")
     base, fmt = value("ua.assessment"), value("ua.assessment_format")
     if base:
         for ref in ("FS-17", "a" * 64, "x.y_z-1"):

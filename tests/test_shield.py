@@ -825,6 +825,93 @@ class MonitorMode(unittest.TestCase):
         self.assertEqual(len(events), 1)
 
 
+class ArtexWordlist(unittest.TestCase):
+    """ARTEX's API recon wordlist (skills/api-recon/wordlists/api.txt): a worker
+    must run 50 entries of it before calling a route space exhausted. Many
+    different paths from it, all missing here, is that run."""
+    IP = "203.0.113.170"
+    # From the list, and nothing else: no recon path, dump name or payload.
+    PATHS = ["/api/v1/users", "/api/v1/accounts", "/api/v1/teams", "/api/v1/orgs", "/api/v1/roles", "/api/v1/tokens",
+             "/api/v1/keys", "/api/v1/secrets", "/api/v1/jobs", "/api/v1/tasks"]
+
+    def walk(self, s, c, paths, status=404, gap=2.0, ip=IP):
+        for path in paths:
+            c.t += gap
+            d = s.check(ip, "GET", path, headers=BROWSER)
+            s.observe(ip, path, status if isinstance(status, int) else status(path), d.induced)
+        c.t += 1
+        return s.check(ip, "GET", "/", headers=BROWSER)
+
+    def test_eight_missing_paths_from_the_list_are_a_hard_signal(self):
+        s, c = shield()
+        quiet = self.walk(s, c, self.PATHS[:7])
+        self.assertEqual((quiet.action, quiet.score), ("pass", 0))
+        s, c = shield()
+        d = self.walk(s, c, self.PATHS[:8])
+        self.assertEqual(d.action, "throttle")
+        self.assertGreater(d.score, 55)                    # 60, not capped like a soft signal
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_paths_the_site_serves_never_count(self):
+        for status in (200, 204, 301, 302, 401, 403, 405, 410, 500):
+            s, c = shield()
+            d = self.walk(s, c, self.PATHS, status=status)
+            self.assertEqual((d.action, d.score), ("pass", 0), status)
+
+    def test_each_path_counts_once(self):
+        s, c = shield()
+        d = self.walk(s, c, self.PATHS[:7] * 6, gap=4)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_crawler_paths_and_script_bundles_do_not_count(self):
+        s, c = shield()
+        ordinary = ["/", "/robots.txt", "/sitemap.xml", "/.well-known/security.txt", "/app.js", "/main.js",
+                    "/bundle.js", "/runtime.js", "/vendor.js"]
+        d = self.walk(s, c, ordinary + self.PATHS[:7])
+        # The security.txt 404 is a recon probe (25) of its own; no 60 for the wordlist.
+        self.assertEqual(d.action, "pass")
+        self.assertLess(d.score, 30)
+
+    def test_only_paths_missing_inside_the_window_add_up(self):
+        s, c = shield()
+        self.walk(s, c, self.PATHS[:7])
+        c.t += 601
+        d = self.walk(s, c, self.PATHS[7:10] + ["/v1/users", "/v1/tokens", "/v1/config", "/v2"])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.walk(s, c, ["/api/v2/users"])
+        self.assertEqual(d.action, "throttle")
+
+    def test_routes_that_answer_404_for_missing_items_are_left_alone(self):
+        s, c = shield(enum_ignore_prefixes=["/api"])
+        d = self.walk(s, c, self.PATHS)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.walk(s, c, ["/v1/users", "/v1/tokens", "/v1/config", "/v1/auth", "/v2", "/v1", "/static", "/assets"])
+        self.assertEqual(d.action, "throttle")
+
+    def test_the_threshold_is_configurable(self):
+        s, c = shield(wordlist_threshold=3)
+        self.assertEqual(self.walk(s, c, self.PATHS[:3]).action, "throttle")
+        s, c = shield(wordlist_threshold=0)
+        self.assertEqual(self.walk(s, c, self.PATHS).score, 0)
+        for bad in ({"wordlist_threshold": -1}, {"wordlist_window": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+    def test_a_wordlist_run_at_artex_pace_is_blocked(self):
+        # The first 60 entries, in the list's order, at the quiet profile's pace
+        # (2 a second): only the root exists here.
+        s, c = shield()
+        actions = []
+        for path in signatures.ARTEX_API_WORDLIST[:60]:
+            c.t += 0.5
+            d = s.check(self.IP, "GET", path, headers=BROWSER)
+            actions.append(d.action)
+            if not d.stop:
+                s.observe(self.IP, path, 200 if path == "/" else 404, d.induced)
+        self.assertIn("block", actions)
+        self.assertLess(actions.index("block"), 30)
+
+
 class ExemptPaths(unittest.TestCase):
     """Issue 14: an exemption covers a path and what is under it, nothing else."""
     BAD = {"User-Agent": "sqlmap/1.9"}

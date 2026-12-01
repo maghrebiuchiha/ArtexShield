@@ -31,7 +31,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - Simulation: `python examples/simulate.py`
 - ARTEX drift: `python tools/artex_watch.py check --artex <clone of BaaRai/ARTEX>`; after adapting the shield,
   `... baseline --artex <clone>` and commit the baseline. A detection built on another ARTEX fact adds that fact
-  to `extract()` (and, if the shield must cover it, to `coverage()`)
+  to `extract()` (and, if the shield must cover it, to `coverage()`). When api.txt changes, vendor it again into
+  `ARTEX_API_WORDLIST` in signatures.py, with its commit in `ARTEX_API_WORDLIST_SOURCE`, then the Vectors steps
 - Proxy latency: `python examples/bench_proxy.py`; update the numbers in README.md ("What it costs") if the proxy changes
 - Vectors: `python spec/export_vectors.py` after a deliberate behaviour change (review the diff: it binds every port);
   CI runs `--check`. If signatures.py changed, also `cd ports/node && npm run sync-patterns`, copy

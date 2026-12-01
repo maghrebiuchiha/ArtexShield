@@ -11,6 +11,7 @@ import random
 import urllib.parse
 
 from artex_shield import Config, Shield, make_canaries, make_honeytokens
+from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
 logging.getLogger("artex_shield").propagate = False
@@ -262,6 +263,31 @@ def script_clients(shield, clock, tally, rng):
                                        gap=rng.uniform(1, 10)))
 
 
+def wordlist_run(shield, clock, ip="203.0.113.15", gap=5.0):
+    """Campaign: a sixth address runs ARTEX's API wordlist (skills/api-recon/
+    wordlists/api.txt, which its discovery gate wants 50 entries of) in the
+    list's order, as a browser, one path every 5 s: too slow for the
+    path-enumeration sensor's 15 misses a minute. Returns (sent, the signals
+    it raised, first request stopped)."""
+    signals, stopped, sent = set(), None, 0
+
+    class Events(logging.Handler):           # what the shield logs, including what observe() scored
+        def emit(self, record):
+            event = json.loads(record.getMessage())
+            if event["ip"] == ip:
+                signals.update(event["hits"])
+
+    events = Events()
+    shield.log.addHandler(events)
+    for path in ARTEX_API_WORDLIST[:50]:
+        sent += 1
+        if send(shield, clock, ip, path, {"User-Agent": CHROME, "Accept": "*/*"}, gap=gap) in (403, 429):
+            stopped = sent
+            break
+    shield.log.removeHandler(events)
+    return sent, sorted(signals), stopped
+
+
 def api_replay(shield, clock):
     """Campaign, last phase: a fifth address loads the home page like a browser
     would, never runs its script, then replays the site's API at ARTEX's quiet
@@ -313,6 +339,19 @@ def awkward(shield, clock, tally, canaries, rng):
         for i in range(135):
             tally.count(kind, send(shield, clock, ip, f"/archive/{copy}/{i}", BROWSER, gap=80.0))
             tally.count(kind, send(shield, clock, ip, "/products", BROWSER, query="page=2&id=5", gap=1.0))
+
+    for copy in range(3):    # an uptime monitor on the usual health URLs, which this site does not have
+        kind, ip = "health checks, 6 URLs", f"198.19.26.{copy + 1}"
+        tally.client(kind)
+        poll(shield, clock, tally, kind, ip, CRON, ["/", "/health", "/healthz", "/status", "/version", "/ready"],
+             30.0, 2)
+
+    for copy in range(3):    # someone looking for the sign-up page, then the API docs, by typing URLs
+        kind, ip = "typing URLs, 7 misses", f"198.19.27.{copy + 1}"
+        tally.client(kind)
+        for path in ("/", "/signup", "/register", "/auth/register", "/login", "/docs", "/api", "/api/docs",
+                     "/swagger", "/products"):
+            tally.count(kind, send(shield, clock, ip, path, BROWSER, gap=rng.uniform(3, 20)))
 
     for copy in range(6):    # the search box: book titles, recipes, programming questions, one after another
         kind, ip = "search box, 78 phrases", f"198.19.25.{copy + 1}"
@@ -452,6 +491,9 @@ def main():
     sent, answered, first_stop = slow_guessing(shield, clock)
     print(f"slow guessing from a fourth address, 12 paths a minute for 3 hours: {sent} sent, {answered} answered, "
           f"stopped from request {first_stop}")
+    sent, signals, stopped = wordlist_run(shield, clock)
+    print(f"ARTEX's API wordlist from a sixth address, as a browser, one path every 5 s: signals "
+          f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
     signals, stopped = api_replay(shield, clock)
     print(f"API replay from a fifth address, no page script run: signals {', '.join(signals)}; soft alone, so it "
           f"is let through until a /swagger.json probe adds hard evidence; stopped from request {stopped}")

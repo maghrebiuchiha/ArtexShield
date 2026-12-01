@@ -19,4 +19,5 @@ module.exports = {
   OOB: P.oob.map(([src, label]) => [compile(src), label]),
   ODD_METHODS: new Set(P.odd_methods),
   SOFT_METHODS: new Set(P.soft_methods),
+  WORDLIST_PATHS: P.wordlist_paths,
 };

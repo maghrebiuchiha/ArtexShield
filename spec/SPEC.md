@@ -49,6 +49,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `throttle_score` / `block_score` | 50 / 100 | `enum_ignore_prefixes` | `[]` |
 | `half_life` | 600 s | `enum_ignore_extensions` | js mjs css map png jpg jpeg gif svg webp avif ico woff woff2 ttf otf eot mp3 mp4 webm |
 | `block_ttl` / `max_block_ttl` | 3600 / 86400 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
+| `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | | |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
@@ -102,6 +103,7 @@ In this order; the first that applies decides.
 - `recon:probe-404` (25) and the missing dump or backup names (`decoy:sensitive-file-probe`, 60) score on every hit.
 - A path counts toward enumeration only the first time it is missing for this client, and again after a `half_life` without asking for it. Paths under `enum_ignore_prefixes` or with `enum_ignore_extensions` never count. 15 counted paths within 60 s add `behavior:path-enumeration` (40) and reset the count.
 - Each counted path beyond `slow_enum_budget` within `slow_enum_window` adds `behavior:slow-enumeration` (10).
+- A normalised path that is exactly one of `wordlist_paths` in `patterns.json` (ARTEX's API recon wordlist, less `/`, `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt`), and is not under `enum_ignore_prefixes` or with an `enum_ignore_extensions` extension, is remembered once for this client with the time it was first missing. Entries older than `wordlist_window` are forgotten first. When `wordlist_threshold` different ones are remembered, `artex:api-wordlist` (60) is added and they are all forgotten. This is independent of the enumeration count above: the same 404 can feed both. A block does not clear them. `wordlist_threshold` 0 turns it off.
 - A score reaching `block_score` here blocks, as above.
 
 **Decay:** `score × 0.5^(elapsed / half_life)`, applied to the hard and soft parts alike; a total under 0.5 becomes 0.
@@ -115,8 +117,9 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | Label | Points | Kind |
 | --- | --- | --- |
 | `decoy:canary-path` | 100 | hard |
-| `artex:*`, `tool:*` (User-Agent signatures) | 100 | hard |
+| `artex:*`, `tool:*` User-Agent signatures (`hard_ua` in `patterns.json`) | 100 | hard |
 | `decoy:sensitive-file-probe` (dotfiles and keys on sight; dumps and backups on a 404) | 60 | hard |
+| `artex:api-wordlist` (`wordlist_threshold` paths from ARTEX's API wordlist missing within `wordlist_window`) | 60 | hard, from 404s |
 | `payload:sqli` `payload:xss` `payload:traversal` `payload:cmdi` `payload:ssti` `payload:ssrf-metadata` | 50 each | hard, URL only |
 | `payload:jndi` `payload:oob-callback` | 50 each | hard, URL and every header value |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |

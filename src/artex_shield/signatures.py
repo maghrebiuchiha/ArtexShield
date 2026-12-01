@@ -67,6 +67,43 @@ RECON_PATHS = re.compile(
     r"|actuator(?:/|$)|wp-login\.php$|wp-admin(?:/|$)|xmlrpc\.php$|phpmyadmin(?:/|$)|manager/html$"
     r"|druid(?:/|$)|nacos(?:/|$)|jenkins(?:/|$)|solr(?:/|$)|\.well-known/security\.txt$)",
     re.I)
+# ARTEX's API recon wordlist, vendored as it is upstream:
+# skills/api-recon/wordlists/api.txt in https://github.com/BaaRai/ARTEX at
+# 6479ed70f339057118e32b93df238850eed658b7 (126 paths). An ARTEX worker must run at least 50
+# entries of it against a target before it may call the route space
+# exhausted (agent/discovery_gate.go). tools/artex_watch.py compares this copy
+# with ARTEX's every week and reports any path added or removed.
+ARTEX_API_WORDLIST_SOURCE = {"repository": "https://github.com/BaaRai/ARTEX",
+                              "path": "skills/api-recon/wordlists/api.txt",
+                              "commit": "6479ed70f339057118e32b93df238850eed658b7"}
+ARTEX_API_WORDLIST = (
+    "/", "/login", "/logout", "/signup", "/register", "/signin", "/auth", "/auth/login", "/auth/register",
+    "/auth/token", "/auth/refresh", "/auth/session", "/oauth/token", "/oauth/authorize",
+    "/.well-known/openid-configuration", "/.well-known/jwks.json", "/.well-known/security.txt", "/app", "/console",
+    "/dashboard", "/admin", "/internal", "/docs", "/api-docs", "/swagger", "/swagger.json",
+    "/swagger/v1/swagger.json", "/openapi.json", "/openapi.yaml", "/redoc", "/graphql", "/graphiql", "/health",
+    "/healthz", "/ready", "/readyz", "/status", "/metrics", "/version", "/info", "/env", "/config", "/robots.txt",
+    "/sitemap.xml", "/api", "/api/health", "/api/status", "/api/docs", "/api/openapi.json", "/api/v1",
+    "/api/v1/health", "/api/v1/status", "/api/v1/docs", "/api/v1/auth", "/api/v1/auth/login",
+    "/api/v1/auth/register", "/api/v1/auth/signup", "/api/v1/auth/token", "/api/v1/auth/refresh", "/api/v1/auth/me",
+    "/api/v1/users", "/api/v1/users/me", "/api/v1/accounts", "/api/v1/members", "/api/v1/teams", "/api/v1/orgs",
+    "/api/v1/organizations", "/api/v1/tenants", "/api/v1/roles", "/api/v1/permissions", "/api/v1/tokens",
+    "/api/v1/keys", "/api/v1/secrets", "/api/v1/credentials", "/api/v1/certificates", "/api/v1/certificates/upload",
+    "/api/v1/certificates/renew", "/api/v1/certificates/replace", "/api/v1/certs", "/api/v1/enrolment",
+    "/api/v1/enrolments", "/api/v1/enrollment", "/api/v1/enrollments", "/api/v1/edges", "/api/v1/edge",
+    "/api/v1/peers", "/api/v1/endpoints", "/api/v1/contacts", "/api/v1/deployments", "/api/v1/deploy",
+    "/api/v1/queues", "/api/v1/renewal-queue", "/api/v1/jobs", "/api/v1/tasks", "/api/v1/audit", "/api/v1/logs",
+    "/api/v1/events", "/api/v1/webhooks", "/api/v1/config", "/api/v1/settings", "/api/v1/admin", "/api/v1/internal",
+    "/api/v1/export", "/api/v1/import", "/api/v1/upload", "/api/v1/download", "/api/v1/files", "/api/v1/reports",
+    "/api/v2", "/api/v2/health", "/api/v2/users", "/api/v2/auth/login", "/v1", "/v1/health", "/v1/users", "/v1/auth",
+    "/v1/tokens", "/v1/config", "/v2", "/static", "/assets", "/app.js", "/main.js", "/bundle.js", "/runtime.js",
+    "/vendor.js"
+)
+# Asked for by crawlers and link checkers too, so a 404 for them says nothing.
+ARTEX_API_WORDLIST_NOT_COUNTED = frozenset({"/", "/robots.txt", "/sitemap.xml", "/.well-known/security.txt"})
+# The paths whose 404s the wordlist sensor counts, sorted: spec/patterns.json carries this.
+WORDLIST_PATHS = tuple(sorted(set(ARTEX_API_WORDLIST) - ARTEX_API_WORDLIST_NOT_COUNTED))
+
 ODD_METHODS = {"TRACE", "TRACK", "CONNECT", "DEBUG"}
 # Scanners use it, but so do Windows and Office whenever someone opens a link
 # from a document (WebDAV discovery). Soft: once per half-life.

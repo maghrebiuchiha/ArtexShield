@@ -41,6 +41,8 @@ const DEFAULTS = {
   slowEnumBudget: 60,
   slowEnumWindow: 3600,
   slowEnumPoints: 10,
+  wordlistThreshold: 8,
+  wordlistWindow: 600,
   clientCheck: false,
   clientCheckSecret: null,
   clientCheckPath: "/_artex/check",
@@ -80,11 +82,12 @@ function makeConfig(options = {}) {
   const c = { ...DEFAULTS, ...options };
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
-    ["maxBlocks", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0]]) {
+    ["maxBlocks", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
+    ["wordlistThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }
   if (c.v6EscalateAfter === 1) throw new Error("v6EscalateAfter must be 0 (off) or at least 2");
-  for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl"]) {
+  for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");

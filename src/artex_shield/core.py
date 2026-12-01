@@ -20,7 +20,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import client_check as _cc
 from .signatures import (ASSESSMENT_UA, BROWSER_UA, CRAWLER_UA, HARD_UA, MISSING_SENSITIVE, ODD_METHODS,
-                         OOB, PAYLOADS, RECON_PATHS, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA)
+                         OOB, PAYLOADS, RECON_PATHS, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA, WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
                    _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under, _url_text, _usable_ip,
                    _wider, _write_atomic)
@@ -116,6 +116,12 @@ class Config:
     slow_enum_budget: int = 60
     slow_enum_window: float = 3600.0
     slow_enum_points: float = 10.0
+    # ARTEX's API recon wordlist (signatures.ARTEX_API_WORDLIST): a client
+    # told 404 for this many different paths from it inside wordlist_window
+    # scores 60, a hard signal. Only 404s count, so paths your site serves
+    # never do, however ordinary (/login, /health). 0 switches it off.
+    wordlist_threshold: int = 8
+    wordlist_window: float = 600.0
     # Optional client-side check, off by default; see client_check.py. Put
     # client_check_tag(config) on every HTML page first. API requests (under
     # client_check_api_prefixes) that a page's script made then score, softly,
@@ -145,12 +151,13 @@ class Config:
         if self.mode not in ("monitor", "enforce"):
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
-                            ("max_blocks", 1), ("v6_escalate_after", 0), ("slow_enum_budget", 0)):
+                            ("max_blocks", 1), ("v6_escalate_after", 0), ("slow_enum_budget", 0),
+                            ("wordlist_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
         if self.v6_escalate_after == 1:
             raise ValueError("v6_escalate_after must be 0 (off) or at least 2")
-        for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl"):
+        for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
         _prefixes(self.exempt_paths, "exempt_paths")
@@ -210,7 +217,8 @@ class _Track:
     With its entry in the table a track takes about 0.8 KB after one request,
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
-                 "soft", "strikes", "throttled_until", "page_at", "checked_at", "automation_at")
+                 "wordlist_ids", "wordlist_at", "soft", "strikes", "throttled_until", "page_at", "checked_at",
+                 "automation_at")
 
     def __init__(self, now: float):
         self.hard = 0.0              # points from signals that repeat on every hit
@@ -221,6 +229,8 @@ class _Track:
         self.slow = array("d")       # the same, kept for the hourly allowance (slow_enum_budget of them)
         self.missing_keys = array("q")   # missing paths already counted (hashes), least recently asked first,
         self.missing_at = array("d")     # and when each was last asked for
+        self.wordlist_ids = array("H")   # ARTEX wordlist paths answered 404 (places in WORDLIST_PATHS),
+        self.wordlist_at = array("d")    # and when each was first, oldest first
         self.soft: Dict[str, float] = {}
         self.strikes = 0
         self.throttled_until = 0.0
@@ -255,6 +265,7 @@ class Shield:
         self._enum_skip = _prefixes(self.cfg.enum_ignore_prefixes, "enum_ignore_prefixes")
         self._enum_skip_ext = {str(e).lower().lstrip(".") for e in self.cfg.enum_ignore_extensions}
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
+        self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
@@ -480,6 +491,21 @@ class Shield:
             if len(t.not_found) >= cfg.enum_404_threshold:
                 hits.append(("behavior:path-enumeration", 40.0, False))
                 del t.not_found[:]
+            # ARTEX's API wordlist: many different paths from it, all missing here.
+            place = self._wordlist.get(npath) if guess and cfg.wordlist_threshold else None
+            if place is not None:
+                stale = 0
+                while stale < len(t.wordlist_at) and now - t.wordlist_at[stale] > cfg.wordlist_window:
+                    stale += 1
+                del t.wordlist_at[:stale]
+                del t.wordlist_ids[:stale]
+                if place not in t.wordlist_ids:
+                    t.wordlist_ids.append(place)
+                    t.wordlist_at.append(now)
+                    if len(t.wordlist_ids) >= cfg.wordlist_threshold:
+                        hits.append(("artex:api-wordlist", 60.0, False))
+                        del t.wordlist_ids[:]
+                        del t.wordlist_at[:]
             if not hits:
                 return
             self._add(t, hits)

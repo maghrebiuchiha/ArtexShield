@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import artex_watch as watch  # noqa: E402
+from artex_shield.signatures import ARTEX_API_WORDLIST  # noqa: E402
 
 # Written for these tests in the shape of the ARTEX files the watcher reads.
 FILES = {
@@ -62,7 +63,9 @@ RUN python -m venv /opt/bbot; /opt/bbot/bin/pip install --no-cache-dir "bbot==${
 RUN python -m venv /opt/x; /opt/x/bin/pip install --require-hashes -r /tmp/requirements-x.lock; \\
     ln -s /opt/x/bin/xtool /usr/local/bin/xtool
 ''',
-    "skills/api-recon/wordlists/api.txt": "# Curated API wordlist\n/\n/login\n/health\n\n/swagger.json\n",
+    # the list as signatures.py vendors it, with a comment and a blank line
+    "skills/api-recon/wordlists/api.txt": "# Curated API wordlist\n" + "\n".join(ARTEX_API_WORDLIST[:3]) + "\n\n"
+                                          + "\n".join(ARTEX_API_WORDLIST[3:]) + "\n",
     "server/target_fingerprint.go": '''package server
 var (
 	fingerprintCTFConsoleRe = regexp.MustCompile(`(?i)\\b(ctf|console)\\b`)
@@ -152,7 +155,7 @@ class Watch(unittest.TestCase):
         self.assertEqual(facts["ua.assessment_format"]["value"], " (engagement=REF)")
         self.assertEqual(facts["tools.pip_locks"]["value"], ["requirements-x.lock"])
         self.assertEqual(facts["tools.linked"]["value"], ["xtool"])
-        self.assertEqual(facts["paths.api_wordlist"]["value"], ["/", "/login", "/health", "/swagger.json"])
+        self.assertEqual(facts["paths.api_wordlist"]["value"], list(ARTEX_API_WORDLIST))     # no comment, no blank
         self.assertEqual(facts["probe.fingerprint_paths"]["value"], "/login /signup /app /docs")
         self.assertEqual(facts["probe.fingerprint_sequence"]["value"],
                          {"root": "GET", "per_path": "HEAD then GET", "second_only_after": 405})
@@ -201,7 +204,7 @@ class Watch(unittest.TestCase):
     def test_wordlist_and_probe_changes_are_listed_exactly(self):
         fp = "server/target_fingerprint.go"
         findings = self.check(changes={
-            "skills/api-recon/wordlists/api.txt": [("/health\n", "/v2/users\n/graphql\n")],
+            "skills/api-recon/wordlists/api.txt": [("\n/health\n", "\n/api/v3/users\n/actuator/env\n")],
             fp: [('"/login", "/signup", "/app", "/docs"', '"/login", "/signup", "/app", "/docs", "/admin"'),
                  ("http.MethodHead, target", "http.MethodOptions, target"),
                  ('os.Getenv("ARTEX_FINGERPRINT_PROBES")', 'os.Getenv("ARTEX_PROBES")'),
@@ -209,15 +212,19 @@ class Watch(unittest.TestCase):
         })
         got = self.by_fact(findings)
         self.assertEqual({f["now"] for f in findings if f["kind"] == "added" and f["fact"] == "paths.api_wordlist"},
-                         {"/v2/users", "/graphql"})
+                         {"/api/v3/users", "/actuator/env"})
         self.assertEqual(got[("removed", "paths.api_wordlist")]["was"], "/health")
+        # and the vendored copy the sensor matches against is out of date
+        self.assertEqual(got[("gap", "paths.api_wordlist")]["now"],
+                         "signatures.ARTEX_API_WORDLIST, vendored at 6479ed70f339, is out of date: ARTEX's list adds "
+                         "`/api/v3/users`, `/actuator/env`; drops `/health`. Vendor the list again with its commit")
         self.assertEqual(got[("changed", "probe.fingerprint_paths")]["now"], "/login /signup /app /docs /admin")
         self.assertEqual(got[("changed", "probe.fingerprint_sequence")]["now"]["per_path"], "OPTIONS then GET")
         self.assertEqual(got[("changed", "probe.fingerprint_gate")]["now"]["env"], "ARTEX_PROBES")
         self.assertEqual(got[("changed", "probe.fingerprint_timeouts")]["now"]["whole_s"], 8.0)
         self.assertIn(("changed", "probe.fingerprint_source"), got)
         report = watch.report(findings, "c" * 40, "b" * 40)
-        for text in ("### Path lists", "### Probe sequences", "`/v2/users`", "`/health`", "ARTEX_PROBES"):
+        for text in ("### Path lists", "### Probe sequences", "`/api/v3/users`", "`/health`", "ARTEX_PROBES"):
             self.assertIn(text, report)
 
     def test_a_user_agent_set_on_the_opening_probe_is_read(self):

@@ -55,6 +55,8 @@ class Track {
     this.notFound = new Ring(512);
     this.slow = new Ring(Math.max(slowBudget, 1));
     this.missing = new Map();       // missing paths already counted (digests) -> last asked for
+    this.wordlistIds = [];          // ARTEX wordlist paths answered 404 (places in WORDLIST_PATHS),
+    this.wordlistAt = [];           // and when each was first, oldest first
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;
     this.throttledUntil = 0;
@@ -96,6 +98,7 @@ class Shield {
     this.enumSkip = this.cfg.enumIgnorePrefixes;
     this.enumSkipExt = new Set(this.cfg.enumIgnoreExtensions.map((e) => String(e).toLowerCase().replace(/^\.+/, "")));
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
+    this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
     const secret = this.cfg.clientCheckSecret;
@@ -241,6 +244,23 @@ class Shield {
     if (t.notFound.length >= cfg.enum404Threshold) {
       hits.push(["behavior:path-enumeration", 40, false]);
       t.notFound.items.length = 0;
+    }
+    // ARTEX's API wordlist: many different paths from it, all missing here.
+    const place = guess && cfg.wordlistThreshold ? this.wordlist.get(npath) : undefined;
+    if (place !== undefined) {
+      let stale = 0;
+      while (stale < t.wordlistAt.length && now - t.wordlistAt[stale] > cfg.wordlistWindow) stale += 1;
+      t.wordlistAt.splice(0, stale);
+      t.wordlistIds.splice(0, stale);
+      if (!t.wordlistIds.includes(place)) {
+        t.wordlistIds.push(place);
+        t.wordlistAt.push(now);
+        if (t.wordlistIds.length >= cfg.wordlistThreshold) {
+          hits.push(["artex:api-wordlist", 60, false]);
+          t.wordlistIds.length = 0;
+          t.wordlistAt.length = 0;
+        }
+      }
     }
     if (!hits.length) return;
     this.add(t, hits);

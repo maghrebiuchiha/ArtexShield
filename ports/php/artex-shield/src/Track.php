@@ -17,6 +17,8 @@ final class Track
     public array $notFound = [];           // when each newly missing path was first asked for
     public array $slow = [];               // the same, for the hourly allowance
     public array $missing = [];            // missing path -> when last asked for (128 kept)
+    public array $wordlistIds = [];        // ARTEX wordlist paths answered 404 (places in wordlist_paths),
+    public array $wordlistAt = [];         // and when each was first, oldest first
     public array $soft = [];               // soft label -> when it last counted
     public int $strikes = 0;
     public float $throttledUntil = 0.0;
@@ -52,7 +54,8 @@ final class Track
         for ($i = 0; $i < $keep && $now - $times[$i] > $rateWindow; $i++) {
         }
         return ['h' => $this->hard, 's' => $this->softPoints, 'u' => $this->updated, 't' => array_slice($times, $i),
-            'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'f' => $this->soft, 'k' => $this->strikes,
+            'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'l' => $this->wordlistIds,
+            'la' => $this->wordlistAt, 'f' => $this->soft, 'k' => $this->strikes,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt];
     }
 
@@ -65,6 +68,8 @@ final class Track
         $t->notFound = array_map('floatval', $a['n']);
         $t->slow = array_map('floatval', $a['w']);
         $t->missing = array_map('floatval', $a['m']);
+        $t->wordlistIds = array_map('intval', $a['l'] ?? []);       // absent from tracks saved before it
+        $t->wordlistAt = array_map('floatval', $a['la'] ?? []);
         $t->soft = array_map('floatval', $a['f']);
         $t->strikes = (int) $a['k'];
         $t->throttledUntil = (float) $a['r'];

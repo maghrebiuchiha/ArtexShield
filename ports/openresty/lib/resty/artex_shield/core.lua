@@ -909,6 +909,28 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
         hits[#hits + 1] = {"behavior:path-enumeration", 40, false}
         t.not_found = {}
     end
+    -- ARTEX's API wordlist: many different paths from it, all missing here.
+    local place = guess and cfg.wordlist_threshold > 0 and sig.wordlist_paths[npath]
+    if place then
+        local entries = t.wordlist
+        while entries[1] and now - entries[1][2] > cfg.wordlist_window do
+            remove(entries, 1)
+        end
+        local seen = false
+        for _, w in ipairs(entries) do
+            if w[1] == place then
+                seen = true
+                break
+            end
+        end
+        if not seen then
+            entries[#entries + 1] = {place, now}
+            if #entries >= cfg.wordlist_threshold then
+                hits[#hits + 1] = {"artex:api-wordlist", 60, false}
+                t.wordlist = {}
+            end
+        end
+    end
     if not hits[1] then
         return
     end

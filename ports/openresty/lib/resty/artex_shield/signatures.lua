@@ -236,6 +236,10 @@ function _M.get()
             c[name][m] = true
         end
     end
+    c.wordlist_paths = {}                -- path -> place in the list
+    for k, path in ipairs(p.wordlist_paths) do
+        c.wordlist_paths[path] = k
+    end
     compiled = c
     return c
 end
