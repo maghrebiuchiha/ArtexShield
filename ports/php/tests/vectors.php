@@ -246,6 +246,34 @@ check('canary and honeytoken derivations', function () use ($data) {
     }
 });
 
+check('strikes outlive a track that lapsed, until strike_memory after the block ends', function () {
+    $now = 1800000000.0;
+    $store = new MemoryStore();
+    // Each request a fresh PHP process: a new shield on the same store.
+    $request = function (string $action = 'check') use (&$now, $store) {
+        $s = new Shield(['mode' => 'enforce'], $store, function () use (&$now): float {
+            return $now;
+        });
+        if ($action === 'unblock') {
+            return $s->unblock('192.0.2.9');
+        }
+        $d = $s->check('192.0.2.9', 'GET', '/', '', ['User-Agent' => 'sqlmap/1.8.4#stable']);
+        return [$d->action, $s->blocklist()];
+    };
+    same('block', $request()[0]);
+    $now += 2 * 86400;
+    $store->delete('t:192.0.2.9');                            // the track lapsed
+    [$action, $blocks] = $request();
+    same(['block', $now + 7200], [$action, $blocks['192.0.2.9'] ?? null], 'the doubled block');
+    $now += 7200 + 7 * 86400 + 1;                             // a second past the memory
+    $store->delete('t:192.0.2.9');
+    [$action, $blocks] = $request();
+    same(['block', $now + 3600], [$action, $blocks['192.0.2.9'] ?? null], 'a first block again');
+    $now += 600;
+    same(true, $request('unblock'));
+    same(null, $store->get('k:192.0.2.9'), 'unblock forgets them');
+});
+
 check('the client check script', fn () => same(str_replace('PATH', '"/_artex/check"', $data['client_check_script']),
     ClientCheck::script('/_artex/check')));
 

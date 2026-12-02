@@ -56,6 +56,7 @@ t.check("a track comes back from its text exactly", function()
     tr.params = {{"00112233445566ff", T0 + 3.8, {"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"}},
         {"ffeeddccbbaa9988", T0 + 3.9, {}}}
     tr.probe_at, tr.probe_seen = T0 + 3.95, 11
+    tr.strikes_until = T0 + 7 * 86400 + 0.1
     tr.soft = {["ua:http-library"] = T0 + 3, ["odd|label;with=sep,and%"] = T0 + 4}
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
@@ -63,6 +64,9 @@ t.check("a track comes back from its text exactly", function()
     t.same(nil, track.decode("2|0|0"))
     -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.strikes_until = math.huge                       -- saved before it: the strikes kept until the next block
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.probe_at, tr.probe_seen = 0, 0
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")
@@ -105,6 +109,24 @@ t.check("a block is one entry, counted, kept past its end for pruning", function
     t.same({}, block_keys())
     t.same(0, blocks:get("bn"))
     t.same(nil, tracks:get("t:192.0.2.1"))
+end)
+
+t.check("strikes outlive a track that lapsed, until strike_memory after the block ends", function()
+    local s, clock = shield({mode = "enforce"})
+    t.same("block", s:check("192.0.2.9", "GET", "/", "", SCANNER).action)
+    local kept = tracks:ttl("k:192.0.2.9")
+    t.truthy(kept > 3600 + 7 * 86400 and kept <= 3600 + 7 * 86400 + 60, "kept a week past the block: " .. kept)
+    clock.now = T0 + 2 * 86400
+    tracks:delete("t:192.0.2.9")                       -- the track lapsed, or the dict pushed it out
+    t.same("block", s:check("192.0.2.9", "GET", "/", "", SCANNER).action)
+    t.same(clock.now + 7200, blocks:get("b:192.0.2.9"), "the doubled block")
+    clock.now = clock.now + 7200 + 7 * 86400 + 1       -- a second past the memory
+    tracks:delete("t:192.0.2.9")
+    t.same("block", s:check("192.0.2.9", "GET", "/", "", SCANNER).action)
+    t.same(clock.now + 3600, blocks:get("b:192.0.2.9"), "a first block again")
+    clock.now = clock.now + 600
+    t.same(true, s:unblock("192.0.2.9"))
+    t.same(nil, tracks:get("k:192.0.2.9"), "unblock forgets them")
 end)
 
 t.check("an expired block is dropped when its client comes back, unless it was renewed", function()

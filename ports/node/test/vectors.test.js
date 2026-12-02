@@ -156,6 +156,31 @@ test("configs the reference refuses are refused", () => {
   }
 });
 
+test("strikes outlive an evicted track, until strikeMemory after the block ends; unblock forgets them", () => {
+  let now = 1800000000;
+  const s = new Shield({ mode: "enforce", maxTracks: 2, logger: null }, () => now);
+  const scanner = { "User-Agent": "sqlmap/1.8.4#stable" };
+  const strike = () => {
+    assert.strictEqual(s.check("192.0.2.9", "GET", "/", "", scanner).action, "block");
+    return s.blocklist()["192.0.2.9"] - now;
+  };
+  const pushOut = () => ["198.51.100.1", "198.51.100.2", "198.51.100.3"].forEach((a) => s.check(a, "GET", "/", "", {}));
+  assert.strictEqual(strike(), 3600);
+  now += 2 * 86400;
+  pushOut();
+  assert.ok(!s.tracks.has("192.0.2.9"));
+  assert.strictEqual(strike(), 7200);
+  now += 7200 + 7 * 86400 + 1;
+  pushOut();
+  assert.strictEqual(strike(), 3600);
+  now += 600;
+  assert.strictEqual(s.unblock("192.0.2.9"), true);
+  assert.ok(!s.strikes.has("192.0.2.9"));
+  const capped = new Shield({ mode: "enforce", maxStrikeMemory: 2, logger: null }, () => now);
+  for (const a of ["192.0.2.20", "192.0.2.21", "192.0.2.22"]) capped.check(a, "GET", "/", "", scanner);
+  assert.deepStrictEqual([...capped.strikes.keys()], ["192.0.2.21", "192.0.2.22"]);   // the earliest went first
+});
+
 test("canary and honeytoken derivations", () => {
   for (const item of data.canaries) assert.deepStrictEqual(makeCanaries(item.secret, item.count), item.paths);
   for (const item of data.honeytokens) {

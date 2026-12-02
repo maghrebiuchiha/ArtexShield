@@ -6960,6 +6960,12 @@
   },
   {
    "config": {
+    "strike_memory": -1
+   },
+   "error": "strike_memory must be 0 or more"
+  },
+  {
+   "config": {
     "client_check_path": "check"
    },
    "error": "client_check_path: 'check' must start with '/' and name a path below it"
@@ -108013,6 +108019,735 @@
      "at": 10800,
      "expect_blocklist": [
       "192.0.2.200"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_a_campaign_resumed_after_its_track_is_pushed_out_gets_the_doubled_block#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 172800,
+     "request": {
+      "ip": "198.51.100.100",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 172800,
+     "request": {
+      "ip": "198.51.100.101",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 172800,
+     "request": {
+      "ip": "198.51.100.102",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 172800,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 172800,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 432000,
+     "request": {
+      "ip": "198.51.100.100",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 432000,
+     "request": {
+      "ip": "198.51.100.101",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 432000,
+     "request": {
+      "ip": "198.51.100.102",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 432000,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 432000,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_a_week_after_its_last_block_ends_the_next_is_a_first_one#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 608340,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 608340,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 1220341,
+     "request": {
+      "ip": "198.51.100.100",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1220341,
+     "request": {
+      "ip": "198.51.100.101",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1220341,
+     "request": {
+      "ip": "198.51.100.102",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1220341,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 1220341,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_a_week_after_its_last_block_ends_the_next_is_a_first_one#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 608401,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 608401,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_the_period_is_configurable#1",
+   "config": {
+    "mode": "enforce",
+    "strike_memory": 86400
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 90001,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 90001,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_the_period_is_configurable#2",
+   "config": {
+    "mode": "enforce",
+    "strike_memory": 0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 3601,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3601,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_unblock_forgets_them#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 600,
+     "unblock": "203.0.113.220",
+     "expect": true
+    },
+    {
+     "at": 1200,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 1200,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "StrikeMemory/test_up_to_the_longest_block#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 4200,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 4200,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 12000,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 12000,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 27000,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 27000,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 56400,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 56400,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 114600,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 114600,
+     "expect_blocklist": [
+      "203.0.113.220"
+     ]
+    },
+    {
+     "at": 201600,
+     "request": {
+      "ip": "203.0.113.220",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 201600,
+     "expect_blocklist": [
+      "203.0.113.220"
      ]
     }
    ]

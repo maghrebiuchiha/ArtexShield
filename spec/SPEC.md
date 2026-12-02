@@ -27,7 +27,7 @@ A case starts a fresh shield with the default config (below) overridden by `conf
 | `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased |
 | `{"at", "observe": {ip, path, status, induced?, content_type?, method?}}` | feed back the status (and `Content-Type`) the app answered with, for a request with this decision `method` | nothing |
 | `{"at", "client_check": {ip, query, headers?, secure?}, "expect": {status, headers}}` | answer the client check endpoint (see "Client check") | `status` equal; `headers` equal, in order, as `[name, value]` pairs |
-| `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it) | whether one was lifted |
+| `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it), and forget its score and strikes | whether one was lifted |
 | `{"at", "expect_blocklist": [...]}` | list active blocks | the networks, sorted |
 | `{"repeat": n, "at", "dt": [...], "i_from", "steps": [...], "expect": [...]}` | run `steps` `n` times; see below | as below |
 
@@ -49,7 +49,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `mode` | `"monitor"` | `enum_404_threshold` / `enum_window` | 15 / 60 s |
 | `throttle_score` / `block_score` | 50 / 100 | `enum_ignore_prefixes` | `[]` |
 | `half_life` | 600 s | `enum_ignore_extensions` | js mjs css map png jpg jpeg gif svg webp avif ico woff woff2 ttf otf eot mp3 mp4 webm |
-| `block_ttl` / `max_block_ttl` | 3600 / 86400 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
+| `block_ttl` / `max_block_ttl` / `strike_memory` | 3600 / 86400 / 604800 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
 | `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
 | `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
@@ -99,7 +99,8 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
 9. **Respond.**
    - **Score ≥ `block_score`:** `block`.
-     - The block lasts `min(block_ttl × 2^(strikes−1), max_block_ttl)`, where `strikes` counts this client's blocks so far, this one included.
+     - The block lasts `min(block_ttl × 2^(strikes−1), max_block_ttl)`, where `strikes` counts this client's blocks so far, this one included. Strikes are forgotten `strike_memory` after the block that last counted one ends: a block after that time has `strikes` = 1 again. Each block records the client's strikes and that time, apart from its score track, and a track made for the client while that time is ahead starts with them, so they outlive a track that was pushed out or lapsed.
+     - `unblock` forgets the client's track and its strikes: its next block, if any, is a first one.
      - The score resets to 0.
    - **Score ≥ `throttle_score`:** `throttle`.
      - `retry_after = max(retry_after, ceil(half_life × log2(score / throttle_score)) + 1)`, and the client is "told to wait" until then.

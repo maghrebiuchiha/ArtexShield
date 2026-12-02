@@ -1399,6 +1399,87 @@ class DebugBuild(unittest.TestCase):
         self.assertEqual(debug_build_js(self.BUILD), f'var __debugBuild = "{self.BUILD}";')
 
 
+class StrikeMemory(unittest.TestCase):
+    """ARTEX resumes a paused or interrupted task where it left off, days later
+    if need be (server/engine.go, agent/planner.go). An address's blocks are
+    remembered for strike_memory after the last one ends, also once its track is
+    pushed out of the table, so the resumed campaign gets the doubled block."""
+    IP = "203.0.113.220"
+    SCANNER = {"User-Agent": "sqlmap/1.8.4#stable"}
+
+    def strike(self, s, c, ip=IP):
+        """A request that blocks; returns how long the block lasts."""
+        d = s.check(ip, "GET", "/", headers=self.SCANNER)
+        self.assertEqual(d.action, "block")
+        return s.blocklist()[ip] - c.t
+
+    def push_out(self, s, c, n=3):
+        for i in range(n):
+            s.check(f"198.51.100.{100 + i}", "GET", "/", headers=BROWSER)
+
+    def test_a_campaign_resumed_after_its_track_is_pushed_out_gets_the_doubled_block(self):
+        s, c = shield(max_tracks=2)
+        self.assertEqual(self.strike(s, c), 3600)
+        c.t += 2 * 86400                                               # paused for two days
+        self.push_out(s, c)
+        self.assertNotIn(self.IP, s._tracks)
+        self.assertEqual(self.strike(s, c), 7200)
+        c.t += 3 * 86400
+        self.push_out(s, c)
+        self.assertEqual(self.strike(s, c), 14400)
+
+    def test_up_to_the_longest_block(self):
+        s, c = shield()
+        lengths = []
+        for _ in range(7):
+            lengths.append(self.strike(s, c))
+            c.t += lengths[-1] + 600
+        self.assertEqual(lengths, [3600, 7200, 14400, 28800, 57600, 86400, 86400])
+
+    def test_a_week_after_its_last_block_ends_the_next_is_a_first_one(self):
+        s, c = shield(max_tracks=2)
+        self.assertEqual(self.strike(s, c), 3600)
+        c.t += 3600 + 7 * 86400 - 60                                   # a minute before it is forgotten
+        self.assertEqual(self.strike(s, c), 7200)
+        c.t += 7200 + 7 * 86400 + 1                                    # a second after
+        self.push_out(s, c)
+        self.assertEqual(self.strike(s, c), 3600)
+        s, c = shield()                                                # the same with the track still there
+        self.strike(s, c)
+        c.t += 3600 + 7 * 86400 + 1
+        self.assertEqual(self.strike(s, c), 3600)
+
+    def test_unblock_forgets_them(self):
+        s, c = shield(max_tracks=2)
+        self.strike(s, c)
+        c.t += 600
+        self.assertTrue(s.unblock(self.IP))
+        c.t += 600
+        self.assertEqual(self.strike(s, c), 3600)
+
+    def test_the_period_is_configurable(self):
+        s, c = shield(strike_memory=86400)
+        self.strike(s, c)
+        c.t += 3600 + 86400 + 1
+        self.assertEqual(self.strike(s, c), 3600)
+        s, c = shield(strike_memory=0)                                 # every block a first one, once the last ends
+        self.strike(s, c)
+        c.t += 3601
+        self.assertEqual(self.strike(s, c), 3600)
+        for bad in ({"strike_memory": -1}, {"max_strike_memory": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+    def test_strike_memory_is_capped(self):
+        s, c = shield(max_tracks=1, max_strike_memory=3)
+        for i in range(5):
+            self.strike(s, c, ip=f"203.0.113.{230 + i}")
+        self.assertEqual(len(s._strikes), 3)
+        c.t += 7200
+        self.assertEqual(self.strike(s, c, ip="203.0.113.230"), 3600)  # pushed out of the memory as well
+        self.assertEqual(self.strike(s, c, ip="203.0.113.234"), 7200)
+
+
 class ExemptPaths(unittest.TestCase):
     """Issue 14: an exemption covers a path and what is under it, nothing else."""
     BAD = {"User-Agent": "sqlmap/1.9"}

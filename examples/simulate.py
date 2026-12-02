@@ -380,6 +380,12 @@ def debug_build_fetch(shield, clock, ip="203.0.113.20"):
             send(shield, clock, ip, "/", agent, gap=5.0))
 
 
+def resumed_block(shield, clock, ip="203.0.113.21"):
+    """A scanner request; how long the block it earns lasts."""
+    shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
+    return shield.blocklist()[ip] - clock.t
+
+
 def api_replay(shield, clock):
     """Campaign, last phase: a fifth address loads the home page like a browser
     would, never runs its script, then replays the site's API at ARTEX's quiet
@@ -703,6 +709,18 @@ def main():
                 random.Random(11))
     _, sent, lost = wide_tally.rows["IPv6 neighbours of scanners"]
     print(f"the same IPv6 street with block widening on (v6_escalate_after=8): {lost} of {sent} requests stopped")
+    # A campaign that resumes (ARTEX resumes a paused task where it left off),
+    # after other clients have pushed its track out of a small table.
+    for memory in (7 * 86400, 0):
+        resumed_clock = Clock()
+        resumed = Shield(Config(mode="enforce", max_tracks=100, strike_memory=memory), clock=resumed_clock)
+        first = resumed_block(resumed, resumed_clock)
+        resumed_clock.t += 2 * 86400
+        for i in range(200):                       # other visitors meanwhile, twice the table
+            resumed.check(f"198.18.200.{i}", "GET", "/", "", BROWSER)
+        again = resumed_block(resumed, resumed_clock)
+        print(f"a campaign resumed two days later, its track pushed out meanwhile, strike_memory={memory:g} s: "
+              f"blocked for {first / 3600:g} h, then {again / 3600:g} h")
     print(f"legitimate traffic: {tally.total(1)} requests from {tally.total(0)} clients, {stopped} stopped")
     return stopped
 

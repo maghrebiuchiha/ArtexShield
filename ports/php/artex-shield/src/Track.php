@@ -29,7 +29,8 @@ final class Track
     public float $probeAt = 0.0;           // the page fetch that may open ARTEX's opening probe (0: none),
     public int $probeSeen = 0;             // and the probe paths sent HEAD since (bits in opening_probe_paths' order)
     public array $soft = [];               // soft label -> when it last counted
-    public int $strikes = 0;
+    public int $strikes = 0;               // blocks so far, each doubling the next one's length,
+    public float $strikesUntil = 0.0;      // counted until then: strike_memory after the last block ends
     public float $throttledUntil = 0.0;
     public ?float $pageAt = null;          // first HTML page served (client check)
     public ?float $checkedAt = null;       // last completed client check
@@ -66,7 +67,8 @@ final class Track
             'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'l' => $this->wordlistIds,
             'la' => $this->wordlistAt, 'xk' => $this->matrixKeys, 'xa' => $this->matrixAt, 'xo' => $this->matrixOk,
             'xn' => $this->matrixNo, 'pk' => $this->paramKeys, 'pa' => $this->paramAt, 'pn' => $this->paramNames,
-            'oa' => $this->probeAt, 'os' => $this->probeSeen, 'f' => $this->soft, 'k' => $this->strikes,
+            'oa' => $this->probeAt, 'os' => $this->probeSeen,
+            'f' => $this->soft, 'k' => $this->strikes, 'ku' => $this->strikesUntil,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt];
     }
 
@@ -92,6 +94,8 @@ final class Track
         $t->probeSeen = (int) ($a['os'] ?? 0);
         $t->soft = array_map('floatval', $a['f']);
         $t->strikes = (int) $a['k'];
+        // saved before strike_memory: kept as they were until the next block
+        $t->strikesUntil = isset($a['ku']) ? (float) $a['ku'] : PHP_FLOAT_MAX;
         $t->throttledUntil = (float) $a['r'];
         $t->pageAt = $a['p'] === null ? null : (float) $a['p'];
         $t->checkedAt = $a['c'] === null ? null : (float) $a['c'];

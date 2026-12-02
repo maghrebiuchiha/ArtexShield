@@ -95,7 +95,8 @@ class Track {
     this.probeAt = 0;               // the page fetch that may open ARTEX's opening probe (0: none),
     this.probeSeen = 0;             // and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
     this.soft = new Map();          // soft label -> when it last counted
-    this.strikes = 0;
+    this.strikes = 0;               // blocks so far, each doubling the next one's length,
+    this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
     this.throttledUntil = 0;
     this.pageAt = null;             // first HTML page served (client check)
     this.checkedAt = null;          // last completed client check
@@ -139,6 +140,7 @@ class Shield {
     this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
     this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
     this.known = new Map();         // parameter names the site's pages send (digests) -> when
+    this.strikes = new Map();       // strike counts outliving their tracks: key -> [strikes, until], earliest first
     this.probeBits = new Map(S.OPENING_PROBE_PATHS.map((p, i) => [p, 1 << i]));
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
@@ -684,9 +686,17 @@ class Shield {
   }
 
   block(t, key, now) {
+    if (t.strikesUntil <= now) t.strikes = 0;     // its last block ended more than strikeMemory ago
     t.strikes += 1;
     this.stats.blocked += 1;
     const ttl = Math.min(this.cfg.blockTtl * 2 ** (t.strikes - 1), this.cfg.maxBlockTtl);
+    t.strikesUntil = now + ttl + this.cfg.strikeMemory;
+    this.strikes.delete(key);
+    this.strikes.set(key, [t.strikes, t.strikesUntil]);
+    for (const [k, [, until]] of this.strikes) {
+      if (this.strikes.size <= this.cfg.maxStrikeMemory && until > now) break;
+      this.strikes.delete(k);
+    }
     if (now - this.pruned >= 60 || this.blocks.size >= this.cfg.maxBlocks) this.pruneBlocks(now);
     this.setBlock(key, now + ttl);
     t.hard = 0;
@@ -755,6 +765,7 @@ class Shield {
   unblock(addr) {
     const key = ip.trackKey(addr);
     this.tracks.delete(key);
+    this.strikes.delete(key);       // its next block, if any, is a first one again
     return this.covering(key, true).filter((k) => this.dropBlock(k)).length > 0;
   }
 
@@ -781,6 +792,8 @@ class Shield {
     if (t === undefined) {
       t = new Track(now, this.history, this.cfg.slowEnumBudget);
       this.tracks.set(key, t);
+      const remembered = this.strikes.get(key);
+      if (remembered !== undefined && remembered[1] > now) [t.strikes, t.strikesUntil] = remembered;
       while (this.tracks.size > this.cfg.maxTracks) this.tracks.delete(this.tracks.keys().next().value);
     } else {
       this.tracks.delete(key);

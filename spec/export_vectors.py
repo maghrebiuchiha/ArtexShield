@@ -52,9 +52,11 @@ SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_bloc
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
               "test_canaries_match_what_artex_harvests", "test_helpers", "test_parsing_a_huge_cookie_header_is_quick",
               "test_checking_a_large_request_is_quick", "test_tag",
-              "test_known_names_are_capped"}     # the reference's bound; ports may bound that memory their own way
+              "test_known_names_are_capped",     # the reference's bounds; ports may bound that memory their own way
+              "test_strike_memory_is_capped"}
 # Config fields that are wiring, not behaviour.
-NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks"}
+NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks",
+            "max_strike_memory"}
 
 state: Dict[str, Any] = {"test": None, "cases": [], "client_ip": [], "config_errors": [], "routes": []}
 _orig = {name: getattr(Shield, name) for name in ("__init__", "check", "observe", "client_ip", "blocklist", "unblock",
@@ -216,7 +218,8 @@ def _post_init(self):
             given = {k: (list(v) if isinstance(v, tuple) else v) for k, v in fields.items()
                      if k not in NOT_SPEC and v != default[k] and not (k == "soft_cap" and v is None)}
             entry = {"config": given, "error": str(e)}
-            if entry not in state["config_errors"]:
+            # A refusal of a setting the vectors leave out (a resource bound) is the reference's own.
+            if given and entry not in state["config_errors"]:
                 state["config_errors"].append(entry)
         raise
 

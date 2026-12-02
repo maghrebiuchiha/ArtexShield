@@ -126,7 +126,7 @@ docker compose -f ports/openresty/examples/wordpress/docker-compose.yml run --rm
 
 | Dict | Holds | When it is full |
 | --- | --- | --- |
-| `artex_shield` | one track per client (an IPv4 address or an IPv6 /64): 256 bytes after one request, 512 after ten, up to about 4.5 KB for a client with a full request history. 64 MB holds 120,000 to 250,000 | nginx drops the least recently seen; this is the reference's `max_tracks`, done by size |
+| `artex_shield` | one track per client (an IPv4 address or an IPv6 /64): 256 bytes after one request, 512 after ten, up to about 4.5 KB for a client with a full request history. 64 MB holds 120,000 to 250,000. Also each blocked address's strikes (under 100 bytes), kept `strike_memory` past its block, and the parameter names the site's pages send | nginx drops the least recently seen; this is the reference's `max_tracks` and `max_strike_memory`, done by size |
 | `artex_shield_blocks` | one entry per blocked network (128 bytes, about 8,000 per MB), and the locks. 16 MB holds the reference's `max_blocks`, 100,000 | never evicted. `max_blocks` prunes it as the reference does, and a dict too small for that drops the blocks nearest their end to make room, with a warning |
 
 - **Locks.** A request holds its client's lock while it reads and writes that client's track. When two workers decide on one client at once, the second waits for the first, so neither undoes the other's update. A change to the block table takes the table's lock.

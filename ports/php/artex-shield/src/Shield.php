@@ -891,9 +891,15 @@ final class Shield
 
     private function block(Track $t, string $key, float $now): void
     {
+        if ($t->strikesUntil <= $now) {                         // its last block ended more than strike_memory ago
+            $t->strikes = 0;
+        }
         $t->strikes++;
         $this->stats['blocked']++;
         $ttl = min($this->cfg['block_ttl'] * (2 ** ($t->strikes - 1)), $this->cfg['max_block_ttl']);
+        $t->strikesUntil = $now + $ttl + $this->cfg['strike_memory'];
+        // Outlives the track; each entry lapses on its own, which is what bounds them in the store.
+        $this->store->set("k:$key", [$t->strikes, $t->strikesUntil], (int) ceil($t->strikesUntil - $now) + 60);
         if ($now - $this->pruned >= 60 || count($this->blocks) >= $this->cfg['max_blocks']) {
             $this->pruneBlocks($now);
         }
@@ -993,6 +999,7 @@ final class Shield
             $this->loadBlocks();
             unset($this->tracks[$key], $this->dirty[$key]);
             $this->store->delete("t:$key");
+            $this->store->delete("k:$key");                        // its next block, if any, is a first one again
             $dropped = false;
             foreach ($this->covering($key, true) as $k) {
                 $dropped = $this->dropBlock($k) || $dropped;
@@ -1029,6 +1036,11 @@ final class Shield
         if ($t === null) {
             $t = new Track($now);
             $this->tracks[$key] = $t;
+            $remembered = $this->store->get("k:$key");             // back after its track lapsed
+            if (is_array($remembered) && (float) ($remembered[1] ?? 0) > $now) {
+                $t->strikes = (int) $remembered[0];
+                $t->strikesUntil = (float) $remembered[1];
+            }
         }
         $this->dirty[$key] = true;
         return $t;

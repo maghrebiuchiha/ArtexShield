@@ -38,6 +38,8 @@ const DEFAULTS = {
     "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm"],
   scoreInduced: false,
   maxBlocks: 100000,
+  strikeMemory: 7 * 86400,
+  maxStrikeMemory: 100000,
   v6EscalateAfter: 0,
   slowEnumBudget: 60,
   slowEnumWindow: 3600,
@@ -88,7 +90,7 @@ function makeConfig(options = {}) {
   const c = { ...DEFAULTS, ...options };
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
-    ["maxBlocks", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
+    ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
     ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }
@@ -98,6 +100,7 @@ function makeConfig(options = {}) {
     throw new Error("paramGuessThreshold must be 0 (off) or from 2 to 64");
   }
   if (!(c.openingProbeWindow >= 0)) throw new Error("openingProbeWindow must be 0 (off) or positive");
+  if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
     "methodMatrixWindow", "paramGuessWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);

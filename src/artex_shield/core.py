@@ -116,6 +116,13 @@ class Config:
     # lets anyone who can show your visitors an image tag get them blocked.
     score_induced: bool = False
     max_blocks: int = 100000         # most blocks held; past it the ones nearest expiry go first
+    # Each block doubles the next one's length (block_ttl, up to max_block_ttl).
+    # An address's count of blocks is kept until this long after its last block
+    # ends, also when its track is pushed out of the table, so a campaign that
+    # resumes days later starts where it left off. Then it is forgotten and the
+    # next block is a first one again. unblock() forgets it at once.
+    strike_memory: float = 7 * 86400.0
+    max_strike_memory: int = 100000  # most addresses remembered; past it the earliest remembered go first
     # IPv6 block widening, off by default. One host can own a /56 or a /48 and
     # move to a fresh /64 for every request. Set this to N (8 is a reasonable
     # start) and when N /64s inside one /56 are blocked at once the /56 is
@@ -187,7 +194,8 @@ class Config:
         if self.mode not in ("monitor", "enforce"):
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
-                            ("max_blocks", 1), ("v6_escalate_after", 0), ("slow_enum_budget", 0),
+                            ("max_blocks", 1), ("max_strike_memory", 1), ("v6_escalate_after", 0),
+                            ("slow_enum_budget", 0),
                             ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
@@ -199,6 +207,8 @@ class Config:
             raise ValueError("param_guess_threshold must be 0 (off) or from 2 to 64")
         if not self.opening_probe_window >= 0:
             raise ValueError("opening_probe_window must be 0 (off) or positive")
+        if not self.strike_memory >= 0:
+            raise ValueError("strike_memory must be 0 or more")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
                      "method_matrix_window", "param_guess_window"):
             if not getattr(self, name) > 0:
@@ -265,8 +275,8 @@ class _Track:
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "probe_at", "probe_seen", "soft", "strikes", "throttled_until",
-                 "page_at", "checked_at", "automation_at")
+                 "param_at", "param_names", "probe_at", "probe_seen", "soft", "strikes", "strikes_until",
+                 "throttled_until", "page_at", "checked_at", "automation_at")
 
     def __init__(self, now: float):
         self.hard = 0.0              # points from signals that repeat on every hit
@@ -289,7 +299,8 @@ class _Track:
         self.probe_at = 0.0              # the page fetch that may open ARTEX's opening probe (0: none),
         self.probe_seen = 0              # and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
         self.soft: Dict[str, float] = {}
-        self.strikes = 0
+        self.strikes = 0                 # blocks so far, each doubling the next one's length,
+        self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
         self.throttled_until = 0.0
         self.page_at: Optional[float] = None         # first HTML page served to this client (client check)
         self.checked_at: Optional[float] = None      # last time it completed the client check
@@ -334,6 +345,8 @@ class Shield:
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
         self._known: "OrderedDict[int, float]" = OrderedDict()   # parameter names the site's pages send -> when
+        # Strike counts outliving their tracks: key -> (strikes, until when they count), earliest remembered first.
+        self._strikes: "OrderedDict[str, Tuple[int, float]]" = OrderedDict()
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
@@ -973,9 +986,17 @@ class Shield:
         return Decision("pass", enforce, t.score, labels, ref, ip)
 
     def _block(self, t: _Track, key: str, now: float) -> None:
+        if t.strikes_until <= now:                  # its last block ended more than strike_memory ago
+            t.strikes = 0
         t.strikes += 1
         self.stats["blocked"] += 1
         ttl = min(self.cfg.block_ttl * (2 ** (t.strikes - 1)), self.cfg.max_block_ttl)
+        t.strikes_until = now + ttl + self.cfg.strike_memory
+        self._strikes[key] = (t.strikes, t.strikes_until)
+        self._strikes.move_to_end(key)
+        while self._strikes and (len(self._strikes) > self.cfg.max_strike_memory
+                                 or next(iter(self._strikes.values()))[1] <= now):
+            self._strikes.popitem(last=False)
         if now - self._pruned >= 60 or len(self._blocks) >= self.cfg.max_blocks:
             self._prune_blocks(now)
         self._set_block(key, now + ttl)
@@ -1041,10 +1062,12 @@ class Shield:
             return dict(self._blocks)
 
     def unblock(self, ip: str) -> bool:
-        """Lift the block on `ip`, including a wider IPv6 prefix that covers it."""
+        """Lift the block on `ip`, including a wider IPv6 prefix that covers it,
+        and forget its score and its past blocks."""
         with self._state():
             key = _track_key(ip)
             self._tracks.pop(key, None)
+            self._strikes.pop(key, None)            # its next block, if any, is a first one again
             dropped = [k for k in self._covering(key, wide=True) if self._drop_block(k)]
             if dropped:
                 self._want_export(dropped)
@@ -1112,6 +1135,9 @@ class Shield:
         t = self._tracks.get(key)
         if t is None:
             t = self._tracks[key] = _Track(now)
+            remembered = self._strikes.get(key)
+            if remembered is not None and remembered[1] > now:   # back after its track was pushed out
+                t.strikes, t.strikes_until = remembered
             while len(self._tracks) > self.cfg.max_tracks:
                 self._tracks.popitem(last=False)
         else:

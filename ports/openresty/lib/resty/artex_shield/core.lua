@@ -206,6 +206,14 @@ local function track(self, cx, key, now)
     if not t then
         t = track_.new(now)
         cx.tracks[key] = t
+        local remembered = self.tdict:get("k:" .. key)        -- back after its track lapsed
+        if remembered then
+            local strikes, untl = remembered:match("^(%d+)=(.+)$")
+            untl = tonumber(untl)
+            if untl and untl > now then
+                t.strikes, t.strikes_until = tonumber(strikes), untl
+            end
+        end
     end
     cx.dirty[key] = true
     return t
@@ -380,9 +388,17 @@ end
 
 local function block(self, cx, t, key, now)
     local cfg = self.cfg
+    if t.strikes_until <= now then             -- its last block ended more than strike_memory ago
+        t.strikes = 0
+    end
     t.strikes = t.strikes + 1
     self.stats.blocked = self.stats.blocked + 1
     local ttl = min(cfg.block_ttl * 2 ^ (t.strikes - 1), cfg.max_block_ttl)
+    t.strikes_until = now + ttl + cfg.strike_memory
+    -- Outlives the track. Each entry lapses on its own, and the dict drops the
+    -- least recently used when full: that is what bounds them.
+    self.tdict:set("k:" .. key, t.strikes .. "=" .. format("%.17g", t.strikes_until),
+        max(t.strikes_until - now, 0) + 60)
     lock(self, cx, "blocks")
     if now - (self.bdict:get("bp") or 0) >= 60 or (self.bdict:get("bn") or 0) >= cfg.max_blocks then
         prune_blocks(self, cx, now)
@@ -1313,6 +1329,7 @@ function Shield:unblock(addr)
     return with_client(self, key, function(_, cx)
         cx.tracks[key], cx.dirty[key] = nil, nil
         self.tdict:delete("t:" .. key)
+        self.tdict:delete("k:" .. key)        -- its next block, if any, is a first one again
         local dropped = false
         for _, k in ipairs(covering(key)) do
             dropped = drop_block(self, cx, k) or dropped
