@@ -173,6 +173,40 @@ def _induced(h: Dict[str, str]) -> bool:
     return bool(origin) and origin != host
 
 
+def _own_page(h: Dict[str, str]) -> bool:
+    """Did a page of this site send it: a link followed, a form, the site's own
+    script? Browsers say `Sec-Fetch-Site: same-origin`; older ones, or plain
+    HTTP, give a Referer from the same host. The client's word, like
+    _induced's."""
+    site = h.get("sec-fetch-site", "").strip().lower()
+    if site:
+        return site == "same-origin"
+    referer, host = h.get("referer", ""), h.get("host", "").strip().lower()
+    if not referer or not host:
+        return False
+    try:
+        origin = urllib.parse.urlsplit(referer.strip()).netloc
+    except ValueError:
+        return False
+    return origin.rsplit("@", 1)[-1].lower() == host
+
+
+def _param_names(query: str) -> List[str]:
+    """The distinct query parameter names, decoded as the payload scan decodes
+    them, in the order they came: at most 64."""
+    names: List[str] = []
+    seen = set()
+    for pair in query.split("&"):
+        if pair:
+            name = _decode(pair.partition("=")[0])
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+                if len(names) == 64:
+                    break
+    return names
+
+
 def _decode(text: str) -> str:
     """Undo up to two layers of URL encoding so %2527-style double encoding
     does not hide a payload."""

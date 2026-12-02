@@ -44,7 +44,8 @@ check('every pattern scans in linear time, and none fails', function () {
     foreach (array_merge($sig['payloads'], $sig['oob']) as [$rx, $label]) {
         $patterns[$label] = $rx;
     }
-    foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths'] as $name) {
+    foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
+                 'cache_buster_name', 'search_path'] as $name) {
         $patterns[$name] = $sig[$name];
     }
     truthy(count($patterns) >= 26, 'patterns');

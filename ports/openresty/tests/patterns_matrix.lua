@@ -29,7 +29,7 @@ function _M.patterns()
     for _, r in ipairs(sig.payloads) do out[#out + 1] = {r[2], r[1]} end
     for _, r in ipairs(sig.oob) do out[#out + 1] = {r[2], r[1]} end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
-                           "recon_paths"}) do
+                           "recon_paths", "cache_buster_name", "search_path"}) do
         out[#out + 1] = {name, sig[name]}
     end
     return out

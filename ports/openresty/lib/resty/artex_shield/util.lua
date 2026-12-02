@@ -127,6 +127,48 @@ function _M.induced(h)
     return origin ~= "" and origin ~= host
 end
 
+-- Did a page of this site send it: a link followed, a form, the site's own
+-- script? Sec-Fetch-Site: same-origin, or without it a Referer from the same host.
+function _M.own_page(h)
+    local site = py.lower(py.strip(h["sec-fetch-site"] or ""))
+    if site ~= "" then
+        return site == "same-origin"
+    end
+    local referer = h["referer"] or ""
+    local host = py.lower(py.strip(h["host"] or ""))
+    if referer == "" or host == "" then
+        return false
+    end
+    local origin = py.netloc(py.strip(referer))
+    if not origin then
+        return false
+    end
+    return py.lower((py.after_last(origin, "@"))) == host
+end
+
+-- The distinct query parameter names, decoded as the payload scan decodes
+-- them, in the order they came: at most 64.
+function _M.param_names(query)
+    local names, seen, start = {}, {}, 1
+    while start <= #query + 1 do
+        local amp = find(query, "&", start, true) or #query + 1
+        local pair = sub(query, start, amp - 1)
+        if pair ~= "" then
+            local eq = find(pair, "=", 1, true)
+            local name = _M.decode(eq and sub(pair, 1, eq - 1) or pair)
+            if name ~= "" and not seen[name] then
+                seen[name] = true
+                names[#names + 1] = name
+                if #names == 64 then
+                    break
+                end
+            end
+        end
+        start = amp + 1
+    end
+    return names
+end
+
 -- UNION/**/SELECT with comments turned into spaces; MySQL's /*!50000 ... */
 -- keeps its contents. nil when there is nothing to strip.
 function _M.strip_sql_comments(text)

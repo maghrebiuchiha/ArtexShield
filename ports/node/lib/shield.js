@@ -7,14 +7,27 @@ const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
 const { makeConfig, nets } = require("./config");
-const { decode, normPath, prefixes, under, extension, induced: isInduced, stripSqlComments, urlText } = require("./util");
+const { decode, normPath, prefixes, under, extension, induced: isInduced, ownPage, paramNames, stripSqlComments,
+  urlText } = require("./util");
 
 const MISSING_MEMORY = 128;
 const MATRIX_MEMORY = 64;          // paths per client whose methods are being watched
+const PARAM_MEMORY = 16;           // paths per client whose parameter names are being counted
+const PARAM_TEACH = 16;            // names a request from the site's own pages makes known
+const KNOWN_MEMORY = 4096;         // parameter names known to be the site's, most recently made known kept
+const KNOWN_TTL = 7 * 86400;       // how long a name stays known after a page of the site last sent it
+const KNOWN_REFRESH = 86400;       // a known name's time is renewed at most once a day
 
 /** A path as a short digest: kept whole, paths a client chose would make its track hold megabytes. */
 function digest(npath) {
   return crypto.createHash("md5").update(npath).digest("hex").slice(0, 16);
+}
+
+/** A tracking tag or a cache-buster: never a guess. */
+function ignoredParam(name) {
+  const low = name.toLowerCase();
+  return S.TRACKING_PARAM_PREFIXES.some((p) => low.startsWith(p)) || S.TRACKING_PARAMS.has(low)
+    || S.CACHE_BUSTER_PARAMS.has(low) || S.CACHE_BUSTER_NAME.test(name);
 }
 
 /** How many bits are set. */
@@ -76,6 +89,9 @@ class Track {
     this.matrixAt = [];             // when each began,
     this.matrixOk = [];             // the methods answered there (bits in MATRIX_METHODS' order),
     this.matrixNo = [];             // and those turned down
+    this.paramKeys = [];            // paths whose parameter names are counted (digests), oldest first,
+    this.paramAt = [];              // when each began,
+    this.paramNames = [];           // and the names not the site's sent there (digests)
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;
     this.throttledUntil = 0;
@@ -119,6 +135,7 @@ class Shield {
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
     this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
     this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
+    this.known = new Map();         // parameter names the site's pages send (digests) -> when
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
     const secret = this.cfg.clientCheckSecret;
@@ -239,6 +256,7 @@ class Shield {
     // REST client deleting what it made is not trying methods.
     if (verb && verb !== "GET" && verb !== "HEAD" && cfg.methodMatrixThreshold) this.matrixRecord(t, npath, now, true);
     hits.push(...this.radar(t, now, seen), ...this.clientHits(t, now, checked));
+    hits.push(...this.paramHits(t, path, npath, query, h, now));
     t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
@@ -336,6 +354,65 @@ class Shield {
     } else {
       this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce");
     }
+  }
+
+  // ---- parameter guessing ------------------------------------------------------------
+  /** Query parameter names sent to one path that the site's own pages do not
+   * use. A request from those pages makes its names known instead. */
+  paramHits(t, path, npath, query, h, now) {
+    const cfg = this.cfg;
+    if (!cfg.paramGuessThreshold || !query || under(path, this.enumSkip) || this.enumSkipExt.has(extension(npath))) {
+      return [];
+    }
+    const names = paramNames(query).filter((n) => !ignoredParam(n));
+    if (!names.length) return [];
+    if (ownPage(h)) {
+      for (const name of names.slice(0, PARAM_TEACH)) {
+        const k = digest(name);
+        const last = this.known.get(k);
+        if (last === undefined || now - last > KNOWN_REFRESH) {
+          this.known.delete(k);
+          this.known.set(k, now);
+          if (this.known.size > KNOWN_MEMORY) this.known.delete(this.known.keys().next().value);
+        }
+      }
+      return [];
+    }
+    if (S.SEARCH_PATH.test(npath) || names.some((n) => S.SEARCH_PARAMS.has(n.toLowerCase()))) return [];
+    let i = null;
+    for (const name of names) {
+      const k = digest(name);
+      const last = this.known.get(k);
+      if (last !== undefined && now - last <= KNOWN_TTL) continue;
+      if (i === null) i = this.paramRecord(t, npath, now);
+      const seen = t.paramNames[i];
+      if (seen.includes(k)) continue;
+      seen.push(k);
+      if (seen.length >= cfg.paramGuessThreshold) {
+        for (const a of [t.paramKeys, t.paramAt, t.paramNames]) a.splice(i, 1);
+        return [["behavior:parameter-guessing", 40, false]];
+      }
+    }
+    return [];
+  }
+
+  /** Where the names sent to `npath` are counted in the track, after dropping
+   * records older than paramGuessWindow; one is begun if there is none,
+   * pushing out the oldest past PARAM_MEMORY. */
+  paramRecord(t, npath, now) {
+    let stale = 0;
+    while (stale < t.paramAt.length && now - t.paramAt[stale] > this.cfg.paramGuessWindow) stale += 1;
+    for (const a of [t.paramKeys, t.paramAt, t.paramNames]) a.splice(0, stale);
+    const k = digest(npath);
+    const i = t.paramKeys.indexOf(k);
+    if (i >= 0) return i;
+    if (t.paramKeys.length >= PARAM_MEMORY) {
+      for (const a of [t.paramKeys, t.paramAt, t.paramNames]) a.shift();
+    }
+    t.paramKeys.push(k);
+    t.paramAt.push(now);
+    t.paramNames.push([]);
+    return t.paramKeys.length - 1;
   }
 
   /** Where the record of methods tried on `npath` is in the track, after

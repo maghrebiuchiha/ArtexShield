@@ -31,7 +31,8 @@ test("every pattern scans in linear time", () => {
   for (const [rx, , label] of S.HARD_UA) patterns.push([`HARD_UA ${label}`, rx]);
   for (const [rx, , label] of S.SOFT_UA) patterns.push([`SOFT_UA ${label}`, rx]);
   for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) patterns.push([label, rx]);
-  for (const name of ["ASSESSMENT_UA", "BROWSER_UA", "CRAWLER_UA", "SENSITIVE_PATHS", "MISSING_SENSITIVE", "RECON_PATHS"]) {
+  for (const name of ["ASSESSMENT_UA", "BROWSER_UA", "CRAWLER_UA", "SENSITIVE_PATHS", "MISSING_SENSITIVE",
+    "RECON_PATHS", "CACHE_BUSTER_NAME", "SEARCH_PATH"]) {
     patterns.push([name, S[name]]);
   }
   assert.ok(patterns.length >= 26);

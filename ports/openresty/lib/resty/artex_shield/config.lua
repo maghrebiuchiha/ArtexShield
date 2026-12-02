@@ -51,6 +51,8 @@ local DEFAULTS = {
     wordlist_window = 600,
     method_matrix_threshold = 4,
     method_matrix_window = 300,
+    param_guess_threshold = 12,
+    param_guess_window = 600,
     client_check = false,
     client_check_path = "/_artex/check",
     client_check_cookie = "artex_check",
@@ -68,11 +70,13 @@ local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true
 local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max_block_ttl", "ignored_throttle_points",
     "enum_window", "rate_window", "cadence_min_mean", "cadence_max_mean", "cadence_max_cv", "slow_enum_window",
     "slow_enum_points", "wordlist_window", "method_matrix_window",
-    "client_check_grace", "client_check_ttl", "client_check_points"}
+    "param_guess_window", "client_check_grace", "client_check_ttl", "client_check_points"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
-    "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "honeytoken_body_limit"}
+    "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
+    "honeytoken_body_limit"}
 local LEAST = {rate_limit = 1, cadence_samples = 2, enum_404_threshold = 1, max_tracks = 1, max_blocks = 1,
-    v6_escalate_after = 0, slow_enum_budget = 0, wordlist_threshold = 0, method_matrix_threshold = 0}
+    v6_escalate_after = 0, slow_enum_budget = 0, wordlist_threshold = 0, method_matrix_threshold = 0,
+    param_guess_threshold = 0}
 
 _M.DEFAULTS = DEFAULTS
 
@@ -190,8 +194,11 @@ function _M.make(options)
     if c.method_matrix_threshold == 1 then
         fail("method_matrix_threshold must be 0 (off) or at least 2")
     end
+    if c.param_guess_threshold == 1 or c.param_guess_threshold > 64 then
+        fail("param_guess_threshold must be 0 (off) or from 2 to 64")
+    end
     for _, name in ipairs({"half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl",
-            "wordlist_window", "method_matrix_window"}) do
+            "wordlist_window", "method_matrix_window", "param_guess_window"}) do
         if not (c[name] > 0) then
             fail(name .. " must be positive")
         end

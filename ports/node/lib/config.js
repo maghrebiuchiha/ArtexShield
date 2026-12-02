@@ -45,6 +45,8 @@ const DEFAULTS = {
   wordlistWindow: 600,
   methodMatrixThreshold: 4,
   methodMatrixWindow: 300,
+  paramGuessThreshold: 12,
+  paramGuessWindow: 600,
   clientCheck: false,
   clientCheckSecret: null,
   clientCheckPath: "/_artex/check",
@@ -85,13 +87,16 @@ function makeConfig(options = {}) {
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
     ["maxBlocks", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
-    ["wordlistThreshold", 0], ["methodMatrixThreshold", 0]]) {
+    ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }
   if (c.v6EscalateAfter === 1) throw new Error("v6EscalateAfter must be 0 (off) or at least 2");
   if (c.methodMatrixThreshold === 1) throw new Error("methodMatrixThreshold must be 0 (off) or at least 2");
+  if (c.paramGuessThreshold === 1 || c.paramGuessThreshold > 64) {
+    throw new Error("paramGuessThreshold must be 0 (off) or from 2 to 64");
+  }
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
-    "methodMatrixWindow"]) {
+    "methodMatrixWindow", "paramGuessWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");

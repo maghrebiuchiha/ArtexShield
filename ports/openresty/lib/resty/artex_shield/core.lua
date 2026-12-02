@@ -32,6 +32,10 @@ local push, score_of = track_.push, track_.score
 
 local MISSING_MEMORY = 128
 local MATRIX_MEMORY = 64                  -- paths per client whose methods are being watched
+local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
+local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
+local KNOWN_TTL = 7 * 86400               -- how long a name stays known after a page of the site last sent it
+local KNOWN_REFRESH = 86400               -- a known name's time is renewed at most once a day
 local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
 local LOCK_TTL, LOCK_WAIT = 2, 1          -- seconds a lock lives, and the longest a call waits for one
 local BLOCK_GRACE = 3600                  -- an expired block's entry is kept this long for pruning to find
@@ -792,6 +796,103 @@ local function ones(n)
     return count
 end
 
+-- ---- parameter guessing ----------------------------------------------------------------------
+-- A tracking tag or a cache-buster: never a guess.
+local function ignored_param(sig, name)
+    local low = py.lower(name)
+    for _, prefix in ipairs(sig.tracking_param_prefixes) do
+        if sub(low, 1, #prefix) == prefix then
+            return true
+        end
+    end
+    return sig.tracking_params[low] or sig.cache_buster_params[low] or search(sig.cache_buster_name, name)
+end
+
+-- Where the names sent to npath are counted in the track, after dropping
+-- records older than param_guess_window; one is begun if there is none,
+-- pushing out the oldest past PARAM_MEMORY.
+local function param_record(self, t, npath, now)
+    local list, window = t.params, self.cfg.param_guess_window
+    while list[1] and now - list[1][2] > window do
+        remove(list, 1)
+    end
+    local k = sub(ngx.md5(npath), 1, 16)
+    for i, r in ipairs(list) do
+        if r[1] == k then
+            return r, i
+        end
+    end
+    if #list >= PARAM_MEMORY then
+        remove(list, 1)
+    end
+    local r = {k, now, {}}
+    list[#list + 1] = r
+    return r, #list
+end
+
+-- Query parameter names sent to one path that the site's own pages do not
+-- use. A request from those pages makes its names known instead.
+local function param_hits(self, t, path, npath, query, h, now)
+    local cfg, sig = self.cfg, self.sig
+    if cfg.param_guess_threshold == 0 or query == "" or util.under(path, cfg.enum_ignore_prefixes)
+            or self.enum_skip_ext[util.extension(npath)] then
+        return {}
+    end
+    local names = {}
+    for _, n in ipairs(util.param_names(query)) do
+        if not ignored_param(sig, n) then
+            names[#names + 1] = n
+        end
+    end
+    if not names[1] then
+        return {}
+    end
+    local d = self.tdict
+    if util.own_page(h) then
+        for i = 1, min(#names, PARAM_TEACH) do
+            local k = "n:" .. sub(ngx.md5(names[i]), 1, 16)
+            local last = d:get(k)
+            if not last or now - last > KNOWN_REFRESH then
+                d:set(k, now, KNOWN_TTL + 86400)
+            end
+        end
+        return {}
+    end
+    if search(sig.search_path, npath) then
+        return {}
+    end
+    for _, n in ipairs(names) do
+        if sig.search_params[py.lower(n)] then
+            return {}
+        end
+    end
+    local r, i
+    for _, n in ipairs(names) do
+        local digest = sub(ngx.md5(n), 1, 16)
+        local last = d:get("n:" .. digest)
+        if not (last and now - last <= KNOWN_TTL) then
+            if not r then
+                r, i = param_record(self, t, npath, now)
+            end
+            local seen = false
+            for _, k in ipairs(r[3]) do
+                if k == digest then
+                    seen = true
+                    break
+                end
+            end
+            if not seen then
+                r[3][#r[3] + 1] = digest
+                if #r[3] >= cfg.param_guess_threshold then
+                    remove(t.params, i)
+                    return {{"behavior:parameter-guessing", 40, false}}
+                end
+            end
+        end
+    end
+    return {}
+end
+
 -- The method as observe() wants it: "" for a CORS preflight and for methods
 -- outside the method matrix.
 function Shield:observe_method(method, headers)
@@ -907,6 +1008,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         end
     end
     hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
+    hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now))
     push(t.times, now, self.history)
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}

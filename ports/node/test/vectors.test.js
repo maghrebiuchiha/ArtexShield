@@ -168,7 +168,8 @@ test("every pattern reads the probe texts as Python does", () => {
   for (const [rx, , label] of S.SOFT_UA) table[`soft_ua:${label}`] = rx;
   for (const [rx, label] of S.PAYLOADS) table[`payloads:${label}`] = rx;
   for (const [rx, label] of S.OOB) table[`oob:${label}`] = rx;
-  for (const name of ["assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive", "recon_paths"]) {
+  for (const name of ["assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
+    "recon_paths", "cache_buster_name", "search_path"]) {
     table[name] = S[name.toUpperCase()];
   }
   const { texts, matches } = data.pattern_probes;

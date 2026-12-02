@@ -53,13 +53,18 @@ t.check("a track comes back from its text exactly", function()
     tr.missing = {{"0123456789abcdef", T0 + 1.5}, {"fedcba9876543210", T0 + 2.25}}
     tr.wordlist = {{7, T0 + 2.5}, {122, T0 + 3.0000000000000004}}
     tr.matrix = {{"0123456789abcdef", T0 + 3.5, 1, 30}, {"fedcba9876543210", T0 + 3.75, 0, 127}}
+    tr.params = {{"00112233445566ff", T0 + 3.8, {"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"}},
+        {"ffeeddccbbaa9988", T0 + 3.9, {}}}
     tr.soft = {["ua:http-library"] = T0 + 3, ["odd|label;with=sep,and%"] = T0 + 4}
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
     t.same(nil, track.decode("not a track"))
     t.same(nil, track.decode("2|0|0"))
-    -- tracks saved before the wordlist and matrix fields come back with none
+    -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.params = {}
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.matrix = {}
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")

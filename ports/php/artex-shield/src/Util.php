@@ -114,6 +114,50 @@ final class Util
         return $origin !== '' && $origin !== $host;
     }
 
+    /**
+     * Did a page of this site send it: a link followed, a form, the site's own
+     * script? Sec-Fetch-Site: same-origin, or without it a Referer from the same host.
+     */
+    public static function ownPage(array $h): bool
+    {
+        $site = Py::lower(Py::strip($h['sec-fetch-site'] ?? ''));
+        if ($site !== '') {
+            return $site === 'same-origin';
+        }
+        $referer = $h['referer'] ?? '';
+        $host = Py::lower(Py::strip($h['host'] ?? ''));
+        if ($referer === '' || $host === '') {
+            return false;
+        }
+        try {
+            $origin = Py::netloc(Py::strip($referer));
+        } catch (\InvalidArgumentException $e) {
+            return false;
+        }
+        $at = strrpos($origin, '@');
+        return Py::lower($at === false ? $origin : substr($origin, $at + 1)) === $host;
+    }
+
+    /** The distinct query parameter names, decoded as the payload scan decodes them, in the order they came: at
+     * most 64. */
+    public static function paramNames(string $query): array
+    {
+        $names = [];
+        foreach (explode('&', $query) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            $name = self::decode(explode('=', $pair, 2)[0]);
+            if ($name !== '' && !isset($names[$name])) {
+                $names[$name] = true;
+                if (count($names) === 64) {
+                    break;
+                }
+            }
+        }
+        return array_map('strval', array_keys($names));
+    }
+
     /** UNION/**\/SELECT with comments turned into spaces; MySQL's /*!50000 ... *\/ keeps
      * its contents. Null when there is nothing to strip. */
     public static function stripSqlComments(string $text): ?string

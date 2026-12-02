@@ -227,7 +227,7 @@ function _M.get()
         end
     end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
-                           "recon_paths"}) do
+                           "recon_paths", "cache_buster_name", "search_path"}) do
         c[name] = _M.compile(p[name])
     end
     for _, name in ipairs({"odd_methods", "soft_methods"}) do
@@ -237,6 +237,13 @@ function _M.get()
         end
     end
     c.matrix_methods = p.matrix_methods
+    c.tracking_param_prefixes = p.tracking_param_prefixes
+    for _, name in ipairs({"tracking_params", "cache_buster_params", "search_params"}) do
+        c[name] = {}
+        for _, n in ipairs(p[name]) do
+            c[name][n] = true
+        end
+    end
     c.wordlist_paths = {}                -- path -> place in the list
     for k, path in ipairs(p.wordlist_paths) do
         c.wordlist_paths[path] = k

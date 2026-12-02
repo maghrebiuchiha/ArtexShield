@@ -34,13 +34,18 @@ final class Signatures
         foreach (['payloads', 'oob'] as $table) {
             $c[$table] = array_map(static fn (array $r): array => [self::compile($r[0]), $r[1]], $p[$table]);
         }
-        foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths'] as $name) {
+        foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
+                     'cache_buster_name', 'search_path'] as $name) {
             $c[$name] = self::compile($p[$name]);
         }
         $c['odd_methods'] = array_flip($p['odd_methods']);
         $c['soft_methods'] = array_flip($p['soft_methods']);
         $c['wordlist_paths'] = array_flip($p['wordlist_paths']);     // path -> place
         $c['matrix_methods'] = $p['matrix_methods'];
+        $c['tracking_param_prefixes'] = $p['tracking_param_prefixes'];
+        foreach (['tracking_params', 'cache_buster_params', 'search_params'] as $name) {
+            $c[$name] = array_flip($p[$name]);                      // name -> place
+        }
         return $c;
     }
 

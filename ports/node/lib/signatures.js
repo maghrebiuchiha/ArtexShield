@@ -21,4 +21,10 @@ module.exports = {
   SOFT_METHODS: new Set(P.soft_methods),
   WORDLIST_PATHS: P.wordlist_paths,
   MATRIX_METHODS: P.matrix_methods,
+  TRACKING_PARAM_PREFIXES: P.tracking_param_prefixes,
+  TRACKING_PARAMS: new Set(P.tracking_params),
+  CACHE_BUSTER_PARAMS: new Set(P.cache_buster_params),
+  CACHE_BUSTER_NAME: compile(P.cache_buster_name),
+  SEARCH_PARAMS: new Set(P.search_params),
+  SEARCH_PATH: compile(P.search_path),
 };

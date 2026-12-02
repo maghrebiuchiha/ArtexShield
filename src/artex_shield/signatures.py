@@ -109,6 +109,27 @@ WORDLIST_PATHS = tuple(sorted(set(ARTEX_API_WORDLIST) - ARTEX_API_WORDLIST_NOT_C
 # DELETE and OPTIONS), and HEAD. Only these count toward the method-matrix
 # sensor; WebDAV's and the like do not.
 MATRIX_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+# Query parameter names that never count as guessing: the tags marketing and
+# analytics put on links everywhere, cache-busters (by name, or a name that is
+# itself a number, a hash or a version), and the words a search box sends,
+# which make a request a search: a search page takes whatever filters its
+# visitors pick. Compared in lower case.
+TRACKING_PARAM_PREFIXES = ("utm_", "mtm_", "pk_", "hsa_")
+TRACKING_PARAMS = frozenset({
+    "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "gad_source", "gad_campaignid", "msclkid", "yclid",
+    "twclid", "ttclid", "li_fat_id", "igshid", "mc_cid", "mc_eid", "_ga", "_gl", "_hsenc", "_hsmi", "mkt_tok",
+    "srsltid", "epik", "rdt_cid", "sccid", "s_kwcid", "ef_id", "irclickid", "cjevent", "ranmid", "ransiteid",
+    "raneaid", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv", "wickedid", "_openstat", "fb_action_ids",
+    "fb_action_types", "fb_source", "fb_ref", "ref_src"})
+CACHE_BUSTER_PARAMS = frozenset({
+    "_", "_t", "_ts", "_v", "_r", "_cb", "_dc", "cb", "cachebust", "cachebuster", "cache_bust", "cache_buster",
+    "cache-buster", "bust", "nocache", "no_cache", "nc", "t", "ts", "time", "timestamp", "v", "ver", "version",
+    "rev", "build", "rand", "rnd", "random", "r", "dc"})
+CACHE_BUSTER_NAME = re.compile(r"\A(?:\d+|[0-9a-f]{8,}|v?\d+(?:[._-]\d+)+)$", re.I)
+SEARCH_PARAMS = frozenset({"q", "query", "search", "s", "keyword", "keywords", "term", "terms", "searchterm",
+                           "search_term", "search_query", "k", "kw", "text", "wd", "find"})
+SEARCH_PATH = re.compile(r"(?:^|/)(?:search|find|lookup|results?)(?:\.[a-z0-9]+)?/?$", re.I)
+
 ODD_METHODS = {"TRACE", "TRACK", "CONNECT", "DEBUG"}
 # Scanners use it, but so do Windows and Office whenever someone opens a link
 # from a document (WebDAV discovery). Soft: once per half-life.

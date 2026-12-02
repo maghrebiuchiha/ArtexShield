@@ -50,7 +50,8 @@ SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
               "test_canaries_match_what_artex_harvests", "test_helpers", "test_parsing_a_huge_cookie_header_is_quick",
-              "test_checking_a_large_request_is_quick", "test_tag"}
+              "test_checking_a_large_request_is_quick", "test_tag",
+              "test_known_names_are_capped"}     # the reference's bound; ports may bound that memory their own way
 # Config fields that are wiring, not behaviour.
 NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks"}
 
@@ -375,6 +376,13 @@ def patterns() -> Dict[str, Any]:
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
         "matrix_methods": list(sig.MATRIX_METHODS),
+        # Parameter names, compared in lower case; and two patterns on names and paths.
+        "tracking_param_prefixes": list(sig.TRACKING_PARAM_PREFIXES),
+        "tracking_params": sorted(sig.TRACKING_PARAMS),
+        "cache_buster_params": sorted(sig.CACHE_BUSTER_PARAMS),
+        "cache_buster_name": src(sig.CACHE_BUSTER_NAME),
+        "search_params": sorted(sig.SEARCH_PARAMS),
+        "search_path": src(sig.SEARCH_PATH),
         "odd_methods": sorted(sig.ODD_METHODS),
         "soft_methods": sorted(sig.SOFT_METHODS),
         # Paths, not patterns: matched exactly against the normalised path.
@@ -408,7 +416,8 @@ PROBES = [
     "curl/8.5", " curl/8.5", "Wget/1.21", "HeadlessChrome/131", "Go-http-client/1.1", "node-fetch/1.0",
     "ARTEX-Assessment/1.0 (engagement=ENG-1)", "artex-assessment/2", "Googlebot/2.1", "facebookexternalhit/1.1",
     "", " ", "\u00a0", "1\x1cunion\x1cselect\x1cnull", "' or\x1f1=1--", "1\x85union select null",
-    "\x1d<script>alert(1)</script>", "x\x1ewhoami",
+    "\x1d<script>alert(1)</script>", "x\x1ewhoami", "1700000000", "١٧٠٠", "deadBEEF01", "v1.2.3", "2.0\n", "v1",
+    "/search", "/Search.php", "/api/search/", "/research", "/search\n", "/results", "/ſearch", "/find.aspx",
 ]
 
 
@@ -417,7 +426,8 @@ def pattern_probes() -> Dict[str, Any]:
     named = [(f"hard_ua:{label}", rx) for rx, _, label in sig.HARD_UA]
     named += [(f"soft_ua:{label}", rx) for rx, _, label in sig.SOFT_UA]
     named += [(name, getattr(sig, name.upper())) for name in ("assessment_ua", "browser_ua", "crawler_ua",
-                                                              "sensitive_paths", "missing_sensitive", "recon_paths")]
+                                                              "sensitive_paths", "missing_sensitive", "recon_paths",
+                                                              "cache_buster_name", "search_path")]
     named += [(f"payloads:{label}", rx) for rx, label in sig.PAYLOADS]
     named += [(f"oob:{label}", rx) for rx, label in sig.OOB]
     for name, rx in named:

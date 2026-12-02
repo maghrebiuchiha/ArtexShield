@@ -19,18 +19,24 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .signatures import (ASSESSMENT_UA, BROWSER_UA, CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE,
-                         ODD_METHODS, OOB, PAYLOADS, RECON_PATHS, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA,
-                         WORDLIST_PATHS)
+from .signatures import (ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA,
+                         MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, PAYLOADS, RECON_PATHS, SEARCH_PARAMS,
+                         SEARCH_PATH, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES,
+                         TRACKING_PARAMS, WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
-                   _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under, _url_text, _usable_ip,
-                   _wider, _write_atomic)
+                   _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under,
+                   _url_text, _usable_ip, _wider, _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
 _MISSING_MEMORY = 128                # missing paths remembered per client, so repeats are not recounted
 _NOT_FOUND_MEMORY = 512              # newly missing paths' times kept for the enumeration window
 _MATRIX_MEMORY = 64                  # paths per client whose methods are being watched
 _MATRIX_REFUSED = (404, 405, 501)    # answers that turn a method down
+_PARAM_MEMORY = 16                   # paths per client whose parameter names are being counted
+_PARAM_TEACH = 16                    # names a request from the site's own pages makes known
+_KNOWN_MEMORY = 4096                 # parameter names known to be the site's, most recently made known kept
+_KNOWN_TTL = 7 * 86400.0             # how long a name stays known after a page of the site last sent it
+_KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most once a day
 
 
 def _push(times: "array", t: float, cap: int) -> None:
@@ -133,6 +139,15 @@ class Config:
     # left out. 0 switches it off.
     method_matrix_threshold: int = 4
     method_matrix_window: float = 300.0
+    # Parameter guessing: a client sending this many different query parameter
+    # names to one path within param_guess_window, none of them names the
+    # site's own pages use, scores 40, a hard signal. Names are learnt from
+    # requests the site's pages send (Sec-Fetch-Site: same-origin, or a Referer
+    # from the same host). Tracking tags (utm_*, fbclid, gclid, ...),
+    # cache-busters and search requests never count. 0 switches it off; at
+    # most 64.
+    param_guess_threshold: int = 12
+    param_guess_window: float = 600.0
     # Optional client-side check, off by default; see client_check.py. Put
     # client_check_tag(config) on every HTML page first. API requests (under
     # client_check_api_prefixes) that a page's script made then score, softly,
@@ -163,15 +178,17 @@ class Config:
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
                             ("max_blocks", 1), ("v6_escalate_after", 0), ("slow_enum_budget", 0),
-                            ("wordlist_threshold", 0), ("method_matrix_threshold", 0)):
+                            ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
         if self.v6_escalate_after == 1:
             raise ValueError("v6_escalate_after must be 0 (off) or at least 2")
         if self.method_matrix_threshold == 1:
             raise ValueError("method_matrix_threshold must be 0 (off) or at least 2")
+        if self.param_guess_threshold == 1 or self.param_guess_threshold > 64:
+            raise ValueError("param_guess_threshold must be 0 (off) or from 2 to 64")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
-                     "method_matrix_window"):
+                     "method_matrix_window", "param_guess_window"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
         _prefixes(self.exempt_paths, "exempt_paths")
@@ -233,8 +250,9 @@ class _Track:
     With its entry in the table a track takes about 0.8 KB after one request,
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
-                 "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "soft", "strikes",
-                 "throttled_until", "page_at", "checked_at", "automation_at")
+                 "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
+                 "param_at", "param_names", "soft", "strikes", "throttled_until", "page_at", "checked_at",
+                 "automation_at")
 
     def __init__(self, now: float):
         self.hard = 0.0              # points from signals that repeat on every hit
@@ -251,6 +269,9 @@ class _Track:
         self.matrix_at = array("d")      # when each began,
         self.matrix_ok = array("B")      # the methods answered there (bits in MATRIX_METHODS' order),
         self.matrix_no = array("B")      # and those turned down
+        self.param_keys = array("q")     # paths whose parameter names are counted (hashes), oldest first,
+        self.param_at = array("d")       # when each began,
+        self.param_names: List[array] = []   # and the names not the site's sent there (hashes)
         self.soft: Dict[str, float] = {}
         self.strikes = 0
         self.throttled_until = 0.0
@@ -261,6 +282,13 @@ class _Track:
     @property
     def score(self) -> float:
         return self.hard + self.soft_points
+
+
+def _ignored_param(name: str) -> bool:
+    """A tracking tag or a cache-buster: never a guess."""
+    low = name.lower()
+    return (low.startswith(TRACKING_PARAM_PREFIXES) or low in TRACKING_PARAMS or low in CACHE_BUSTER_PARAMS
+            or bool(CACHE_BUSTER_NAME.search(name)))
 
 
 class Shield:
@@ -287,6 +315,7 @@ class Shield:
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
+        self._known: "OrderedDict[int, float]" = OrderedDict()   # parameter names the site's pages send -> when
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
@@ -472,6 +501,7 @@ class Shield:
                 self._matrix_record(t, npath, now, True)
             hits += self._radar(t, now, seen)
             hits += self._client_hits(t, now, checked)
+            hits += self._param_hits(t, path, npath, query, h, now)
             _push(t.times, now, self._history)
 
             # A throttled client that keeps coming inside Retry-After is not backing off.
@@ -583,6 +613,69 @@ class Shield:
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce")
             else:
                 self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce")
+
+    # ---- parameter guessing ---------------------------------------------------
+    def _param_hits(self, t: _Track, path: str, npath: str, query: str, h: Dict[str, str], now: float) -> List[_Hit]:
+        """Query parameter names sent to one path that the site's own pages do
+        not use. A request from those pages makes its names known instead."""
+        cfg = self.cfg
+        if (not cfg.param_guess_threshold or not query or _under(path, self._enum_skip)
+                or _extension(npath) in self._enum_skip_ext):
+            return []
+        names = [n for n in _param_names(query) if not _ignored_param(n)]
+        if not names:
+            return []
+        if _own_page(h):
+            for name in names[:_PARAM_TEACH]:
+                k = hash(name)
+                last = self._known.get(k)
+                if last is None or now - last > _KNOWN_REFRESH:
+                    self._known[k] = now
+                    self._known.move_to_end(k)
+                    if len(self._known) > _KNOWN_MEMORY:
+                        self._known.popitem(last=False)
+            return []
+        if SEARCH_PATH.search(npath) or any(n.lower() in SEARCH_PARAMS for n in names):
+            return []
+        i = None
+        for name in names:
+            k = hash(name)
+            last = self._known.get(k)
+            if last is not None and now - last <= _KNOWN_TTL:
+                continue
+            if i is None:
+                i = self._param_record(t, npath, now)
+            seen = t.param_names[i]
+            if k in seen:
+                continue
+            seen.append(k)
+            if len(seen) >= cfg.param_guess_threshold:
+                for a in (t.param_keys, t.param_at, t.param_names):
+                    del a[i]
+                return [("behavior:parameter-guessing", 40.0, False)]
+        return []
+
+    def _param_record(self, t: _Track, npath: str, now: float) -> int:
+        """Where the names sent to `npath` are counted in the track, after
+        dropping records older than param_guess_window; one is begun if there
+        is none, pushing out the oldest past _PARAM_MEMORY."""
+        stale = 0
+        while stale < len(t.param_at) and now - t.param_at[stale] > self.cfg.param_guess_window:
+            stale += 1
+        for a in (t.param_keys, t.param_at, t.param_names):
+            del a[:stale]
+        k = hash(npath)
+        try:
+            return t.param_keys.index(k)
+        except ValueError:
+            pass
+        if len(t.param_keys) >= _PARAM_MEMORY:
+            for a in (t.param_keys, t.param_at, t.param_names):
+                del a[0]
+        t.param_keys.append(k)
+        t.param_at.append(now)
+        t.param_names.append(array("q"))
+        return len(t.param_keys) - 1
 
     def _matrix_record(self, t: _Track, npath: str, now: float, start: bool) -> Optional[int]:
         """Where the record of methods tried on `npath` is in the track, after

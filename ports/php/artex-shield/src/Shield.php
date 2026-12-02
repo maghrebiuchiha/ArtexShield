@@ -20,6 +20,10 @@ final class Shield
 {
     private const MISSING_MEMORY = 128;
     private const MATRIX_MEMORY = 64;            // paths per client whose methods are being watched
+    private const PARAM_MEMORY = 16;             // paths per client whose parameter names are being counted
+    private const PARAM_TEACH = 16;              // names a request from the site's own pages makes known
+    private const KNOWN_TTL = 7 * 86400.0;       // how long a name stays known after a page of the site last sent it
+    private const KNOWN_REFRESH = 86400.0;       // a known name's time is renewed at most once a day
 
     public array $cfg;
     public array $stats = ['requests' => 0, 'throttled' => 0, 'blocked' => 0, 'friendly' => 0, 'unidentified' => 0, 'refused' => 0];
@@ -239,6 +243,7 @@ final class Shield
             $this->matrixRecord($t, $npath, $now, true);
         }
         $hits = array_merge($hits, $this->radar($t, $now, $seen), $this->clientHits($t, $now, $checked));
+        $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
         Track::push($t->times, $now, $this->history);
         if ($enforce && $t->throttledUntil > $now) {
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
@@ -380,6 +385,106 @@ final class Shield
         } else {
             $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce');
         }
+    }
+
+    // ---- parameter guessing ----------------------------------------------------------
+    /** Query parameter names sent to one path that the site's own pages do not use. A request from those pages makes
+     * its names known instead. */
+    private function paramHits(Track $t, string $path, string $npath, string $query, array $h, float $now): array
+    {
+        $cfg = $this->cfg;
+        if (!$cfg['param_guess_threshold'] || $query === '' || Util::under($path, $cfg['enum_ignore_prefixes'])
+            || isset($this->enumSkipExt[Util::extension($npath)])) {
+            return [];
+        }
+        $sig = Signatures::get();
+        $names = array_values(array_filter(Util::paramNames($query),
+            fn (string $n): bool => !$this->ignoredParam($n, $sig)));
+        if (!$names) {
+            return [];
+        }
+        if (Util::ownPage($h)) {
+            foreach (array_slice($names, 0, self::PARAM_TEACH) as $name) {
+                $k = 'n:' . substr(md5($name), 0, 16);
+                $last = $this->store->get($k);
+                if (!is_numeric($last) || $now - (float) $last > self::KNOWN_REFRESH) {
+                    $this->store->set($k, $now, (int) (self::KNOWN_TTL + 86400));
+                }
+            }
+            return [];
+        }
+        if (Signatures::search($sig['search_path'], $npath)) {
+            return [];
+        }
+        foreach ($names as $name) {
+            if (isset($sig['search_params'][Py::lower($name)])) {
+                return [];
+            }
+        }
+        $i = null;
+        foreach ($names as $name) {
+            $last = $this->store->get('n:' . substr(md5($name), 0, 16));
+            if (is_numeric($last) && $now - (float) $last <= self::KNOWN_TTL) {
+                continue;
+            }
+            $i ??= $this->paramRecord($t, $npath, $now);
+            $k = substr(md5($name), 0, 16);
+            if (in_array($k, $t->paramNames[$i], true)) {
+                continue;
+            }
+            $t->paramNames[$i][] = $k;
+            if (count($t->paramNames[$i]) >= $cfg['param_guess_threshold']) {
+                foreach (['paramKeys', 'paramAt', 'paramNames'] as $f) {
+                    array_splice($t->$f, $i, 1);
+                }
+                return [['behavior:parameter-guessing', 40.0, false]];
+            }
+        }
+        return [];
+    }
+
+    /** A tracking tag or a cache-buster: never a guess. */
+    private function ignoredParam(string $name, array $sig): bool
+    {
+        $low = Py::lower($name);
+        foreach ($sig['tracking_param_prefixes'] as $prefix) {
+            if (str_starts_with($low, $prefix)) {
+                return true;
+            }
+        }
+        return isset($sig['tracking_params'][$low]) || isset($sig['cache_buster_params'][$low])
+            || Signatures::search($sig['cache_buster_name'], $name);
+    }
+
+    /**
+     * Where the names sent to $npath are counted in the track, after dropping records older than param_guess_window;
+     * one is begun if there is none, pushing out the oldest past PARAM_MEMORY.
+     */
+    private function paramRecord(Track $t, string $npath, float $now): int
+    {
+        $stale = 0;
+        while ($stale < count($t->paramAt) && $now - $t->paramAt[$stale] > $this->cfg['param_guess_window']) {
+            $stale++;
+        }
+        if ($stale) {
+            foreach (['paramKeys', 'paramAt', 'paramNames'] as $f) {
+                $t->$f = array_slice($t->$f, $stale);
+            }
+        }
+        $k = 'p' . substr(md5($npath), 0, 16);
+        $i = array_search($k, $t->paramKeys, true);
+        if ($i !== false) {
+            return $i;
+        }
+        if (count($t->paramKeys) >= self::PARAM_MEMORY) {
+            foreach (['paramKeys', 'paramAt', 'paramNames'] as $f) {
+                array_shift($t->$f);
+            }
+        }
+        $t->paramKeys[] = $k;
+        $t->paramAt[] = $now;
+        $t->paramNames[] = [];
+        return count($t->paramKeys) - 1;
     }
 
     /**

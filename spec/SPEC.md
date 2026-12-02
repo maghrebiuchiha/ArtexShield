@@ -50,6 +50,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `half_life` | 600 s | `enum_ignore_extensions` | js mjs css map png jpg jpeg gif svg webp avif ico woff woff2 ttf otf eot mp3 mp4 webm |
 | `block_ttl` / `max_block_ttl` | 3600 / 86400 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
 | `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
+| `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | | |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
@@ -91,6 +92,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - If `method` is not empty, GET or HEAD, and `method_matrix_threshold` is not 0, begin watching this path's methods (see "After the app answers") unless they are watched already.
    - Count each soft signal at most once per `half_life` per label; a repeat inside that window is dropped from the hits.
    - Add the volume and cadence signals, and the client check's (see "Client check").
+   - Add parameter guessing (see "Parameter guessing").
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
 9. **Respond.**
@@ -114,6 +116,18 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 
 **IPv6 widening** is off unless `v6_escalate_after` is N ≥ 2. Then N blocked `/64`s inside one `/56` replace themselves with a block on the `/56`, and the same from `/56` to `/48`, each lasting `block_ttl`.
 
+## Parameter guessing
+
+Step 8 of deciding, unless `param_guess_threshold` is 0, the query is empty, or the path is under `enum_ignore_prefixes` or has an `enum_ignore_extensions` extension.
+
+- **Names.** Split the raw query on `&`; each non-empty part's name is what comes before its first `=` (all of it if there is none), URL-decoded as payloads are (up to twice, `+` as a space). Drop empty names and repeats, keep the first 64 in the order they came.
+- **Never counted:** a name that, in lower case (as Python's `str.lower`), starts with one of `tracking_param_prefixes` or is one of `tracking_params` or `cache_buster_params` in `patterns.json`, or that `cache_buster_name` matches (a number, a hash, a version). If no name is left, stop.
+- **The site's own pages.** If `Sec-Fetch-Site` is `same-origin` (any case, spaces stripped), or there is no `Sec-Fetch-Site` and the `Referer`'s host (after any `@`, lower case) equals `Host` (stripped, lower case), the request came from a page of the site. Each of its first 16 names becomes *known*: recorded with the time now, unless it was recorded less than a day ago. Stop.
+- **Searches.** If `search_path` matches the normalised path, or a name in lower case is one of `search_params`, stop.
+- **Counting.** Every other name that is not known (not recorded, or recorded more than 7 days ago) counts. A client has a list of paths, oldest first, at most 16, each a normalised path, when it began and the distinct names counted there; entries older than `param_guess_window` are dropped first, and a path not in the list is added (dropping the oldest at 16) when a name counts there. When a path holds `param_guess_threshold` names, `behavior:parameter-guessing` (40) is added, the path leaves the list, and the rest of the request's names are not looked at.
+
+Known names are the site's, not a client's: one table for all clients. The reference keeps the 4096 most recently recorded; a port may bound that memory another way, as long as a name recorded within 7 days and fewer than 4096 names ago is known.
+
 ## Signals
 
 Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py`.
@@ -131,6 +145,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `tls:denylisted-fingerprint` | 40 | soft |
 | `behavior:path-enumeration` | 40 | hard, from 404s |
 | `behavior:method-matrix` (`method_matrix_threshold` methods tried on one path, most turned down) | 40 | hard, from answers |
+| `behavior:parameter-guessing` (`param_guess_threshold` names on one path that the site's pages do not use) | 40 | hard |
 | `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
 | `method:PROPFIND` | 30 | soft |

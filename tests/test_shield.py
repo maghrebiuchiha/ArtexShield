@@ -1097,6 +1097,153 @@ class MethodMatrix(unittest.TestCase):
                 Config(**bad)
 
 
+class ParameterGuessing(unittest.TestCase):
+    """Many different query parameter names sent to one path, none of them
+    names the site's own pages use: someone looking for hidden parameters."""
+    IP = "203.0.113.190"
+    GUESSES = ["debug", "admin", "test", "internal", "preview", "role", "isAdmin", "dev", "trace", "verbose",
+               "format", "callback", "user_id", "token", "raw", "export", "config", "env", "mode", "beta"]
+    OWN = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+
+    def ask(self, s, c, path, queries, gap=1.0, ip=IP, headers=None):
+        """Each query string as a GET of `path`, answered 200; then a GET of /
+        to read the score. The gaps vary, so the cadence sensor stays out of it."""
+        for i, query in enumerate(queries):
+            c.t += gap * (0.2 + 2 * ((i * 0.37) % 1.0))
+            s.check(ip, "GET", path, query, dict(BROWSER, **(headers or {})))
+        c.t += 1
+        return s.check(ip, "GET", "/", headers=BROWSER)
+
+    def one_each(self, names, value="1"):
+        return [f"{n}={value}" for n in names]
+
+    def test_twelve_names_the_site_does_not_use_are_a_hard_signal(self):
+        s, c = shield()
+        d = self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:11]))
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.ask(s, c, "/api/items", self.one_each(self.GUESSES[11:12]))
+        self.assertEqual(d.action, "pass")                             # 40: not enough on its own to throttle
+        self.assertAlmostEqual(d.score, 40, delta=1)
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_two_paths_throttle(self):
+        s, c = shield()
+        self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:12]))
+        self.assertEqual(self.ask(s, c, "/api/users", self.one_each(self.GUESSES[:12])).action, "throttle")
+
+    def test_one_request_with_many_names_is_one_signal(self):
+        s, c = shield()
+        d = self.ask(s, c, "/api/items", ["&".join(f"p{i}=x7f3" for i in range(300))])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_names_the_sites_own_pages_send_never_count(self):
+        facets = ["color", "size", "brand", "price_min", "price_max", "rating", "in_stock", "material", "fit",
+                  "sleeve", "pattern", "season", "occasion", "width", "heel"]
+        for own in (self.OWN, {"Referer": "https://shop.example/category/shoes", "Host": "shop.example"}):
+            s, c = shield()
+            # A visitor clicks through the filters on the site...
+            self.ask(s, c, "/category/shoes", ["&".join(f"{f}=a" for f in facets)], ip="198.51.100.20", headers=own)
+            # ...so a crawler that follows those links later sends names the site uses: even on another path.
+            d = self.ask(s, c, "/category/boots", self.one_each(facets), gap=2.0)
+            self.assertEqual((d.action, d.score), ("pass", 0), own)
+        # A Referer from another site, or a request typed in, teaches nothing.
+        s, c = shield()
+        self.ask(s, c, "/category/shoes", ["&".join(f"{f}=a" for f in facets)], ip="198.51.100.20",
+                 headers={"Referer": "https://elsewhere.example/", "Host": "shop.example"})
+        self.ask(s, c, "/category/shoes", ["&".join(f"{f}=a" for f in facets)], ip="198.51.100.21",
+                 headers={"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
+        self.assertAlmostEqual(self.ask(s, c, "/category/boots", self.one_each(facets)).score, 40, delta=1)
+
+    def test_a_request_from_the_sites_pages_teaches_at_most_sixteen_names(self):
+        s, c = shield()
+        names = [f"field{i}" for i in range(40)]
+        self.ask(s, c, "/form", ["&".join(f"{n}=a" for n in names)], ip="198.51.100.22", headers=self.OWN)
+        self.assertEqual(self.ask(s, c, "/form", self.one_each(names[:16])).score, 0)
+        self.assertAlmostEqual(self.ask(s, c, "/form", self.one_each(names[16:28])).score, 40, delta=1)
+
+    def test_a_name_stays_known_for_a_week_after_the_site_last_sent_it(self):
+        s, c = shield()
+        own = ["&".join(f"{n}=1" for n in self.GUESSES[:12])]
+        self.ask(s, c, "/a", own, ip="198.51.100.23", headers=self.OWN)
+        # Sent again by the site's pages half a day later: renewed at most once a day, so not this time.
+        c.t += 12 * 3600
+        self.ask(s, c, "/a", own, ip="198.51.100.23", headers=self.OWN)
+        c.t += 5.5 * 86400
+        self.assertEqual(self.ask(s, c, "/b", self.one_each(self.GUESSES[:12])).score, 0)
+        c.t += 25 * 3600                                               # a week and an hour after the first
+        d = self.ask(s, c, "/c", self.one_each(self.GUESSES[:12]), ip="203.0.113.191")
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_tracking_tags_and_cache_busters_never_count(self):
+        s, c = shield()
+        tags = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "UTM_ID", "mtm_kwd",
+                "pk_campaign", "hsa_acc", "fbclid", "gclid", "gbraid", "msclkid", "_ga", "_gl", "mc_cid", "ttclid"]
+        busters = ["_", "cb", "v", "ver", "t", "ts", "_dc", "nocache", "rand", "1700000000123", "deadbeef0042",
+                   "v2.4.1", "20261201"]
+        d = self.ask(s, c, "/landing", self.one_each(tags) + self.one_each(busters) + [f"{n}" for n in busters])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_search_pages_never_count(self):
+        s, c = shield()
+        filters = self.GUESSES[:14]
+        for path in ("/search", "/Search.php", "/api/v2/search/", "/shop/results"):
+            self.assertEqual(self.ask(s, c, path, self.one_each(filters)).score, 0, path)
+        # Any page asked with a search box's words is a search.
+        for word in ("q", "query", "s", "keyword", "search"):
+            d = self.ask(s, c, "/products", [f"{word}=boots&{f}=1" for f in filters])
+            self.assertEqual(d.score, 0, word)
+        # Without one, the same page is not.
+        self.assertAlmostEqual(self.ask(s, c, "/products", self.one_each(filters)).score, 40, delta=1)
+
+    def test_each_name_counts_once_and_only_on_its_path(self):
+        s, c = shield()
+        d = self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:11]) * 5)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        for i, name in enumerate(self.GUESSES):
+            d = self.ask(s, c, f"/api/thing-{i}", [f"{name}=1&{self.GUESSES[i - 1]}=1"], gap=2.0)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_only_names_inside_the_window_add_up(self):
+        s, c = shield()
+        self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:11]))
+        c.t += 601
+        self.assertEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES[11:12])).score, 0)
+
+    def test_page_assets_and_ignored_prefixes_never_count(self):
+        s, c = shield(enum_ignore_prefixes=["/reports"])
+        for path in ("/static/app.js", "/img/logo.png", "/reports/sales"):
+            self.assertEqual(self.ask(s, c, path, self.one_each(self.GUESSES)).score, 0, path)
+
+    def test_requests_a_page_forced_are_not_counted(self):
+        s, c = shield()
+        forced = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}
+        self.assertEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES), headers=forced).score, 0)
+
+    def test_memory_per_client_is_capped(self):
+        s, c = shield()
+        for i in range(40):
+            self.ask(s, c, f"/api/thing-{i}", [f"{self.GUESSES[i % 20]}=1"], gap=0.5)
+        self.assertEqual(len(s._tracks[self.IP].param_keys), core._PARAM_MEMORY)
+
+    def test_known_names_are_capped(self):
+        s, c = shield()
+        for i in range(core._KNOWN_MEMORY // 16 + 2):
+            self.ask(s, c, "/form", ["&".join(f"f{i}x{j}=1" for j in range(16))], gap=0.01, ip="198.51.100.24",
+                     headers=self.OWN)
+        self.assertEqual(len(s._known), core._KNOWN_MEMORY)
+        self.assertNotIn(hash("f0x0"), s._known)                      # the oldest went first
+
+    def test_the_threshold_is_configurable(self):
+        s, c = shield(param_guess_threshold=4)
+        self.assertAlmostEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:4])).score, 40, delta=1)
+        s, c = shield(param_guess_threshold=0)
+        self.assertEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES)).score, 0)
+        for bad in ({"param_guess_threshold": -1}, {"param_guess_threshold": 1}, {"param_guess_threshold": 65},
+                    {"param_guess_window": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+
 class ExemptPaths(unittest.TestCase):
     """Issue 14: an exemption covers a path and what is under it, nothing else."""
     BAD = {"User-Agent": "sqlmap/1.9"}

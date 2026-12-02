@@ -259,7 +259,8 @@ check('every pattern reads the probe texts as Python does', function () use ($da
     foreach ($sig['oob'] as [$rx, $label]) {
         $table["oob:$label"] = $rx;
     }
-    foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths'] as $name) {
+    foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
+                 'cache_buster_name', 'search_path'] as $name) {
         $table[$name] = $sig[$name];
     }
     $wrong = [];

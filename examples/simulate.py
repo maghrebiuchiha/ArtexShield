@@ -5,6 +5,7 @@ clock. Run it to see the engagement sequence and to sanity-check tuning.
 
     python examples/simulate.py
 """
+import contextlib
 import json
 import logging
 import random
@@ -147,6 +148,25 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     return status
 
 
+@contextlib.contextmanager
+def signals_of(shield, ip):
+    """The labels the shield logs for `ip` while inside, including what observe() scored."""
+    found = set()
+
+    class Events(logging.Handler):
+        def emit(self, record):
+            event = json.loads(record.getMessage())
+            if event["ip"] == ip:
+                found.update(event["hits"])
+
+    handler = Events()
+    shield.log.addHandler(handler)
+    try:
+        yield found
+    finally:
+        shield.log.removeHandler(handler)
+
+
 def campaign(shield, clock, canaries):
     """One operator, three addresses, the phases an ARTEX run goes through."""
     log, rng = [], random.Random(7)
@@ -272,22 +292,13 @@ def wordlist_run(shield, clock, ip="203.0.113.15", gap=5.0):
     list's order, as a browser, one path every 5 s: too slow for the
     path-enumeration sensor's 15 misses a minute. Returns (sent, the signals
     it raised, first request stopped)."""
-    signals, stopped, sent = set(), None, 0
-
-    class Events(logging.Handler):           # what the shield logs, including what observe() scored
-        def emit(self, record):
-            event = json.loads(record.getMessage())
-            if event["ip"] == ip:
-                signals.update(event["hits"])
-
-    events = Events()
-    shield.log.addHandler(events)
-    for path in ARTEX_API_WORDLIST[:50]:
-        sent += 1
-        if send(shield, clock, ip, path, {"User-Agent": CHROME, "Accept": "*/*"}, gap=gap) in (403, 429):
-            stopped = sent
-            break
-    shield.log.removeHandler(events)
+    stopped, sent = None, 0
+    with signals_of(shield, ip) as signals:
+        for path in ARTEX_API_WORDLIST[:50]:
+            sent += 1
+            if send(shield, clock, ip, path, {"User-Agent": CHROME, "Accept": "*/*"}, gap=gap) in (403, 429):
+                stopped = sent
+                break
     return sent, sorted(signals), stopped
 
 
@@ -307,24 +318,34 @@ def method_matrix(shield, clock, ip="203.0.113.16"):
     wants (agent/discovery_gate.go) on each route it found, as a browser, at
     the quiet pace. Returns (sent, the signals it raised, first request
     stopped)."""
-    signals, stopped, sent = set(), None, 0
+    stopped, sent, rng = None, 0, random.Random(16)
+    with signals_of(shield, ip) as signals:
+        for route in ("/api/items/1", "/api/items", "/api/users", "/api/orders", "/api/reports"):
+            for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+                sent += 1
+                status = send(shield, clock, ip, route, {"User-Agent": CHROME, "Accept": "*/*"}, method=method,
+                              gap=0.5 + rng.uniform(0, 0.25), answer=api_status(method, route))
+                if stopped is None and status in (403, 429):
+                    stopped = sent
+    return sent, sorted(signals), stopped
 
-    class Events(logging.Handler):
-        def emit(self, record):
-            event = json.loads(record.getMessage())
-            if event["ip"] == ip:
-                signals.update(event["hits"])
 
-    events, rng = Events(), random.Random(16)
-    shield.log.addHandler(events)
-    for route in ("/api/items/1", "/api/items", "/api/users", "/api/orders", "/api/reports"):
-        for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
-            sent += 1
-            status = send(shield, clock, ip, route, {"User-Agent": CHROME, "Accept": "*/*"}, method=method,
-                          gap=0.5 + rng.uniform(0, 0.25), answer=api_status(method, route))
-            if stopped is None and status in (403, 429):
-                stopped = sent
-    shield.log.removeHandler(events)
+def param_guessing(shield, clock, ip="203.0.113.17"):
+    """Campaign: an eighth address looks for hidden parameters on the API routes
+    it found, one guessed name a request, as an agent trying them by hand
+    would, at the quiet pace, as a browser. Returns (sent, the signals it
+    raised, first request stopped)."""
+    guesses = ["debug", "admin", "test", "internal", "preview", "role", "isAdmin", "dev", "trace", "verbose",
+               "format", "callback", "user_id", "token", "raw", "export", "config", "env", "mode", "beta"]
+    stopped, sent, rng = None, 0, random.Random(17)
+    with signals_of(shield, ip) as signals:
+        for route in ("/api/items", "/api/users", "/api/orders"):
+            for name in guesses:
+                sent += 1
+                status = send(shield, clock, ip, route, {"User-Agent": CHROME, "Accept": "*/*"}, query=f"{name}=1",
+                              gap=0.5 + rng.uniform(0, 0.25), answer=200)
+                if stopped is None and status in (403, 429):
+                    stopped = sent
     return sent, sorted(signals), stopped
 
 
@@ -422,6 +443,47 @@ def awkward(shield, clock, tally, canaries, rng):
                 tally.count(kind, send(shield, clock, ip, "/api/items" if method == "POST" else path, SCRIPT,
                                        method=method, gap=rng.uniform(0.05, 0.4), answer=answer))
             clock.t += rng.uniform(1, 5)
+
+    facets = ["color", "size", "brand", "price_min", "price_max", "rating", "in_stock", "material", "fit", "sleeve",
+              "pattern", "season", "occasion", "width", "heel", "sort", "page", "view"]
+    for copy in range(4):    # shoppers clicking through a category's 18 filters on the site
+        kind, ip = "shoppers, 18 filters", f"198.19.34.{copy + 1}"
+        tally.client(kind)
+        for _ in range(60):
+            picked = rng.sample(facets, rng.randint(1, 3))
+            query = "&".join(f"{f}={rng.randint(1, 9)}" for f in picked)
+            tally.count(kind, send(shield, clock, ip, "/category/shoes", NAVIGATE, query=query, gap=rng.uniform(2, 20),
+                                   answer=200))
+
+    for copy in range(2):    # a search engine following those filter links, which come with no Referer
+        kind, ip = "crawler on filter links", f"198.19.35.{copy + 1}"
+        tally.client(kind)
+        bot = {"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+               "Accept": "text/html"}
+        for category in ("shoes", "boots", "sandals"):
+            for facet in facets:
+                tally.count(kind, send(shield, clock, ip, f"/category/{category}", bot, query=f"{facet}=2",
+                                       gap=rng.uniform(2, 8), answer=200))
+
+    tags = ["utm_source=news", "utm_medium=email", "utm_campaign=winter", "utm_term=boots", "utm_content=hero",
+            "fbclid=IwAR0x", "gclid=Cj0KCQ", "msclkid=7f3", "mc_cid=9a1", "mc_eid=4b2", "_ga=2.1.1", "ttclid=E.C"]
+    for copy in range(3):    # people from ads and newsletters, every tag there is; old jQuery adds _= to its calls
+        kind, ip = "ad and mail visitors", f"198.19.36.{copy + 1}"
+        tally.client(kind)
+        for visit in range(10):
+            tally.count(kind, send(shield, clock, ip, "/", BROWSER, query="&".join(rng.sample(tags, 5)),
+                                   gap=rng.uniform(30, 300)))
+            for _ in range(5):
+                tally.count(kind, send(shield, clock, ip, "/api/items", BROWSER,
+                                       query=f"page=1&_={int(clock.t * 1000)}", gap=rng.uniform(1, 10)))
+
+    filters = ["status", "owner", "from", "to", "sort", "limit", "offset", "fields", "expand", "include_archived"]
+    for copy in range(2):    # an API integration using 10 optional filters, with no Referer to show for it
+        kind, ip = "API client, 10 filters", f"198.19.37.{copy + 1}"
+        tally.client(kind)
+        for _ in range(120):
+            query = "&".join(f"{f}=x" for f in rng.sample(filters, rng.randint(2, 6)))
+            tally.count(kind, send(shield, clock, ip, "/api/items", SCRIPT, query=query, gap=rng.uniform(5, 30)))
 
     for copy in range(6):    # the search box: book titles, recipes, programming questions, one after another
         kind, ip = "search box, 78 phrases", f"198.19.25.{copy + 1}"
@@ -566,6 +628,9 @@ def main():
           f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
     sent, signals, stopped = method_matrix(shield, clock)
     print(f"ARTEX's method matrix from a seventh address, five routes at the quiet pace: signals "
+          f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
+    sent, signals, stopped = param_guessing(shield, clock)
+    print(f"Parameter guessing from an eighth address, one name a request on three API routes: signals "
           f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
     signals, stopped = api_replay(shield, clock)
     print(f"API replay from a fifth address, no page script run: signals {', '.join(signals)}; soft alone, so it "

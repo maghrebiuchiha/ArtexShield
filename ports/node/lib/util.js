@@ -80,6 +80,41 @@ function induced(h) {
   return Boolean(origin) && origin !== host;
 }
 
+/** Did a page of this site send it: a link followed, a form, the site's own
+ * script? Sec-Fetch-Site: same-origin, or without it a Referer from the same host. */
+function ownPage(h) {
+  const site = py.strip(h.get("sec-fetch-site") || "").toLowerCase();
+  if (site) return site === "same-origin";
+  const referer = h.get("referer") || "";
+  const host = py.strip(h.get("host") || "").toLowerCase();
+  if (!referer || !host) return false;
+  let origin;
+  try {
+    origin = py.netloc(py.strip(referer));
+  } catch {
+    return false;
+  }
+  return origin.slice(origin.lastIndexOf("@") + 1).toLowerCase() === host;
+}
+
+/** The distinct query parameter names, decoded as the payload scan decodes
+ * them, in the order they came: at most 64. */
+function paramNames(query) {
+  const names = [];
+  const seen = new Set();
+  for (const pair of query.split("&")) {
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    const name = decode(eq < 0 ? pair : pair.slice(0, eq));
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+      if (names.length === 64) break;
+    }
+  }
+  return names;
+}
+
 /** UNION/**\/SELECT with the comments turned into spaces; MySQL's
  * /*!50000 ... *\/ keeps its contents. Returns null when there is nothing to strip. */
 function stripSqlComments(text) {
@@ -112,4 +147,6 @@ function urlText(path, query) {
   return parts.join("\x00");
 }
 
-module.exports = { decode, normPath, prefixes, under, extension, induced, stripSqlComments, urlText };
+module.exports = {
+  decode, normPath, prefixes, under, extension, induced, ownPage, paramNames, stripSqlComments, urlText,
+};
