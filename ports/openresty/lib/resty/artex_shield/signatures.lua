@@ -7,6 +7,8 @@ local py = require "resty.artex_shield.py"
 local byte, sub, find, concat = string.byte, string.sub, string.find, table.concat
 local re_find, re_match = ngx.re.find, ngx.re.match
 
+local bit = require "bit"
+
 local _M = {}
 
 local WORD, SPACE = py.WORD, py.SPACE
@@ -237,6 +239,11 @@ function _M.get()
         end
     end
     c.matrix_methods = p.matrix_methods
+    c.opening_probe_paths = {}           -- path -> its bit
+    for k, path in ipairs(p.opening_probe_paths) do
+        c.opening_probe_paths[path] = bit.lshift(1, k - 1)
+    end
+    c.opening_probe_all = bit.lshift(1, #p.opening_probe_paths) - 1
     c.tracking_param_prefixes = p.tracking_param_prefixes
     for _, name in ipairs({"tracking_params", "cache_buster_params", "search_params"}) do
         c[name] = {}

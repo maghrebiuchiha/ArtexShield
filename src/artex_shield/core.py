@@ -20,7 +20,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import client_check as _cc
 from .signatures import (ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA,
-                         MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, PAYLOADS, RECON_PATHS, SEARCH_PARAMS,
+                         MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS,
+                         RECON_PATHS, SEARCH_PARAMS,
                          SEARCH_PATH, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES,
                          TRACKING_PARAMS, WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
@@ -148,6 +149,12 @@ class Config:
     # most 64.
     param_guess_threshold: int = 12
     param_guess_window: float = 600.0
+    # ARTEX's opening probe: a page fetched, then HEAD on /login, /signup,
+    # /app and /docs (signatures.OPENING_PROBE_PATHS), all within this many
+    # seconds. 40 points: soft when it is all the client has shown, hard with
+    # any other signal (hard points, another soft signal in the last
+    # half-life, or one on the same request). 0 switches it off.
+    opening_probe_window: float = 10.0
     # Optional client-side check, off by default; see client_check.py. Put
     # client_check_tag(config) on every HTML page first. API requests (under
     # client_check_api_prefixes) that a page's script made then score, softly,
@@ -187,6 +194,8 @@ class Config:
             raise ValueError("method_matrix_threshold must be 0 (off) or at least 2")
         if self.param_guess_threshold == 1 or self.param_guess_threshold > 64:
             raise ValueError("param_guess_threshold must be 0 (off) or from 2 to 64")
+        if not self.opening_probe_window >= 0:
+            raise ValueError("opening_probe_window must be 0 (off) or positive")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
                      "method_matrix_window", "param_guess_window"):
             if not getattr(self, name) > 0:
@@ -251,8 +260,8 @@ class _Track:
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "soft", "strikes", "throttled_until", "page_at", "checked_at",
-                 "automation_at")
+                 "param_at", "param_names", "probe_at", "probe_seen", "soft", "strikes", "throttled_until",
+                 "page_at", "checked_at", "automation_at")
 
     def __init__(self, now: float):
         self.hard = 0.0              # points from signals that repeat on every hit
@@ -272,6 +281,8 @@ class _Track:
         self.param_keys = array("q")     # paths whose parameter names are counted (hashes), oldest first,
         self.param_at = array("d")       # when each began,
         self.param_names: List[array] = []   # and the names not the site's sent there (hashes)
+        self.probe_at = 0.0              # the page fetch that may open ARTEX's opening probe (0: none),
+        self.probe_seen = 0              # and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
         self.soft: Dict[str, float] = {}
         self.strikes = 0
         self.throttled_until = 0.0
@@ -315,6 +326,7 @@ class Shield:
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
+        self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
         self._known: "OrderedDict[int, float]" = OrderedDict()   # parameter names the site's pages send -> when
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
@@ -502,6 +514,7 @@ class Shield:
             hits += self._radar(t, now, seen)
             hits += self._client_hits(t, now, checked)
             hits += self._param_hits(t, path, npath, query, h, now)
+            hits += self._probe_hits(t, method, npath, hits, now)
             _push(t.times, now, self._history)
 
             # A throttled client that keeps coming inside Retry-After is not backing off.
@@ -613,6 +626,32 @@ class Shield:
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce")
             else:
                 self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce")
+
+    # ---- ARTEX's opening probe -------------------------------------------------
+    def _probe_hits(self, t: _Track, method: str, npath: str, hits: List[_Hit], now: float) -> List[_Hit]:
+        """A page fetched, then HEAD on each of OPENING_PROBE_PATHS within
+        opening_probe_window. Hard if the client has shown anything else: hard
+        points, another soft signal in the last half-life, or a signal on this
+        request. Its own earlier soft points do not count."""
+        window = self.cfg.opening_probe_window
+        if not window:
+            return []
+        verb, bit = method.upper(), self._probe_bits.get(npath)
+        armed = t.probe_at > 0 and now - t.probe_at <= window
+        if verb == "GET" and not armed:
+            t.probe_at, t.probe_seen = now, 0        # the fetch that opens it; a GET after a 405 does not reopen it
+        elif verb == "HEAD" and bit is not None and armed:
+            t.probe_seen |= bit
+            if t.probe_seen == (1 << len(OPENING_PROBE_PATHS)) - 1:
+                t.probe_at, t.probe_seen = 0.0, 0
+                other = hits or t.hard > 0 or any(
+                    ":" in label and label != "artex:opening-probe" and now - at < self.cfg.half_life
+                    for label, at in t.soft.items())
+                if other:
+                    return [("artex:opening-probe", 40.0, False)]
+                if self._soft_due(t, "artex:opening-probe", now):
+                    return [("artex:opening-probe", 40.0, True)]
+        return []
 
     # ---- parameter guessing ---------------------------------------------------
     def _param_hits(self, t: _Track, path: str, npath: str, query: str, h: Dict[str, str], now: float) -> List[_Hit]:

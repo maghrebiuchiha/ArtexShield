@@ -351,7 +351,7 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Gaps between what ARTEX does and what artex-shield, as checked out here, catches."""
     from artex_shield import Config, js_trap, make_canaries
     from artex_shield.signatures import (ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA, HARD_UA,
-                                         MATRIX_METHODS, SOFT_UA)
+                                         MATRIX_METHODS, OPENING_PROBE_PATHS, SOFT_UA)
 
     gaps = []
 
@@ -384,7 +384,23 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
             gap("Path lists", "paths.api_wordlist", facts["paths.api_wordlist"]["file"],
                 f"signatures.ARTEX_API_WORDLIST, vendored at {ARTEX_API_WORDLIST_SOURCE['commit'][:12]}, is out of "
                 f"date: {'; '.join(parts)}. Vendor the list again with its commit")
-    least, cfg_ = value("gate.wordlist_min"), Config()
+    cfg_ = Config()
+    paths, sequence, budget = (value("probe.fingerprint_paths"), value("probe.fingerprint_sequence"),
+                               value("probe.fingerprint_timeouts"))
+    if paths is not None and paths.split() != list(OPENING_PROBE_PATHS):
+        gap("Probe sequences", "probe.fingerprint_paths", FINGERPRINT,
+            f"the opening probe now tries `{paths}`; signatures.OPENING_PROBE_PATHS waits for "
+            f"`{' '.join(OPENING_PROBE_PATHS)}`")
+    if sequence is not None and (sequence.get("root") != "GET" or not str(sequence.get("per_path")).startswith("HEAD")):
+        gap("Probe sequences", "probe.fingerprint_sequence", FINGERPRINT,
+            f"the opening probe now sends {sequence.get('root')} first and {sequence.get('per_path')} per path; the "
+            f"opening-probe sensor waits for a GET, then a HEAD on each")
+    whole = (budget or {}).get("whole_s")
+    if whole is not None and whole > cfg_.opening_probe_window:
+        gap("Probe sequences", "probe.fingerprint_timeouts", FINGERPRINT,
+            f"the opening probe may now take {whole:g} s, longer than Config.opening_probe_window "
+            f"({cfg_.opening_probe_window:g} s)")
+    least = value("gate.wordlist_min")
     if least is not None and least < cfg_.wordlist_threshold:
         gap("Discovery gate", "gate.wordlist_min", GATE,
             f"a worker now needs only {least} wordlist entries, fewer than the {cfg_.wordlist_threshold} missing "

@@ -1244,6 +1244,107 @@ class ParameterGuessing(unittest.TestCase):
                 Config(**bad)
 
 
+class OpeningProbe(unittest.TestCase):
+    """ARTEX's opening probe (server/target_fingerprint.go): the target fetched,
+    then HEAD on /login, /signup, /app and /docs, a GET after a 405, inside 4 s."""
+    IP = "203.0.113.200"
+    GO = {"User-Agent": "Go-http-client/1.1", "Accept-Encoding": "gzip"}    # what ARTEX's probe sends
+
+    def probe(self, s, c, headers=BROWSER, paths=signatures.OPENING_PROBE_PATHS, refused=(), gap=0.3, root="/",
+              ip=IP):
+        """The probe as ARTEX sends it; returns the decision on its last HEAD."""
+        c.t += 1
+        d = s.check(ip, "GET", root, headers=headers)
+        for path in paths:
+            c.t += gap
+            d = head = s.check(ip, "HEAD", path, headers=headers)
+            if path in refused:                                        # HEAD answered 405: GET it instead
+                c.t += gap
+                d = s.check(ip, "GET", path, headers=headers)
+                self.assertEqual(d.hits, [])
+        return head
+
+    def test_alone_it_is_soft(self):
+        s, c = shield()
+        d = self.probe(s, c)
+        self.assertEqual(d.hits, ["artex:opening-probe"])
+        self.assertEqual((d.action, d.score), ("pass", 40))            # a soft signal cannot throttle on its own
+        self.assertEqual((s._tracks[self.IP].hard, s._tracks[self.IP].soft_points), (0, 40))
+        c.t += 120
+        d = self.probe(s, c)                                           # soft: once per half-life
+        self.assertEqual(d.hits, [])
+        self.assertLess(d.score, 40)
+
+    def test_with_any_other_signal_it_is_hard(self):
+        # As ARTEX sends it: Go's own User-Agent, a soft signal of its own, already on the first request.
+        s, c = shield()
+        d = self.probe(s, c, headers=self.GO)
+        self.assertEqual((d.action, d.hits), ("throttle", ["artex:opening-probe"]))
+        self.assertAlmostEqual(s._tracks[self.IP].hard, 40, delta=1)
+        # Or a signal on the request that ends it.
+        s, c = shield()
+        c.t += 1
+        s.check(self.IP, "GET", "/", headers=BROWSER)
+        for path in signatures.OPENING_PROBE_PATHS[:3]:
+            c.t += 0.3
+            s.check(self.IP, "HEAD", path, headers=BROWSER)
+        c.t += 0.3
+        d = s.check(self.IP, "HEAD", "/docs", "q=<script>alert(1)</script>", headers=BROWSER)
+        self.assertEqual(sorted(d.hits), ["artex:opening-probe", "payload:xss"])
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_a_get_after_a_405_and_any_order_are_still_it(self):
+        s, c = shield()
+        d = self.probe(s, c, paths=("/docs", "/app", "/signup", "/login"), refused=("/app", "/login"))
+        self.assertEqual(d.hits, ["artex:opening-probe"])
+        # The target may be a page and not the root.
+        s, c = shield()
+        self.assertEqual(self.probe(s, c, root="/console").hits, ["artex:opening-probe"])
+
+    def test_only_inside_the_window(self):
+        s, c = shield()
+        d = self.probe(s, c, gap=2.6)                                  # 10.4 s from the page fetch to the last HEAD
+        self.assertEqual((d.hits, d.score), ([], 0))
+        # The window opens at the first page fetch, and a later one inside it does not open it again.
+        s, c = shield()
+        c.t += 1
+        s.check(self.IP, "GET", "/", headers=BROWSER)
+        c.t += 8                                                       # another page 9 s after it, then the
+        d = self.probe(s, c, root="/about", gap=0.6)                   # HEADs from 9.6 s to 11.4 s after it
+        self.assertEqual(d.hits, [])
+
+    def test_part_of_it_pages_fetched_and_heads_with_no_page_first_are_not_it(self):
+        s, c = shield()
+        self.assertEqual(self.probe(s, c, paths=signatures.OPENING_PROBE_PATHS[:3]).score, 0)
+        s, c = shield()
+        for path in ("/",) + signatures.OPENING_PROBE_PATHS:            # a visitor clicking through them
+            c.t += 0.5
+            d = s.check(self.IP, "GET", path, headers=BROWSER)
+        self.assertEqual((d.hits, d.score), ([], 0))
+        s, c = shield()
+        for path in signatures.OPENING_PROBE_PATHS:                     # HEADs with no page fetched first
+            c.t += 0.3
+            d = s.check(self.IP, "HEAD", path, headers=BROWSER)
+        self.assertEqual((d.hits, d.score), ([], 0))
+
+    def test_a_link_checker_with_its_own_name_is_not_stopped(self):
+        # It fetches the home page, then HEADs every link on it, these four among them.
+        s, c = shield()
+        checker = {"User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"}
+        d = self.probe(s, c, headers=checker,
+                       paths=("/about", "/login", "/pricing", "/signup", "/app", "/blog", "/docs"))
+        self.assertEqual(d.action, "pass")
+        self.assertEqual(s._tracks[self.IP].hard, 0)
+
+    def test_the_window_is_configurable(self):
+        s, c = shield(opening_probe_window=30)
+        self.assertEqual(self.probe(s, c, gap=2.6).hits, ["artex:opening-probe"])
+        s, c = shield(opening_probe_window=0)
+        self.assertEqual(self.probe(s, c, headers=self.GO).hits, [])
+        with self.assertRaises(ValueError):
+            Config(opening_probe_window=-1)
+
+
 class ExemptPaths(unittest.TestCase):
     """Issue 14: an exemption covers a path and what is under it, nothing else."""
     BAD = {"User-Agent": "sqlmap/1.9"}

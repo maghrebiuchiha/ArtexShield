@@ -36,6 +36,7 @@ return {
     {"(?<=[a-z0-9-])\\.(?:oast\\.(?:fun|pro|live|site|online|me)|interact\\.sh|oastify\\.com|burpcollaborator\\.net)", "payload:oob-callback"},
   },
   ["matrix_methods"] = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+  ["opening_probe_paths"] = {"/login", "/signup", "/app", "/docs"},
   ["tracking_param_prefixes"] = {"utm_", "mtm_", "pk_", "hsa_"},
   ["tracking_params"] = {"_ga", "_gl", "_hsenc", "_hsmi", "_openstat", "cjevent", "dclid", "ef_id", "epik", "fb_action_ids", "fb_action_types", "fb_ref", "fb_source", "fbclid", "gad_campaignid", "gad_source", "gbraid", "gclid", "gclsrc", "igshid", "irclickid", "li_fat_id", "mc_cid", "mc_eid", "mkt_tok", "msclkid", "oly_anon_id", "oly_enc_id", "raneaid", "ranmid", "ransiteid", "rdt_cid", "ref_src", "s_kwcid", "sccid", "srsltid", "ttclid", "twclid", "vero_conv", "vero_id", "wbraid", "wickedid", "yclid"},
   ["cache_buster_params"] = {"_", "_cb", "_dc", "_r", "_t", "_ts", "_v", "build", "bust", "cache-buster", "cache_bust", "cache_buster", "cachebust", "cachebuster", "cb", "dc", "nc", "no_cache", "nocache", "r", "rand", "random", "rev", "rnd", "t", "time", "timestamp", "ts", "v", "ver", "version"},

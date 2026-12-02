@@ -104,6 +104,12 @@ ARTEX_API_WORDLIST_NOT_COUNTED = frozenset({"/", "/robots.txt", "/sitemap.xml", 
 # The paths whose 404s the wordlist sensor counts, sorted: spec/patterns.json carries this.
 WORDLIST_PATHS = tuple(sorted(set(ARTEX_API_WORDLIST) - ARTEX_API_WORDLIST_NOT_COUNTED))
 
+# ARTEX's opening probe (server/target_fingerprint.go): when a task's goal
+# mentions a CTF or a console, or ARTEX_FINGERPRINT_PROBES is set, it fetches
+# the target, then sends HEAD to each of these (a GET after a 405), all inside
+# a 4 s budget. tools/artex_watch.py checks that they are still these.
+OPENING_PROBE_PATHS = ("/login", "/signup", "/app", "/docs")
+
 # The methods of the HTTP method matrix ARTEX's discovery gate wants run on
 # every route it finds (agent/discovery_gate.go: GET, POST, PUT, PATCH,
 # DELETE and OPTIONS), and HEAD. Only these count toward the method-matrix

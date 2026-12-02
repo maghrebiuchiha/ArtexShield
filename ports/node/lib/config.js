@@ -47,6 +47,7 @@ const DEFAULTS = {
   methodMatrixWindow: 300,
   paramGuessThreshold: 12,
   paramGuessWindow: 600,
+  openingProbeWindow: 10,
   clientCheck: false,
   clientCheckSecret: null,
   clientCheckPath: "/_artex/check",
@@ -95,6 +96,7 @@ function makeConfig(options = {}) {
   if (c.paramGuessThreshold === 1 || c.paramGuessThreshold > 64) {
     throw new Error("paramGuessThreshold must be 0 (off) or from 2 to 64");
   }
+  if (!(c.openingProbeWindow >= 0)) throw new Error("openingProbeWindow must be 0 (off) or positive");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
     "methodMatrixWindow", "paramGuessWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);

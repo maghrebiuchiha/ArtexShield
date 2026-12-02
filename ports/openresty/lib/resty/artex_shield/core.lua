@@ -796,6 +796,42 @@ local function ones(n)
     return count
 end
 
+-- ---- ARTEX's opening probe --------------------------------------------------------------------
+-- A page fetched, then HEAD on each of opening_probe_paths within
+-- opening_probe_window. Hard if the client has shown anything else: hard
+-- points, another soft signal in the last half-life, or a signal on this
+-- request. Its own earlier soft points do not count.
+local function probe_hits(self, t, method, npath, hits, now)
+    local cfg, sig = self.cfg, self.sig
+    local window = cfg.opening_probe_window
+    if window == 0 then
+        return {}
+    end
+    local verb, flag = py.upper(method), sig.opening_probe_paths[npath]
+    local armed = t.probe_at > 0 and now - t.probe_at <= window
+    if verb == "GET" and not armed then
+        t.probe_at, t.probe_seen = now, 0      -- the fetch that opens it; a GET after a 405 does not reopen it
+    elseif verb == "HEAD" and flag and armed then
+        t.probe_seen = bor(t.probe_seen, flag)
+        if t.probe_seen == sig.opening_probe_all then
+            t.probe_at, t.probe_seen = 0, 0
+            local other = hits[1] ~= nil or t.hard > 0
+            for label, at in pairs(t.soft) do
+                if find(label, ":", 1, true) and label ~= "artex:opening-probe" and now - at < cfg.half_life then
+                    other = true
+                end
+            end
+            if other then
+                return {{"artex:opening-probe", 40, false}}
+            end
+            if soft_due(self, t, "artex:opening-probe", now) then
+                return {{"artex:opening-probe", 40, true}}
+            end
+        end
+    end
+    return {}
+end
+
 -- ---- parameter guessing ----------------------------------------------------------------------
 -- A tracking tag or a cache-buster: never a guess.
 local function ignored_param(sig, name)
@@ -1009,6 +1045,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     end
     hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
     hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now))
+    hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     push(t.times, now, self.history)
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}

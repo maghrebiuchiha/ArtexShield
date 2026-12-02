@@ -279,6 +279,13 @@ return array (
     5 => 'DELETE',
     6 => 'OPTIONS',
   ),
+  'opening_probe_paths' => 
+  array (
+    '/login' => 0,
+    '/signup' => 1,
+    '/app' => 2,
+    '/docs' => 3,
+  ),
   'tracking_param_prefixes' => 
   array (
     0 => 'utm_',

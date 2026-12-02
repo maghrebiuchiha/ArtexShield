@@ -236,9 +236,21 @@ class Watch(unittest.TestCase):
         self.assertEqual(got[("changed", "probe.fingerprint_gate")]["now"]["env"], "ARTEX_PROBES")
         self.assertEqual(got[("changed", "probe.fingerprint_timeouts")]["now"]["whole_s"], 8.0)
         self.assertIn(("changed", "probe.fingerprint_source"), got)
+        # and the opening-probe sensor no longer fits it
+        gaps = {f["fact"]: f["now"] for f in findings if f["kind"] == "gap"}
+        self.assertIn("`/login /signup /app /docs /admin`", gaps["probe.fingerprint_paths"])
+        self.assertIn("OPTIONS then GET per path", gaps["probe.fingerprint_sequence"])
+        self.assertNotIn("probe.fingerprint_timeouts", gaps)          # 8 s still fits the sensor's 10 s window
+
         report = watch.report(findings, "c" * 40, "b" * 40)
         for text in ("### Path lists", "### Probe sequences", "`/api/v3/users`", "`/health`", "ARTEX_PROBES"):
             self.assertIn(text, report)
+
+    def test_an_opening_probe_slower_than_the_window_is_a_gap(self):
+        findings = self.check(changes={"server/target_fingerprint.go": [("4*time.Second", "15*time.Second")]})
+        gaps = {f["fact"]: f["now"] for f in findings if f["kind"] == "gap"}
+        self.assertEqual(gaps, {"probe.fingerprint_timeouts": "the opening probe may now take 15 s, longer than "
+                                                              "Config.opening_probe_window (10 s)"})
 
     def test_discovery_gate_changes_are_listed_and_checked_against_the_shield(self):
         gate = "agent/discovery_gate.go"

@@ -50,7 +50,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `half_life` | 600 s | `enum_ignore_extensions` | js mjs css map png jpg jpeg gif svg webp avif ico woff woff2 ttf otf eot mp3 mp4 webm |
 | `block_ttl` / `max_block_ttl` | 3600 / 86400 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
 | `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
-| `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | | |
+| `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
@@ -93,6 +93,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Count each soft signal at most once per `half_life` per label; a repeat inside that window is dropped from the hits.
    - Add the volume and cadence signals, and the client check's (see "Client check").
    - Add parameter guessing (see "Parameter guessing").
+   - Add ARTEX's opening probe (see "Opening probe"), last: whether it is hard depends on the hits before it.
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
 9. **Respond.**
@@ -128,6 +129,16 @@ Step 8 of deciding, unless `param_guess_threshold` is 0, the query is empty, or 
 
 Known names are the site's, not a client's: one table for all clients. The reference keeps the 4096 most recently recorded; a port may bound that memory another way, as long as a name recorded within 7 days and fewer than 4096 names ago is known.
 
+## Opening probe
+
+Step 8 of deciding, unless `opening_probe_window` is 0. A client has an opening time (none at first) and a set of the paths in `opening_probe_paths` (`patterns.json`: `/login`, `/signup`, `/app`, `/docs`) it has sent HEAD to since. The window is *open* when there is an opening time and now is at most `opening_probe_window` after it.
+
+- A `GET` (method upper-cased as Python's `str.upper`) while the window is not open opens it: the opening time becomes now and the set empties. A `GET` while it is open changes nothing, so the `GET` that follows a 405 does not reopen it.
+- A `HEAD` whose normalised path is one of `opening_probe_paths`, while the window is open, adds that path to the set. When the set holds all of them, the opening time and the set are cleared, and `artex:opening-probe` (40) is added:
+  - **hard** if the request already has any hit, the client's hard points are above 0, or a soft label containing `:` other than `artex:opening-probe` counted within the last `half_life` (the `friendly` and `blocked` event marks are not signals);
+  - otherwise **soft**, under the usual once per `half_life`.
+- Any other request leaves them as they are.
+
 ## Signals
 
 Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py`.
@@ -146,6 +157,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `behavior:path-enumeration` | 40 | hard, from 404s |
 | `behavior:method-matrix` (`method_matrix_threshold` methods tried on one path, most turned down) | 40 | hard, from answers |
 | `behavior:parameter-guessing` (`param_guess_threshold` names on one path that the site's pages do not use) | 40 | hard |
+| `artex:opening-probe` (a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within `opening_probe_window`) | 40 | soft alone, hard with any other signal |
 | `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
 | `method:PROPFIND` | 30 | soft |

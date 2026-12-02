@@ -26,6 +26,8 @@ final class Track
     public array $paramKeys = [];          // paths whose parameter names are counted (digests), oldest first,
     public array $paramAt = [];            // when each began,
     public array $paramNames = [];         // and the names not the site's sent there (digests)
+    public float $probeAt = 0.0;           // the page fetch that may open ARTEX's opening probe (0: none),
+    public int $probeSeen = 0;             // and the probe paths sent HEAD since (bits in opening_probe_paths' order)
     public array $soft = [];               // soft label -> when it last counted
     public int $strikes = 0;
     public float $throttledUntil = 0.0;
@@ -64,7 +66,7 @@ final class Track
             'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'l' => $this->wordlistIds,
             'la' => $this->wordlistAt, 'xk' => $this->matrixKeys, 'xa' => $this->matrixAt, 'xo' => $this->matrixOk,
             'xn' => $this->matrixNo, 'pk' => $this->paramKeys, 'pa' => $this->paramAt, 'pn' => $this->paramNames,
-            'f' => $this->soft, 'k' => $this->strikes,
+            'oa' => $this->probeAt, 'os' => $this->probeSeen, 'f' => $this->soft, 'k' => $this->strikes,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt];
     }
 
@@ -86,6 +88,8 @@ final class Track
         $t->paramKeys = array_map('strval', $a['pk'] ?? []);        // absent from tracks saved before it
         $t->paramAt = array_map('floatval', $a['pa'] ?? []);
         $t->paramNames = array_map(static fn (array $n): array => array_map('strval', $n), $a['pn'] ?? []);
+        $t->probeAt = (float) ($a['oa'] ?? 0.0);                   // absent from tracks saved before it
+        $t->probeSeen = (int) ($a['os'] ?? 0);
         $t->soft = array_map('floatval', $a['f']);
         $t->strikes = (int) $a['k'];
         $t->throttledUntil = (float) $a['r'];

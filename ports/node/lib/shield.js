@@ -92,6 +92,8 @@ class Track {
     this.paramKeys = [];            // paths whose parameter names are counted (digests), oldest first,
     this.paramAt = [];              // when each began,
     this.paramNames = [];           // and the names not the site's sent there (digests)
+    this.probeAt = 0;               // the page fetch that may open ARTEX's opening probe (0: none),
+    this.probeSeen = 0;             // and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;
     this.throttledUntil = 0;
@@ -136,6 +138,7 @@ class Shield {
     this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
     this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
     this.known = new Map();         // parameter names the site's pages send (digests) -> when
+    this.probeBits = new Map(S.OPENING_PROBE_PATHS.map((p, i) => [p, 1 << i]));
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
     const secret = this.cfg.clientCheckSecret;
@@ -257,6 +260,7 @@ class Shield {
     if (verb && verb !== "GET" && verb !== "HEAD" && cfg.methodMatrixThreshold) this.matrixRecord(t, npath, now, true);
     hits.push(...this.radar(t, now, seen), ...this.clientHits(t, now, checked));
     hits.push(...this.paramHits(t, path, npath, query, h, now));
+    hits.push(...this.probeHits(t, method, npath, hits, now));
     t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
@@ -354,6 +358,37 @@ class Shield {
     } else {
       this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce");
     }
+  }
+
+  // ---- ARTEX's opening probe ----------------------------------------------------------
+  /** A page fetched, then HEAD on each of OPENING_PROBE_PATHS within
+   * openingProbeWindow. Hard if the client has shown anything else: hard
+   * points, another soft signal in the last half-life, or a signal on this
+   * request. Its own earlier soft points do not count. */
+  probeHits(t, method, npath, hits, now) {
+    const cfg = this.cfg;
+    const window = cfg.openingProbeWindow;
+    if (!window) return [];
+    const verb = String(method).toUpperCase();
+    const bit = this.probeBits.get(npath);
+    const armed = t.probeAt > 0 && now - t.probeAt <= window;
+    if (verb === "GET" && !armed) {
+      t.probeAt = now;              // the fetch that opens it; a GET after a 405 does not reopen it
+      t.probeSeen = 0;
+    } else if (verb === "HEAD" && bit !== undefined && armed) {
+      t.probeSeen |= bit;
+      if (t.probeSeen === (1 << S.OPENING_PROBE_PATHS.length) - 1) {
+        t.probeAt = 0;
+        t.probeSeen = 0;
+        let other = hits.length > 0 || t.hard > 0;
+        for (const [label, at] of t.soft) {
+          if (label.includes(":") && label !== "artex:opening-probe" && now - at < cfg.halfLife) other = true;
+        }
+        if (other) return [["artex:opening-probe", 40, false]];
+        if (this.softDue(t, "artex:opening-probe", now)) return [["artex:opening-probe", 40, true]];
+      }
+    }
+    return [];
   }
 
   // ---- parameter guessing ------------------------------------------------------------

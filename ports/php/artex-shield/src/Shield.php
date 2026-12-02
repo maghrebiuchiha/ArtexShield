@@ -244,6 +244,7 @@ final class Shield
         }
         $hits = array_merge($hits, $this->radar($t, $now, $seen), $this->clientHits($t, $now, $checked));
         $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
+        $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
         Track::push($t->times, $now, $this->history);
         if ($enforce && $t->throttledUntil > $now) {
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
@@ -385,6 +386,49 @@ final class Shield
         } else {
             $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce');
         }
+    }
+
+    // ---- ARTEX's opening probe --------------------------------------------------------
+    /**
+     * A page fetched, then HEAD on each of opening_probe_paths within opening_probe_window. Hard if the client has
+     * shown anything else: hard points, another soft signal in the last half-life, or a signal on this request. Its
+     * own earlier soft points do not count.
+     */
+    private function probeHits(Track $t, string $method, string $npath, array $hits, float $now): array
+    {
+        $cfg = $this->cfg;
+        $window = $cfg['opening_probe_window'];
+        if (!$window) {
+            return [];
+        }
+        $paths = Signatures::get()['opening_probe_paths'];
+        $verb = Py::upper($method);
+        $place = $paths[$npath] ?? null;
+        $armed = $t->probeAt > 0 && $now - $t->probeAt <= $window;
+        if ($verb === 'GET' && !$armed) {
+            $t->probeAt = $now;                 // the fetch that opens it; a GET after a 405 does not reopen it
+            $t->probeSeen = 0;
+        } elseif ($verb === 'HEAD' && $place !== null && $armed) {
+            $t->probeSeen |= 1 << $place;
+            if ($t->probeSeen === (1 << count($paths)) - 1) {
+                $t->probeAt = 0.0;
+                $t->probeSeen = 0;
+                $other = $hits || $t->hard > 0;
+                foreach ($t->soft as $label => $at) {
+                    if (str_contains((string) $label, ':') && $label !== 'artex:opening-probe'
+                        && $now - $at < $cfg['half_life']) {
+                        $other = true;
+                    }
+                }
+                if ($other) {
+                    return [['artex:opening-probe', 40.0, false]];
+                }
+                if ($this->softDue($t, 'artex:opening-probe', $now)) {
+                    return [['artex:opening-probe', 40.0, true]];
+                }
+            }
+        }
+        return [];
     }
 
     // ---- parameter guessing ----------------------------------------------------------

@@ -6895,6 +6895,12 @@
   },
   {
    "config": {
+    "opening_probe_window": -1
+   },
+   "error": "opening_probe_window must be 0 (off) or positive"
+  },
+  {
+   "config": {
     "param_guess_threshold": -1
    },
    "error": "param_guess_threshold must be at least 0"
@@ -62167,6 +62173,1440 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_a_get_after_a_405_and_any_order_are_still_it#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.499999761581421,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "artex:opening-probe"
+      ],
+      "score": 40
+     }
+    },
+    {
+     "at": 2.799999713897705,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 39.986139461
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_a_get_after_a_405_and_any_order_are_still_it#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/console",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "artex:opening-probe"
+      ],
+      "score": 40
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_a_link_checker_with_its_own_name_is_not_stopped#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/about",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/pricing",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.499999761581421,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.799999713897705,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/blog",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3.0999996662139893,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "artex:opening-probe"
+      ],
+      "score": 40
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_alone_it_is_soft#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "artex:opening-probe"
+      ],
+      "score": 40
+     }
+    },
+    {
+     "at": 123.19999980926514,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 34.781817782
+     }
+    },
+    {
+     "at": 123.49999976158142,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 34.769765413
+     }
+    },
+    {
+     "at": 123.7999997138977,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 34.75771722
+     }
+    },
+    {
+     "at": 124.09999966621399,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 34.745673202
+     }
+    },
+    {
+     "at": 124.39999961853027,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 34.733633358
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_only_inside_the_window#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6.199999809265137,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8.799999713897705,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11.399999618530273,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_only_inside_the_window#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/about",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10.599999904632568,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11.199999809265137,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11.799999713897705,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12.399999618530273,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_part_of_it_pages_fetched_and_heads_with_no_page_first_are_not_it#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_part_of_it_pages_fetched_and_heads_with_no_page_first_are_not_it#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.5,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_part_of_it_pages_fetched_and_heads_with_no_page_first_are_not_it#3",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_the_window_is_configurable#1",
+   "config": {
+    "mode": "enforce",
+    "opening_probe_window": 30
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6.199999809265137,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8.799999713897705,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11.399999618530273,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "artex:opening-probe"
+      ],
+      "score": 40
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_the_window_is_configurable#2",
+   "config": {
+    "mode": "enforce",
+    "opening_probe_window": 0
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "ua:http-library"
+      ],
+      "score": 15
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.994802298
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.989606397
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.984412296
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.979219995
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_with_any_other_signal_it_is_hard#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "ua:http-library"
+      ],
+      "score": 15
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.994802298
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.989606397
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.984412296
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "headers": {
+       "User-Agent": "Go-http-client/1.1",
+       "Accept-Encoding": "gzip"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "artex:opening-probe"
+      ],
+      "score": 54.979219995,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "OpeningProbe/test_with_any_other_signal_it_is_hard#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.2999999523162842,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.5999999046325684,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/signup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1.8999998569488525,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/app",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2.1999998092651367,
+     "request": {
+      "ip": "203.0.113.200",
+      "method": "HEAD",
+      "path": "/docs",
+      "query": "q=<script>alert(1)</script>",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "artex:opening-probe",
+       "payload:xss"
+      ],
+      "score": 90,
+      "retry_after": 510
+     }
     }
    ]
   },

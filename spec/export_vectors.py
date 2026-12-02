@@ -376,6 +376,7 @@ def patterns() -> Dict[str, Any]:
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
         "matrix_methods": list(sig.MATRIX_METHODS),
+        "opening_probe_paths": list(sig.OPENING_PROBE_PATHS),
         # Parameter names, compared in lower case; and two patterns on names and paths.
         "tracking_param_prefixes": list(sig.TRACKING_PARAM_PREFIXES),
         "tracking_params": sorted(sig.TRACKING_PARAMS),

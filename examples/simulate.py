@@ -349,6 +349,24 @@ def param_guessing(shield, clock, ip="203.0.113.17"):
     return sent, sorted(signals), stopped
 
 
+def opening_probe(shield, clock, ip, headers):
+    """Campaign: ARTEX's opening probe (server/target_fingerprint.go), run when a
+    task's goal mentions a CTF or a console: the target fetched, then HEAD on
+    /login, /signup, /app and /docs, a GET after a 405. Returns the decision on
+    its last HEAD and the client's hard and soft points."""
+    send(shield, clock, ip, "/", headers, gap=1.0)
+    for path in ("/login", "/signup", "/app", "/docs"):
+        clock.t += 0.2
+        d = shield.check(ip, "HEAD", path, "", headers)
+        status = 405 if path in ("/app", "/docs") else (200 if path in SITE else 404)
+        if not d.stop:
+            shield.observe(ip, path, status, d.induced, "text/html", d.method)
+            if status == 405:
+                send(shield, clock, ip, path, headers, gap=0.2)
+    t = shield._tracks[ip]
+    return d, round(t.hard), round(t.soft_points)
+
+
 def api_replay(shield, clock):
     """Campaign, last phase: a fifth address loads the home page like a browser
     would, never runs its script, then replays the site's API at ARTEX's quiet
@@ -484,6 +502,17 @@ def awkward(shield, clock, tally, canaries, rng):
         for _ in range(120):
             query = "&".join(f"{f}=x" for f in rng.sample(filters, rng.randint(2, 6)))
             tally.count(kind, send(shield, clock, ip, "/api/items", SCRIPT, query=query, gap=rng.uniform(5, 30)))
+
+    for copy in range(2):    # a link checker that names itself: the home page, then HEAD on each link on it
+        kind, ip = "link checker, HEAD", f"198.19.38.{copy + 1}"
+        tally.client(kind)
+        checker = {"User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"}
+        links = ["/about", "/login", "/pricing", "/signup", "/app", "/blog", "/docs", "/products", "/search"]
+        for run in range(4):
+            tally.count(kind, send(shield, clock, ip, "/", checker, gap=rng.uniform(600, 1800)))
+            for link in links:
+                tally.count(kind, send(shield, clock, ip, link, checker, method="HEAD", gap=rng.uniform(0.05, 0.3),
+                                       answer=200))
 
     for copy in range(6):    # the search box: book titles, recipes, programming questions, one after another
         kind, ip = "search box, 78 phrases", f"198.19.25.{copy + 1}"
@@ -632,6 +661,13 @@ def main():
     sent, signals, stopped = param_guessing(shield, clock)
     print(f"Parameter guessing from an eighth address, one name a request on three API routes: signals "
           f"{', '.join(signals)}; stopped from request {stopped} of {sent}")
+    d, hard, soft = opening_probe(shield, clock, "203.0.113.18", {"User-Agent": "Go-http-client/1.1",
+                                                                  "Accept-Encoding": "gzip"})
+    print(f"ARTEX's opening probe from a ninth address, as it sends it (Go's User-Agent): {d.action} at its last "
+          f"HEAD ({', '.join(d.hits)}), {hard} hard and {soft} soft points")
+    d, hard, soft = opening_probe(shield, clock, "203.0.113.19", BROWSER)
+    print(f"the same probe with a browser's headers, so nothing else to go on: {d.action}, {hard} hard and {soft} "
+          f"soft points (soft alone)")
     signals, stopped = api_replay(shield, clock)
     print(f"API replay from a fifth address, no page script run: signals {', '.join(signals)}; soft alone, so it "
           f"is let through until a /swagger.json probe adds hard evidence; stopped from request {stopped}")
