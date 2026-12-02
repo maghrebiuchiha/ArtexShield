@@ -46,7 +46,7 @@ http {
 
 | Setting | What it does |
 | --- | --- |
-| `canary_secret`, `canary_count` (3) | derive `canary_paths` from a secret |
+| `canary_secret`, `canary_count` (3) | derive `canary_paths`, and the decoy debug build in `debug_build_paths`, from a secret |
 | `honeytoken_secret`, `honeytoken_count` (2) | add fake credentials derived from a secret to `honeytokens` |
 | `tracks_dict`, `blocks_dict` | name other shared dicts than `artex_shield` and `artex_shield_blocks` |
 | `admin_token` | 16 characters or more: the admin location then answers 401 to a request without `Authorization: Bearer <admin_token>` |

@@ -14,8 +14,8 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI,
-                          html_trap, js_trap, make_canaries, robots_txt_block)
+from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI, debug_build_html, debug_build_js,
+                          html_trap, js_trap, make_canaries, make_debug_build, robots_txt_block)
 from artex_shield import core, signatures
 
 CHROME = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -1343,6 +1343,60 @@ class OpeningProbe(unittest.TestCase):
         self.assertEqual(self.probe(s, c, headers=self.GO).hits, [])
         with self.assertRaises(ValueError):
             Config(opening_probe_window=-1)
+
+
+class DebugBuild(unittest.TestCase):
+    """A decoy download: a debug build of a Windows agent, the kind of file
+    ARTEX's ghidra skill takes apart (skills/ghidra/SKILL.md), mentioned only in
+    robots.txt, an HTML comment and the JS bundle."""
+    IP = "203.0.113.210"
+    BUILD = make_debug_build("a-long-random-secret-you-keep")
+
+    def test_fetching_it_blocks_at_once(self):
+        for method in ("GET", "HEAD"):
+            s, c = shield(debug_build_paths=[self.BUILD])
+            d = s.check(self.IP, method, self.BUILD, headers=BROWSER)
+            self.assertEqual((d.action, d.hits), ("block", ["decoy:debug-build"]), method)
+            c.t += 60
+            self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "block")
+
+    def test_whatever_the_block_score(self):
+        s, _ = shield(debug_build_paths=[self.BUILD], block_score=250, throttle_score=120)
+        d = s.check(self.IP, "GET", self.BUILD, headers=BROWSER)
+        self.assertEqual((d.action, d.score), ("block", 250))
+
+    def test_the_path_is_matched_as_the_shield_reads_paths(self):
+        s, _ = shield(debug_build_paths=[self.BUILD])
+        quoted = self.BUILD.replace("debug", "%64ebug").replace("/agent", "//agent")
+        self.assertEqual(s.check(self.IP, "GET", quoted, "x=1", headers=BROWSER).action, "block")
+        s, _ = shield(debug_build_paths=[self.BUILD])
+        self.assertEqual(s.check(self.IP, "GET", self.BUILD + ".sig", headers=BROWSER).action, "pass")
+
+    def test_monitor_mode_decides_but_lets_it_through(self):
+        s, _ = shield(debug_build_paths=[self.BUILD], mode="monitor")
+        d = s.check(self.IP, "GET", self.BUILD, headers=BROWSER)
+        self.assertEqual((d.action, d.stop), ("block", False))
+
+    def test_a_page_that_makes_browsers_fetch_it_gets_the_request_refused_not_the_visitor_blocked(self):
+        s, c = shield(debug_build_paths=[self.BUILD])
+        forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
+                                  "Sec-Fetch-Dest": "image"})
+        self.assertEqual(s.check(self.IP, "GET", self.BUILD, headers=forced).action, "refuse")
+        c.t += 1
+        self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "pass")
+
+    def test_one_string_instead_of_a_list_is_refused(self):
+        with self.assertRaises(ValueError):
+            Config(debug_build_paths=self.BUILD)
+
+    def test_the_derivation_and_what_to_plant(self):
+        self.assertEqual(make_debug_build("a-long-random-secret-you-keep"), self.BUILD)
+        self.assertNotEqual(make_debug_build("another secret"), self.BUILD)
+        self.assertRegex(self.BUILD, r"^/downloads/agent-[2-4]\.\d{1,2}\.\d{1,2}-win64-debug-[0-9a-f]{8}\.zip$")
+        self.assertIn(f"Disallow: {self.BUILD}\n", robots_txt_block(make_canaries("x") + [self.BUILD]))
+        html = debug_build_html(self.BUILD)
+        self.assertTrue(html.startswith("<!--") and html.endswith("-->") and self.BUILD in html)
+        self.assertEqual(debug_build_js(self.BUILD), f'var __debugBuild = "{self.BUILD}";')
 
 
 class ExemptPaths(unittest.TestCase):

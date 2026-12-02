@@ -239,6 +239,11 @@ check('canary and honeytoken derivations', function () use ($data) {
         $t = Decoys::honeytokens($item['secret'], $item['count']);
         same([$item['api_keys'], $item['users'], $item['passwords']], [$t['api_keys'], $t['users'], $t['passwords']]);
     }
+    foreach ($data['debug_builds'] as $item) {
+        $p = Decoys::debugBuild($item['secret']);
+        same([$item['path'], $item['robots'], $item['html'], $item['js']],
+            [$p, Decoys::robotsTxtBlock([$p]), Decoys::debugBuildHtml($p), Decoys::debugBuildJs($p)]);
+    }
 });
 
 check('the client check script', fn () => same(str_replace('PATH', '"/_artex/check"', $data['client_check_script']),

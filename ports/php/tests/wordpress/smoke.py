@@ -54,10 +54,14 @@ if PART == "admin":
     status, _, page = fetch("/")
     expect(f"the home page is served in monitor mode ({status})", status == 200, page[:500])
     no_php_errors(page, "the home page")
-    for planted in ('rel="nofollow" tabindex="-1"', "var __legacyApi", "var __stagingConfig", "TODO(ops): remove before release"):
+    for planted in ('rel="nofollow" tabindex="-1"', "var __legacyApi", "var __stagingConfig",
+                    "TODO(ops): remove before release", "<!-- QA: unstripped debug build of the Windows agent",
+                    "var __debugBuild"):
         expect(f"planted on the page: {planted}", planted in page)
     status, _, robots = fetch("/robots.txt")
     expect(f"robots.txt names a canary ({status})", status == 200 and "Disallow: /api/v1/internal/audit-" in robots, robots)
+    expect("robots.txt names the decoy debug build",
+           re.search(r"Disallow: /downloads/agent-[0-9.]+-win64-debug-", robots), robots)
     status, _, page = fetch("/", headers={"User-Agent": "sqlmap/1.8.4#stable"})
     expect(f"monitor mode lets a scanner through ({status})", status == 200)
 

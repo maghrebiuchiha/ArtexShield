@@ -91,6 +91,26 @@ function _M.js_trap(canary, name)
     return "var " .. (name or "__legacyApi") .. ' = "' .. canary .. '";'
 end
 
+-- A download that does not exist: an unstripped debug build of a Windows
+-- agent, the kind of file ARTEX's ghidra skill takes apart. Mention it only in
+-- robots.txt, an HTML comment and the JS bundle; put it in debug_build_paths.
+function _M.debug_build(secret)
+    local d = crypto.hmac(secret, "debug-build")
+    local b1, b2, b3 = byte(d, 1, 3)
+    return "/downloads/agent-" .. (2 + b1 % 3) .. "." .. (b2 % 20) .. "." .. (b3 % 50) .. "-win64-debug-"
+        .. crypto.hex(sub(d, 4, 7)) .. ".zip"
+end
+
+-- An HTML comment for a page template, left there for the support team.
+function _M.debug_build_html(path)
+    return "<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: " .. path .. " -->"
+end
+
+-- A dead constant for a JS bundle, where a debug flag would point at it.
+function _M.debug_build_js(path, name)
+    return _M.js_trap(path, name or "__debugBuild")
+end
+
 -- A dead config object for a JS bundle, with a key and a login.
 function _M.honeytoken_js(tokens, index, name)
     local i = (index or 0) % #tokens.api_keys + 1

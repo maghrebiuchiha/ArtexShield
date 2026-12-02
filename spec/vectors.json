@@ -263,6 +263,29 @@
    ]
   }
  ],
+ "debug_builds": [
+  {
+   "secret": "a-long-random-secret-you-keep",
+   "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip",
+   "robots": "User-agent: *\nDisallow: /downloads/agent-3.9.4-win64-debug-08e652bc.zip\n",
+   "html": "<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: /downloads/agent-3.9.4-win64-debug-08e652bc.zip -->",
+   "js": "var __debugBuild = \"/downloads/agent-3.9.4-win64-debug-08e652bc.zip\";"
+  },
+  {
+   "secret": "s",
+   "path": "/downloads/agent-4.0.10-win64-debug-71ae5ab2.zip",
+   "robots": "User-agent: *\nDisallow: /downloads/agent-4.0.10-win64-debug-71ae5ab2.zip\n",
+   "html": "<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: /downloads/agent-4.0.10-win64-debug-71ae5ab2.zip -->",
+   "js": "var __debugBuild = \"/downloads/agent-4.0.10-win64-debug-71ae5ab2.zip\";"
+  },
+  {
+   "secret": "Grüße 🔑",
+   "path": "/downloads/agent-4.13.20-win64-debug-fb88d953.zip",
+   "robots": "User-agent: *\nDisallow: /downloads/agent-4.13.20-win64-debug-fb88d953.zip\n",
+   "html": "<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: /downloads/agent-4.13.20-win64-debug-fb88d953.zip -->",
+   "js": "var __debugBuild = \"/downloads/agent-4.13.20-win64-debug-fb88d953.zip\";"
+  }
+ ],
  "client_ip": [
   {
    "trusted_proxies": [],
@@ -6788,6 +6811,12 @@
     "v6_escalate_after": 1
    },
    "error": "v6_escalate_after must be 0 (off) or at least 2"
+  },
+  {
+   "config": {
+    "debug_build_paths": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+   },
+   "error": "debug_build_paths must be a list, not one string"
   },
   {
    "config": {
@@ -24553,6 +24582,284 @@
       "action": "pass",
       "hits": [],
       "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_a_page_that_makes_browsers_fetch_it_gets_the_request_refused_not_the_visitor_blocked#1",
+   "config": {
+    "mode": "enforce",
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:debug-build"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_fetching_it_blocks_at_once#1",
+   "config": {
+    "mode": "enforce",
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:debug-build"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_fetching_it_blocks_at_once#2",
+   "config": {
+    "mode": "enforce",
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "HEAD",
+      "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:debug-build"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_monitor_mode_decides_but_lets_it_through#1",
+   "config": {
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:debug-build"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_the_path_is_matched_as_the_shield_reads_paths#1",
+   "config": {
+    "mode": "enforce",
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/downloads//agent-3.9.4-win64-%64ebug-08e652bc.zip",
+      "query": "x=1",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:debug-build"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_the_path_is_matched_as_the_shield_reads_paths#2",
+   "config": {
+    "mode": "enforce",
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip.sig",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "DebugBuild/test_whatever_the_block_score#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 120,
+    "block_score": 250,
+    "debug_build_paths": [
+     "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.210",
+      "method": "GET",
+      "path": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:debug-build"
+      ],
+      "score": 250
      }
     }
    ]

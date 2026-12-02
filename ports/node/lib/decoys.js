@@ -78,6 +78,25 @@ function honeytokenJs(tokens, index = 0, name = "__stagingConfig") {
   return `var ${name} = {${fields.map(([k, v]) => `${py.jsonString(k)}: ${py.jsonString(v)}`).join(", ")}};`;
 }
 
+/** A download that does not exist: an unstripped debug build of a Windows
+ * agent, the kind of file ARTEX's ghidra skill takes apart. Mention it only in
+ * robots.txt, an HTML comment and the JS bundle; put it in debugBuildPaths. */
+function makeDebugBuild(secret) {
+  const d = hmac(secret, "debug-build");
+  const version = `${2 + (d[0] % 3)}.${d[1] % 20}.${d[2] % 50}`;
+  return `/downloads/agent-${version}-win64-debug-${d.subarray(3, 7).toString("hex")}.zip`;
+}
+
+/** An HTML comment for your page template, left there for the support team. */
+function debugBuildHtml(path) {
+  return `<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: ${path} -->`;
+}
+
+/** A dead constant for your JS bundle, where a debug flag would point at it. */
+function debugBuildJs(path, name = "__debugBuild") {
+  return jsTrap(path, name);
+}
+
 /** An HTML comment with credentials someone meant to remove. */
 function honeytokenHtml(tokens, index = 1) {
   const i = index % tokens.apiKeys.length;
@@ -85,4 +104,7 @@ function honeytokenHtml(tokens, index = 1) {
     `; reporting API key ${tokens.apiKeys[i]} -->`;
 }
 
-module.exports = { makeCanaries, robotsTxtBlock, htmlTrap, jsTrap, makeHoneytokens, honeytokenJs, honeytokenHtml };
+module.exports = {
+  makeCanaries, robotsTxtBlock, htmlTrap, jsTrap, makeDebugBuild, debugBuildHtml, debugBuildJs, makeHoneytokens,
+  honeytokenJs, honeytokenHtml,
+};

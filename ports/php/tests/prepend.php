@@ -160,6 +160,16 @@ check("the client check's script and endpoint are answered here", function () {
     same(0, served($site, '198.51.100.40'));
 });
 
+check('the decoy debug build blocks whoever fetches it, before the site runs', function () {
+    // It ends in .zip: like the check's script, it reaches PHP where every path goes to the front controller.
+    [$port, $site] = server('every-path-build',
+        ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'], true);
+    $build = ArtexShield\Decoys::debugBuild(SECRET);
+    same(403, http($port, 'GET', $build, from('203.0.113.60'))[0]);
+    same(403, http($port, 'GET', '/', from('203.0.113.60'))[0], 'and stays blocked');
+    same(0, served($site, '203.0.113.60'));
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
@@ -185,6 +195,11 @@ check('decoys.php prints what to plant, from the same secret', function () use (
     $canaries = ArtexShield\Decoys::canaries(SECRET);
     $tokens = ArtexShield\Decoys::honeytokens(SECRET);
     truthy(str_contains($out, "Disallow: {$canaries[0]}\n"), 'robots.txt lines');
+    $build = ArtexShield\Decoys::debugBuild(SECRET);
+    $lines = ["Disallow: $build\n", ArtexShield\Decoys::debugBuildHtml($build), ArtexShield\Decoys::debugBuildJs($build)];
+    foreach ($lines as $line) {
+        truthy(str_contains($out, $line), $line);
+    }
     truthy(str_contains($out, " / {$tokens['passwords'][1]} ;"), 'the HTML comment with a password');
     truthy(str_contains($out, '<script src="/_artex/check.js" async></script>'), 'the client check tag');
 });

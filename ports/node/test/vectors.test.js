@@ -5,7 +5,10 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
-const { Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript } = require("../lib");
+const {
+  Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript, makeDebugBuild, debugBuildHtml, debugBuildJs,
+  robotsTxtBlock,
+} = require("../lib");
 const ip = require("../lib/ip");
 
 const SPEC = process.env.ARTEX_SPEC || path.join(__dirname, "..", "..", "..", "spec");     // ARTEX_SPEC: another spec/ directory
@@ -158,6 +161,11 @@ test("canary and honeytoken derivations", () => {
   for (const item of data.honeytokens) {
     const t = makeHoneytokens(item.secret, item.count);
     assert.deepStrictEqual([t.apiKeys, t.users, t.passwords], [item.api_keys, item.users, item.passwords]);
+  }
+  for (const item of data.debug_builds) {
+    const p = makeDebugBuild(item.secret);
+    assert.deepStrictEqual([p, robotsTxtBlock([p]), debugBuildHtml(p), debugBuildJs(p)],
+      [item.path, item.robots, item.html, item.js]);
   }
 });
 

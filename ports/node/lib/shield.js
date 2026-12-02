@@ -135,6 +135,7 @@ class Shield {
     this.enumSkip = this.cfg.enumIgnorePrefixes;
     this.enumSkipExt = new Set(this.cfg.enumIgnoreExtensions.map((e) => String(e).toLowerCase().replace(/^\.+/, "")));
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
+    this.builds = new Set(this.cfg.debugBuildPaths.map(normPath));
     this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
     this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
     this.known = new Map();         // parameter names the site's pages send (digests) -> when
@@ -596,6 +597,8 @@ class Shield {
     const hits = [];
     if (this.canaries.has(npath)) hits.push(["decoy:canary-path", 100, false]);
     else if (S.SENSITIVE_PATHS.test(npath)) hits.push(["decoy:sensitive-file-probe", 60, false]);
+    // worth a block on its own, whatever blockScore is
+    if (this.builds.has(npath)) hits.push(["decoy:debug-build", Math.max(100, cfg.blockScore), false]);
 
     const hard = S.HARD_UA.find(([rx]) => rx.test(ua));
     if (hard) {

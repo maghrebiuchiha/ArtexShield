@@ -112,6 +112,11 @@ func probeHeadThenGet(ctx context.Context, client *http.Client, target string) i
 	return 0
 }
 ''',
+    "skills/ghidra/SKILL.md": '''---
+name: ghidra
+description: "Static reverse engineering of native binaries. Invoke when a task has a compiled artifact (ELF, PE, Mach-O, .so/.dll inside an APK or JAR) and needs to know what it does."
+---
+''',
     "agent/discovery_gate.go": '''package agent
 
 // MinDiscoveryWordlistEntries enforces a real wordlist run (at least 50 entries)
@@ -272,6 +277,18 @@ class Watch(unittest.TestCase):
         self.assertIn("### Discovery gate", report)
         for f in findings:
             self.assertIn(f["fact"], report)
+
+    def test_the_ghidra_skill_s_artifacts_are_read_and_checked_against_the_decoy(self):
+        facts = watch.extract(make_artex(os.path.join(self.tmp, "g")))
+        self.assertEqual(facts["tools.ghidra_artifacts"]["value"],
+                         ["ELF", "PE", "Mach-O", ".so/.dll inside an APK or JAR"])
+        findings = self.check(changes={"skills/ghidra/SKILL.md": [("(ELF, PE, Mach-O,", "(ELF, Mach-O,")]})
+        got = self.by_fact(findings)
+        self.assertEqual(got[("removed", "tools.ghidra_artifacts")]["was"], "PE")
+        self.assertIn("not PE", got[("gap", "tools.ghidra_artifacts")]["now"])
+        findings, _, _ = watch.check(make_artex(os.path.join(self.tmp, "no-ghidra"), drop=("skills/ghidra/SKILL.md",)),
+                                     self.baseline)
+        self.assertIn("ghidra skill is gone", self.by_fact(findings)[("gap", "tools.ghidra_artifacts")]["now"])
 
     def test_a_user_agent_set_on_the_opening_probe_is_read(self):
         fp = "server/target_fingerprint.go"

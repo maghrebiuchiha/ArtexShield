@@ -36,7 +36,8 @@ from typing import Any, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tests")]
 
-from artex_shield import Config, Shield, make_canaries, make_honeytokens  # noqa: E402
+from artex_shield import (Config, Shield, debug_build_html, debug_build_js,  # noqa: E402
+                          make_canaries, make_debug_build, make_honeytokens, robots_txt_block)
 from artex_shield import client_check, signatures  # noqa: E402
 
 T0 = 1_800_000_000.0
@@ -446,7 +447,13 @@ def derivations() -> Dict[str, Any]:
         t = make_honeytokens(secret, count)
         honeytokens.append({"secret": secret, "count": count, "api_keys": list(t.api_keys), "users": list(t.users),
                             "passwords": list(t.passwords)})
-    return {"canaries": canaries, "honeytokens": honeytokens}
+    # The decoy debug build, and the exact text each helper plants for it.
+    builds = []
+    for secret in ("a-long-random-secret-you-keep", "s", "Grüße 🔑"):
+        path = make_debug_build(secret)
+        builds.append({"secret": secret, "path": path, "robots": robots_txt_block([path]),
+                       "html": debug_build_html(path), "js": debug_build_js(path)})
+    return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds}
 
 
 def record() -> Dict[str, Any]:

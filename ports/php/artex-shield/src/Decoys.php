@@ -40,6 +40,29 @@ final class Decoys
         return "var $name = \"$canary\";";
     }
 
+    /**
+     * A download that does not exist: an unstripped debug build of a Windows agent, the kind of file ARTEX's ghidra
+     * skill takes apart. Mention it only in robots.txt, an HTML comment and the JS bundle; put it in debug_build_paths.
+     */
+    public static function debugBuild(string $secret): string
+    {
+        $d = hash_hmac('sha256', 'debug-build', $secret, true);
+        $version = (2 + ord($d[0]) % 3) . '.' . (ord($d[1]) % 20) . '.' . (ord($d[2]) % 50);
+        return "/downloads/agent-$version-win64-debug-" . bin2hex(substr($d, 3, 4)) . '.zip';
+    }
+
+    /** An HTML comment for a page template, left there for the support team. */
+    public static function debugBuildHtml(string $path): string
+    {
+        return "<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: $path -->";
+    }
+
+    /** A dead constant for a JS bundle, where a debug flag would point at it. */
+    public static function debugBuildJs(string $path, string $name = '__debugBuild'): string
+    {
+        return self::jsTrap($path, $name);
+    }
+
     /** The bytes as a big-endian number, written as $length base-62 digits, least significant first. */
     private static function base62(string $bytes, int $length): string
     {

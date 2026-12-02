@@ -82,6 +82,9 @@ class Config:
     exempt_paths: List[str] = field(default_factory=list)      # these paths and what is under them: never scored
     engagements: List[Engagement] = field(default_factory=list)
     canary_paths: List[str] = field(default_factory=list)      # see make_canaries()
+    # Decoy downloads (see make_debug_build()): fetching one blocks at once,
+    # whatever block_score is.
+    debug_build_paths: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -204,6 +207,8 @@ class Config:
         _prefixes(self.enum_ignore_prefixes, "enum_ignore_prefixes")
         if isinstance(self.honeytokens, str):
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
+        if isinstance(self.debug_build_paths, str):
+            raise ValueError("debug_build_paths must be a list, not one string")
         self.honeytokens = tuple(dict.fromkeys(str(t) for t in self.honeytokens))
         for token in self.honeytokens:
             if len(token) < 12 or any(c.isspace() for c in token):
@@ -324,6 +329,7 @@ class Shield:
         self._enum_skip = _prefixes(self.cfg.enum_ignore_prefixes, "enum_ignore_prefixes")
         self._enum_skip_ext = {str(e).lower().lstrip(".") for e in self.cfg.enum_ignore_extensions}
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
+        self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
@@ -876,6 +882,8 @@ class Shield:
             hits.append(("decoy:canary-path", 100.0, False))
         elif SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
+        if npath in self._builds:                   # worth a block on its own, whatever block_score is
+            hits.append(("decoy:debug-build", max(100.0, cfg.block_score), False))
 
         # Signatures.
         hard = next(((l, p) for rx, p, l in HARD_UA if rx.search(ua)), None)

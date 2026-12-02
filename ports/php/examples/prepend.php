@@ -39,6 +39,7 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
     ];
     if ($secret !== '') {
         $settings['canary_paths'] = ArtexShield\Decoys::canaries($secret);
+        $settings['debug_build_paths'] = [ArtexShield\Decoys::debugBuild($secret)];
         $settings['honeytokens'] = ArtexShield\Decoys::honeytokens($secret);
         $settings['client_check_secret'] = hash_hmac('sha256', 'client-check', $secret);
     }

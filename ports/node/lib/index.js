@@ -25,6 +25,7 @@ module.exports = {
   Shield, Decision, makeConfig, DEFAULTS,
   artexShield, handler, upgradeGuard,
   makeCanaries: decoys.makeCanaries, robotsTxtBlock: decoys.robotsTxtBlock, htmlTrap: decoys.htmlTrap, jsTrap: decoys.jsTrap,
+  makeDebugBuild: decoys.makeDebugBuild, debugBuildHtml: decoys.debugBuildHtml, debugBuildJs: decoys.debugBuildJs,
   makeHoneytokens: decoys.makeHoneytokens, honeytokenJs: decoys.honeytokenJs, honeytokenHtml: decoys.honeytokenHtml,
   clientCheckTag, clientCheckScript: clientCheck.script,
 };

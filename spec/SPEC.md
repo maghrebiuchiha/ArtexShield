@@ -13,6 +13,7 @@ Each of these reads `vectors.json` (and `patterns.json`) from another directory 
  "client_check_script": "(function () { ... PATH ... })();",
  "canaries":      [{"secret": "s", "count": 5, "paths": ["/api/v1/internal/audit-...", ...]}],
  "honeytokens":   [{"secret": "s", "count": 5, "api_keys": [...], "users": [...], "passwords": [...]}],
+ "debug_builds":  [{"secret": "s", "path": "/downloads/agent-...zip", "robots": "...", "html": "<!-- ... -->", "js": "var ..."}],
  "client_ip":     [{"trusted_proxies": [...], "remote": "10.0.0.2", "forwarded_for": "203.0.113.7:44321", "expect": "203.0.113.7"}],
  "client_check_routes": [{"config": {"client_check": true}, "path": "/_artex/check.js", "expect": "script"}],
  "config_errors": [{"config": {"exempt_paths": ["/"]}, "error": "..."}],
@@ -35,7 +36,7 @@ A repeat block's iteration *k* (from 0) runs every template in `steps`, in order
 - `each`: `action` and `hits` for each of the first `m - 1` iterations;
 - `last`: the full decision for the run's final iteration.
 
-`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries` and `honeytokens` are the derivations below, which a port that takes a secret in its settings must reproduce exactly. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
+`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens` and `debug_builds` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` also gives the exact text each planting helper makes for the path. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
 
 Header names are case-insensitive. `query` is the raw query string, without the `?`.
 
@@ -55,7 +56,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
-| `exempt_paths`, `canary_paths` | `[]` | `score_induced` | false |
+| `exempt_paths`, `canary_paths`, `debug_build_paths` | `[]` | `score_induced` | false |
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
@@ -146,6 +147,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | Label | Points | Kind |
 | --- | --- | --- |
 | `decoy:canary-path` | 100 | hard |
+| `decoy:debug-build` (the normalised path is one of `debug_build_paths`, any method) | `max(100, block_score)` | hard |
 | `artex:*`, `tool:*` User-Agent signatures (`hard_ua` in `patterns.json`) | 100 | hard |
 | `decoy:sensitive-file-probe` (dotfiles and keys on sight; dumps and backups on a 404) | 60 | hard |
 | `artex:api-wordlist` (`wordlist_threshold` paths from ARTEX's API wordlist missing within `wordlist_window`) | 60 | hard, from 404s |
@@ -189,6 +191,8 @@ Each text is searched as it is and, if different, after undoing up to two layers
 - User `i`: `["svc-deploy", "admin-legacy", "ops-backup", "staging-admin"][i % 4]`. Users are decoration and are not watched for.
 
 **Canaries** (`make_canaries(secret, count)`): for each `i`, the shape `i % 5` of `/api/v1/internal/audit-{}`, `/admin/legacy-{}/export`, `/api/v2/debug/session-{}`, `/backend/ops-{}/config`, `/api/v1/staff/reports-{}` with `{}` the first 10 hex digits of `HMAC-SHA256(secret, "canary-i")`.
+
+**Debug build** (`make_debug_build(secret)`): with `d = HMAC-SHA256(secret, "debug-build")` (bytes), `/downloads/agent-{2 + d[0] % 3}.{d[1] % 20}.{d[2] % 50}-win64-debug-{h}.zip`, `h` being bytes 3 to 6 of `d` in lower-case hex. What to plant for a path `p`: `robots_txt_block([p])` is `User-agent: *` and `Disallow: p`, each line ending in `\n`; `debug_build_html(p)` is `<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: p -->`; `debug_build_js(p)` is `var __debugBuild = "p";`.
 
 ## Client check
 

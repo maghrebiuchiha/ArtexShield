@@ -22,7 +22,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "src"))
-from artex_shield import make_canaries  # noqa: E402
+from artex_shield import make_canaries, make_debug_build  # noqa: E402
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8085").rstrip("/")
 SECRET = os.environ.get("ARTEX_SHIELD_CANARY_SECRET", "")
@@ -71,6 +71,10 @@ if canaries:
     expect(f"a canary path is a block ({status})", status == 403 and body.startswith("Request blocked. Reference: "))
     status, _, body = fetch("/", "203.0.113.30")
     expect(f"and the page is not served to that address again ({status})", status == 403 and "A static site" not in body)
+    # The decoy debug build, from the same secret: a file nginx would answer 404 for, decided before that.
+    status, _, body = fetch(make_debug_build(SECRET), "203.0.113.31")
+    expect(f"the decoy debug build is a block ({status})",
+           status == 403 and body.startswith("Request blocked. Reference: "))
 
 status, _, body = fetch("/", "203.0.113.40", {"User-Agent": "sqlmap/1.8.4#stable"})
 expect(f"a scanner gets no page ({status})", status == 403 and "A static site" not in body)

@@ -7,7 +7,8 @@ import os
 import unittest
 from datetime import datetime, timezone
 
-from artex_shield import Config, Engagement, Shield, client_check, make_canaries, make_honeytokens
+from artex_shield import (Config, Engagement, Shield, client_check, debug_build_html, debug_build_js, make_canaries,
+                          make_debug_build, make_honeytokens, robots_txt_block)
 
 SPEC_DIR = os.environ.get("ARTEX_SPEC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spec")
 SPEC = os.path.join(SPEC_DIR, "vectors.json")      # ARTEX_SPEC: another spec/ directory
@@ -169,6 +170,10 @@ class Vectors(unittest.TestCase):
             t = make_honeytokens(item["secret"], item["count"])
             self.assertEqual((list(t.api_keys), list(t.users), list(t.passwords)),
                              (item["api_keys"], item["users"], item["passwords"]))
+        for item in self.data["debug_builds"]:
+            path = make_debug_build(item["secret"])
+            self.assertEqual((path, robots_txt_block([path]), debug_build_html(path), debug_build_js(path)),
+                             (item["path"], item["robots"], item["html"], item["js"]))
 
     def test_pattern_probes(self):
         from artex_shield import signatures as sig

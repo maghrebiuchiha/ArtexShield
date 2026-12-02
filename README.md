@@ -212,12 +212,14 @@ Each port's own tests are listed in its README.
 ## Quick start
 
 ```python
-from artex_shield import Shield, Config, ShieldWSGI, make_canaries
+from artex_shield import Shield, Config, ShieldWSGI, make_canaries, make_debug_build
 
 canaries = make_canaries("a-long-random-secret-you-keep")
+build = make_debug_build("a-long-random-secret-you-keep")
 shield = Shield(Config(
     mode="monitor",                      # log only; switch to "enforce" after a week of clean logs
     canary_paths=canaries,
+    debug_build_paths=[build],           # a decoy download (see "Plant the decoys")
     trusted_proxies=["10.0.0.0/8"],      # only if you sit behind your own proxy or load balancer
     exempt_paths=["/healthz"],
 ))
@@ -416,14 +418,18 @@ Settings are the ones above in snake_case, plus `canary_secret` and `honeytoken_
 ## Plant the decoys
 
 ```python
-from artex_shield import robots_txt_block, html_trap, js_trap
+from artex_shield import robots_txt_block, html_trap, js_trap, debug_build_html, debug_build_js
 
-robots_txt_block(canaries)   # append to robots.txt
-html_trap(canaries[1])       # paste into your base template
-js_trap(canaries[0])         # paste into a JS file that ships in your bundle
+robots_txt_block(canaries + [build])   # append to robots.txt
+html_trap(canaries[1])                 # paste into your base template
+debug_build_html(build)                # the same template
+js_trap(canaries[0])                   # paste into a JS file that ships in your bundle
+debug_build_js(build)                  # the same file
 ```
 
 Always list canaries in `robots.txt` so well-behaved crawlers stay out of them. Change the secret and the canaries change with it.
+
+The decoy debug build is a download that does not exist: `make_debug_build(secret)` gives a path such as `/downloads/agent-3.9.4-win64-debug-08e652bc.zip`, an unstripped Windows build with symbols, which is what ARTEX's ghidra skill takes apart for endpoints, keys and debug flags (`skills/ghidra/SKILL.md`). Put it in `debug_build_paths` and mention it only where a person never looks: robots.txt, an HTML comment and your JS bundle. Fetching it, with any method, blocks the address at once, whatever `block_score` is. Never link to it where people click. Each port has the same helpers: `makeDebugBuild`, `debugBuildHtml` and `debugBuildJs` in Node, `Decoys::debugBuild`, `debugBuildHtml` and `debugBuildJs` in PHP, `decoys.debug_build`, `debug_build_html` and `debug_build_js` in OpenResty. The WordPress plugin plants it with the canaries, and `artex-shield-proxy --print-decoys`, `ports/php/examples/decoys.php` and OpenResty's `decoys()` print it, all from the canary secret.
 
 ### Credential honeytokens
 
@@ -473,6 +479,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Signal | Points | Repeats |
 | --- | --- | --- |
 | Canary path | 100 | every hit |
+| Decoy debug build (a download listed only in robots.txt, an HTML comment and your JS bundle) | the block score | every hit |
 | Honeytoken (a planted fake API key or password) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |

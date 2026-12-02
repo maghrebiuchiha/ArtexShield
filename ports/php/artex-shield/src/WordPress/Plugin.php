@@ -90,6 +90,7 @@ final class Plugin
         ];
         if ($secret !== '') {
             $options['canary_paths'] = Decoys::canaries($secret);
+            $options['debug_build_paths'] = [Decoys::debugBuild($secret)];
             if ($s['honeytokens']) {
                 $options['honeytokens'] = Decoys::honeytokens($secret);
             }
@@ -153,7 +154,8 @@ final class Plugin
         return Guard::reply($d);
     }
 
-    /** Canaries in robots.txt and the page, honeytokens in a comment and a script, the check's tag. */
+    /** Canaries and the decoy debug build in robots.txt and the page, honeytokens in a comment and a script, the
+     * check's tag. */
     private static function plant(): void
     {
         $s = self::settings();
@@ -163,10 +165,12 @@ final class Plugin
         }
         if ($s['decoys']) {
             $canaries = Decoys::canaries($secret);
-            add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n" . Decoys::robotsTxtBlock($canaries), 99);
-            add_action('wp_footer', static function () use ($canaries, $s, $secret): void {
-                echo Decoys::htmlTrap($canaries[0]), "\n";
-                $script = Decoys::jsTrap($canaries[1]);
+            $build = Decoys::debugBuild($secret);
+            add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n"
+                . Decoys::robotsTxtBlock([...$canaries, $build]), 99);
+            add_action('wp_footer', static function () use ($canaries, $build, $s, $secret): void {
+                echo Decoys::htmlTrap($canaries[0]), "\n", Decoys::debugBuildHtml($build), "\n";
+                $script = Decoys::jsTrap($canaries[1]) . "\n" . Decoys::debugBuildJs($build);
                 if ($s['honeytokens']) {
                     $tokens = Decoys::honeytokens($secret);
                     echo Decoys::honeytokenHtml($tokens), "\n";

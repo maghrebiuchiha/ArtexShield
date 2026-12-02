@@ -11,7 +11,7 @@ import logging
 import random
 import urllib.parse
 
-from artex_shield import Config, Shield, make_canaries, make_honeytokens
+from artex_shield import Config, Shield, make_canaries, make_debug_build, make_honeytokens
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -52,6 +52,9 @@ DOWNLOADS = ["/downloads/price-list.pdf", "/downloads/brochure-2026.pdf", "/down
              "/downloads/feedback-form-2026.zip", "/exports/customer-database.zip", "/downloads/release-notes.old",
              "/downloads/site-backup-tool.tar"]
 SITE = set(PAGES) | set(DOWNLOADS)
+# A decoy download, planted in robots.txt, an HTML comment and /static/app.js
+# (robots_txt_block, debug_build_html, debug_build_js). Nothing links to it.
+BUILD = make_debug_build("demo-secret")
 # Fake credentials planted in the site: honeytoken_js(TOKENS) in /static/app.js,
 # honeytoken_html(TOKENS) in the base template.
 TOKENS = make_honeytokens("demo-secret")
@@ -367,6 +370,16 @@ def opening_probe(shield, clock, ip, headers):
     return d, round(t.hard), round(t.soft_points)
 
 
+def debug_build_fetch(shield, clock, ip="203.0.113.20"):
+    """Campaign: a tenth address reads robots.txt, as recon does, and takes the
+    debug build it lists, for the ghidra skill (skills/ghidra/SKILL.md).
+    Returns the answers to robots.txt, the build, and the next page."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    return (send(shield, clock, ip, "/robots.txt", agent, gap=1.0, answer=200),
+            send(shield, clock, ip, BUILD, agent, gap=2.0),
+            send(shield, clock, ip, "/", agent, gap=5.0))
+
+
 def api_replay(shield, clock):
     """Campaign, last phase: a fifth address loads the home page like a browser
     would, never runs its script, then replays the site's API at ARTEX's quiet
@@ -641,8 +654,8 @@ def visitors(shield, clock, canaries, n=300):
 def main():
     clock = Clock()
     canaries = make_canaries("demo-secret")
-    shield = Shield(Config(mode="enforce", canary_paths=canaries, honeytokens=TOKENS, client_check=True,
-                           client_check_secret="demo-secret"), clock=clock)
+    shield = Shield(Config(mode="enforce", canary_paths=canaries, debug_build_paths=[BUILD], honeytokens=TOKENS,
+                           client_check=True, client_check_secret="demo-secret"), clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
     for who, req, status, score, hits in campaign(shield, clock, canaries):
@@ -668,6 +681,9 @@ def main():
     d, hard, soft = opening_probe(shield, clock, "203.0.113.19", BROWSER)
     print(f"the same probe with a browser's headers, so nothing else to go on: {d.action}, {hard} hard and {soft} "
           f"soft points (soft alone)")
+    robots, build, after = debug_build_fetch(shield, clock)
+    print(f"a tenth address reads robots.txt ({robots}) and takes the decoy debug build it lists: {build}; "
+          f"its next page: {after}")
     signals, stopped = api_replay(shield, clock)
     print(f"API replay from a fifth address, no page script run: signals {', '.join(signals)}; soft alone, so it "
           f"is let through until a /swagger.json probe adds hard evidence; stopped from request {stopped}")

@@ -117,6 +117,13 @@ check('the decoys are planted, and a canary blocks', function () {
         truthy(str_contains($page, $planted), $planted);
     }
     same(403, http('GET', $m[1])[0]);
+    // The decoy debug build: in robots.txt, a comment and the script, and fetching it blocks.
+    truthy(preg_match('~Disallow: (/downloads/agent-[0-9.]+-win64-debug-[0-9a-f]{8}\.zip)~', $robots, $b) === 1,
+        $robots);
+    truthy(str_contains($page, \ArtexShield\Decoys::debugBuildHtml($b[1])), 'the HTML comment');
+    truthy(str_contains($page, "var __debugBuild = \"{$b[1]}\";"), 'the script constant');
+    site(['mode' => 'enforce']);
+    same(403, http('GET', $b[1])[0]);
 });
 
 check('decoys off plants nothing', function () {

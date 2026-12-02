@@ -33,6 +33,7 @@ final class Shield
     private array $trusted;
     private array $allowed;
     private array $canaries = [];
+    private array $builds = [];              // decoy debug builds (normalised paths)
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
     private array $matrixBits = [];          // method -> its bit in a method-matrix record
@@ -62,6 +63,9 @@ final class Shield
         $this->allowed = $nets($this->cfg['allow_cidrs']);
         foreach ($this->cfg['canary_paths'] as $p) {
             $this->canaries[Util::normPath((string) $p)] = true;
+        }
+        foreach ($this->cfg['debug_build_paths'] as $p) {
+            $this->builds[Util::normPath((string) $p)] = true;
         }
         foreach ($this->cfg['tls_denylist'] as $v) {
             $this->tlsDeny[Py::lower((string) $v)] = true;
@@ -759,6 +763,9 @@ final class Shield
             $hits[] = ['decoy:canary-path', 100.0, false];
         } elseif (Signatures::search($sig['sensitive_paths'], $npath)) {
             $hits[] = ['decoy:sensitive-file-probe', 60.0, false];
+        }
+        if (isset($this->builds[$npath])) {                  // worth a block on its own, whatever block_score is
+            $hits[] = ['decoy:debug-build', max(100.0, (float) $this->cfg['block_score']), false];
         }
         $hard = null;
         foreach ($sig['hard_ua'] as [$rx, $points, $label]) {

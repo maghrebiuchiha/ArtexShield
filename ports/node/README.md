@@ -69,7 +69,7 @@ Two settings are Node's own:
 
 ## The decoy helpers
 
-`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret.
+`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret.
 
 ## Using the shield directly
 

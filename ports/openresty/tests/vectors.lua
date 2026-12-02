@@ -237,6 +237,11 @@ t.check("canary and honeytoken derivations", function()
         local tokens = decoys.honeytokens(item.secret, item.count)
         t.same({item.api_keys, item.users, item.passwords}, {tokens.api_keys, tokens.users, tokens.passwords})
     end
+    for _, item in ipairs(data.debug_builds) do
+        local p = decoys.debug_build(item.secret)
+        t.same({item.path, item.robots, item.html, item.js},
+            {p, decoys.robots_txt_block({p}), decoys.debug_build_html(p), decoys.debug_build_js(p)})
+    end
 end)
 
 t.check("the client check script", function()

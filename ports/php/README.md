@@ -14,6 +14,7 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 - **Feedback from WordPress.** At shutdown, the status and `Content-Type` WordPress answered with go back to the shield. That is how 404s count as guessing, and how the client check knows who loaded pages.
 - **Decoys.** The plugin plants them itself:
   - canary paths in `robots.txt`, a hidden link and a dead JS constant in the footer;
+  - a decoy debug build in `robots.txt`, an HTML comment and the same script: fetching it blocks at once;
   - with honeytokens on, a fake staging login in an HTML comment and a fake API key in a script;
   - with the client check on, its `<script>` tag in the head.
 - **The client check's endpoints** (`/_artex/check.js` and `/_artex/check`) are answered by the plugin.
@@ -68,7 +69,7 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | Variable | Setting |
 | --- | --- |
 | `ARTEX_SHIELD_MODE` | `monitor` (the default) or `enforce` |
-| `ARTEX_SHIELD_SECRET` | a long random string you keep; it decides the canaries, the fake credentials and the client check's key |
+| `ARTEX_SHIELD_SECRET` | a long random string you keep; it decides the canaries, the decoy debug build, the fake credentials and the client check's key |
 | `ARTEX_SHIELD_TRUSTED_PROXIES`, `ARTEX_SHIELD_ALLOW_CIDRS`, `ARTEX_SHIELD_EXEMPT_PATHS` | lists, separated by commas or spaces |
 | `ARTEX_SHIELD_CLIENT_CHECK` | `1` to turn on the client check |
 | `ARTEX_SHIELD_DATA_DIR` | where scores and blocks are kept, shared by every PHP worker; by default a directory in the system's temporary directory |
@@ -84,7 +85,7 @@ PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_S
 **What it sees.** Only requests PHP handles:
 
 - With a front controller (Laravel, Symfony, Drupal, most frameworks), that is every request. Files the web server serves itself never reach PHP, so their 404s are not counted.
-- The client check's script ends in `.js`, so it needs a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does.
+- The client check's script ends in `.js` and the decoy debug build in `.zip`, so they need a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does. Where the web server answers a missing file itself, fetching the decoy is a plain 404 and blocks no one; the canaries, which have no extension, still work.
 
 **What to plant.** Print it with the same secret:
 

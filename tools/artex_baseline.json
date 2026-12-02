@@ -1,5 +1,5 @@
 {
-  "artex_commit": "8f91643b786eadbdd160a6298e13215b8943b9c8",
+  "artex_commit": "c34299c6cd8ff0e927dae7c9a4c05e3a4400be4a",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -297,6 +297,15 @@
         "whois",
         "xxd",
         "xz-utils"
+      ]
+    },
+    "tools.ghidra_artifacts": {
+      "file": "skills/ghidra/SKILL.md",
+      "value": [
+        "ELF",
+        "PE",
+        "Mach-O",
+        ".so/.dll inside an APK or JAR"
       ]
     },
     "tools.git_clones": {

@@ -23,6 +23,7 @@ final class Config
         'exempt_paths' => [],
         'engagements' => [],
         'canary_paths' => [],
+        'debug_build_paths' => [],
         'enum_404_threshold' => 15,
         'enum_window' => 60.0,
         'rate_limit' => 240,
@@ -159,7 +160,8 @@ final class Config
         if (!($c['soft_cap'] >= 0 && $c['soft_cap'] < $c['throttle_score'])) {
             throw new \InvalidArgumentException('need 0 <= soft_cap < throttle_score');
         }
-        foreach (['trusted_proxies', 'allow_cidrs', 'canary_paths', 'tls_denylist', 'enum_ignore_extensions'] as $name) {
+        foreach (['trusted_proxies', 'allow_cidrs', 'canary_paths', 'debug_build_paths', 'tls_denylist',
+                     'enum_ignore_extensions'] as $name) {
             if (is_string($c[$name])) {
                 throw new \InvalidArgumentException("$name must be a list, not one string");
             }

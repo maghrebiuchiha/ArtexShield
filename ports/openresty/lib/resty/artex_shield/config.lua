@@ -28,6 +28,7 @@ local DEFAULTS = {
     exempt_paths = list(),
     engagements = list(),
     canary_paths = list(),
+    debug_build_paths = list(),
     enum_404_threshold = 15,
     enum_window = 60,
     rate_limit = 240,
@@ -262,7 +263,8 @@ function _M.make(options)
     if not (c.soft_cap >= 0 and c.soft_cap < c.throttle_score) then
         fail("need 0 <= soft_cap < throttle_score")
     end
-    for _, name in ipairs({"trusted_proxies", "allow_cidrs", "canary_paths", "tls_denylist", "enum_ignore_extensions"}) do
+    for _, name in ipairs({"trusted_proxies", "allow_cidrs", "canary_paths", "debug_build_paths", "tls_denylist",
+                           "enum_ignore_extensions"}) do
         check_list(c, name)
     end
     for _, name in ipairs({"trusted_proxies", "allow_cidrs"}) do

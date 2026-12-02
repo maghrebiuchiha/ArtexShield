@@ -23,7 +23,7 @@ import urllib.parse
 from unittest import mock
 
 import artex_shield
-from artex_shield import Config, Shield, make_honeytokens
+from artex_shield import Config, Shield, debug_build_html, debug_build_js, make_debug_build, make_honeytokens
 from artex_shield.proxy import Proxy, Settings, _connection_cap, _host_port, load_settings, main
 
 from test_vectors import Runner, body as vector_body, load
@@ -1078,10 +1078,18 @@ class Configuration(unittest.TestCase):
         finally:
             root.handlers[:], root.level = handlers, level
         text = out.getvalue()
-        tokens = make_honeytokens("hs")
+        tokens, build = make_honeytokens("hs"), make_debug_build("cs")
         for snippet in ("Disallow: /api/v1/internal/audit-", tokens.api_keys[0], tokens.passwords[1],
-                        '<script src="/_artex/check.js" async></script>'):
+                        '<script src="/_artex/check.js" async></script>', f"Disallow: {build}\n",
+                        debug_build_html(build), debug_build_js(build)):
             self.assertIn(snippet, text)
+
+    def test_the_canary_secret_also_makes_the_decoy_debug_build(self):
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs"})
+        self.assertEqual(s.shield.debug_build_paths, [make_debug_build("cs")])
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs",
+                               "ARTEX_SHIELD_DEBUG_BUILD_PATHS": "/downloads/mine.zip"})
+        self.assertEqual(s.shield.debug_build_paths, ["/downloads/mine.zip"])
 
     def test_the_command_line_wins(self):
         s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_MODE": "enforce"},

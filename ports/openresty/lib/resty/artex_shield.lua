@@ -72,6 +72,9 @@ function _M.configure(settings)
     if edge.canary_secret and options.canary_paths == nil then
         options.canary_paths = decoys.canaries(tostring(edge.canary_secret), edge.canary_count or 3)
     end
+    if edge.canary_secret and options.debug_build_paths == nil then
+        options.debug_build_paths = {decoys.debug_build(tostring(edge.canary_secret))}
+    end
     honeytoken_set = nil
     if edge.honeytoken_secret then
         honeytoken_set = decoys.honeytokens(tostring(edge.honeytoken_secret), edge.honeytoken_count or 2)
@@ -336,15 +339,32 @@ end
 -- artex-shield-proxy --print-decoys prints it.
 function _M.decoys()
     local cfg, out = _M.shield().cfg, {}
-    local canaries = cfg.canary_paths
-    if canaries[1] then
+    local canaries, builds = cfg.canary_paths, cfg.debug_build_paths
+    if canaries[1] or builds[1] then
+        local all = {}
+        for _, p in ipairs(canaries) do
+            all[#all + 1] = p
+        end
+        for _, p in ipairs(builds) do
+            all[#all + 1] = p
+        end
         out[#out + 1] = "# robots.txt: add these lines"
-        out[#out + 1] = decoys.robots_txt_block(canaries)
+        out[#out + 1] = decoys.robots_txt_block(all)
+    end
+    if canaries[1] then
         out[#out + 1] = "# HTML: a link no visitor sees, for your page template"
         out[#out + 1] = decoys.html_trap(canaries[1])
         out[#out + 1] = ""
         out[#out + 1] = "# JavaScript: a dead constant, for your bundle"
         out[#out + 1] = decoys.js_trap(canaries[#canaries])
+        out[#out + 1] = ""
+    end
+    if builds[1] then
+        out[#out + 1] = "# HTML: a comment pointing at the decoy debug build, for your page template"
+        out[#out + 1] = decoys.debug_build_html(builds[1])
+        out[#out + 1] = ""
+        out[#out + 1] = "# JavaScript: the same, as a dead constant for your bundle"
+        out[#out + 1] = decoys.debug_build_js(builds[1])
         out[#out + 1] = ""
     end
     if honeytoken_set then

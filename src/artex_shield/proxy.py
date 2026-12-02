@@ -45,8 +45,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, M
 
 from .client_check import tag as client_check_tag
 from .core import Config, Engagement, Shield
-from .decoys import (Honeytokens, honeytoken_html, honeytoken_js, html_trap, js_trap, make_canaries, make_honeytokens,
-                     robots_txt_block)
+from .decoys import (Honeytokens, debug_build_html, debug_build_js, honeytoken_html, honeytoken_js, html_trap, js_trap,
+                     make_canaries, make_debug_build, make_honeytokens, robots_txt_block)
 from .middleware import _reply
 from .util import _in_nets
 
@@ -161,6 +161,8 @@ def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytok
     count = int(kw.pop("canary_count", 3))
     if secret and "canary_paths" not in kw:
         kw["canary_paths"] = make_canaries(str(secret), count)
+    if secret and "debug_build_paths" not in kw:
+        kw["debug_build_paths"] = [make_debug_build(str(secret))]
     secret = kw.pop("honeytoken_secret", None)
     count = int(kw.pop("honeytoken_count", 2))
     tokens = make_honeytokens(str(secret), count) if secret else None
@@ -1017,11 +1019,16 @@ def decoys(settings: Settings) -> str:
     """What to plant on the site for the decoys these settings watch for. A
     site behind the proxy may not be Python, so it cannot call the helpers."""
     cfg, tokens, out = settings.shield, getattr(settings, "honeytoken_set", None), []
-    canaries = list(cfg.canary_paths)
+    canaries, builds = list(cfg.canary_paths), list(cfg.debug_build_paths)
+    if canaries or builds:
+        out += ["# robots.txt: add these lines", robots_txt_block(canaries + builds)]
     if canaries:
-        out += ["# robots.txt: add these lines", robots_txt_block(canaries),
-                "# HTML: a link no visitor sees, for your page template", html_trap(canaries[0]), "",
+        out += ["# HTML: a link no visitor sees, for your page template", html_trap(canaries[0]), "",
                 "# JavaScript: a dead constant, for your bundle", js_trap(canaries[-1]), ""]
+    if builds:
+        out += ["# HTML: a comment pointing at the decoy debug build, for your page template",
+                debug_build_html(builds[0]), "",
+                "# JavaScript: the same, as a dead constant for your bundle", debug_build_js(builds[0]), ""]
     if tokens is not None:
         out += ["# JavaScript: fake credentials, for your bundle", honeytoken_js(tokens, 0), "",
                 "# HTML: a comment with fake credentials, for your page template", honeytoken_html(tokens, 1), ""]

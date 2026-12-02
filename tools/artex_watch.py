@@ -48,6 +48,7 @@ DOCKERFILE = "Dockerfile"
 WORDLIST = "skills/api-recon/wordlists/api.txt"
 FINGERPRINT = "server/target_fingerprint.go"
 GATE = "agent/discovery_gate.go"
+GHIDRA = "skills/ghidra/SKILL.md"
 GO_DEFAULT_UA = "Go-http-client/1.1"     # what Go's net/http sends when a request sets no User-Agent
 
 # Code that would hide a browser's automation from the page (and so from a
@@ -332,6 +333,11 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
         "func FingerprintTarget, probeHeadThenGet and allowFingerprintExtraProbes")
     put("ua.fingerprint", FINGERPRINT, fp.get("user_agent"), "func (s *Server) FingerprintTarget")
 
+    ghidra = _read(root, GHIDRA) or ""
+    m = re.search(r'^description:.*?compiled artifact \(([^)]*)\)', ghidra, re.M)
+    put("tools.ghidra_artifacts", GHIDRA, m and [a.strip() for a in m.group(1).split(",")],
+        "the compiled artifacts in the skill's description")
+
     gate = _gate_facts(_read(root, GATE) or "")
     put("gate.wordlist_min", GATE, gate.get("wordlist_min"), "const MinDiscoveryWordlistEntries")
     put("gate.checks", GATE, gate.get("checks"), "the json fields of type DiscoveryArtifact")
@@ -400,6 +406,15 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
         gap("Probe sequences", "probe.fingerprint_timeouts", FINGERPRINT,
             f"the opening probe may now take {whole:g} s, longer than Config.opening_probe_window "
             f"({cfg_.opening_probe_window:g} s)")
+    artifacts = facts.get("tools.ghidra_artifacts", {}).get("value")
+    if isinstance(artifacts, Missing):
+        gap("Tools ARTEX installs", "tools.ghidra_artifacts", GHIDRA,
+            "ARTEX's ghidra skill is gone or no longer says what it takes apart: the decoy debug build still blocks "
+            "whoever fetches it, but a Windows build is no longer what ARTEX is told to go after")
+    elif artifacts is not None and "PE" not in artifacts:
+        gap("Tools ARTEX installs", "tools.ghidra_artifacts", GHIDRA,
+            f"ARTEX's ghidra skill now takes {', '.join(artifacts)}, not PE: the decoy debug build "
+            f"(decoys.make_debug_build, a Windows build) is no longer the kind of file it goes after")
     least = value("gate.wordlist_min")
     if least is not None and least < cfg_.wordlist_threshold:
         gap("Discovery gate", "gate.wordlist_min", GATE,

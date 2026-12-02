@@ -44,6 +44,29 @@ def js_trap(canary: str, name: str = "__legacyApi") -> str:
     return f'var {name} = "{canary}";'
 
 
+# ---- a decoy debug build ----------------------------------------------------
+def make_debug_build(secret: str) -> str:
+    """A download that does not exist, derived from a secret you keep: an
+    unstripped debug build of a Windows agent, the kind of compiled artifact
+    ARTEX's ghidra skill takes apart for endpoints, keys and debug flags
+    (skills/ghidra/SKILL.md). Mention it only where a person never looks:
+    robots.txt (robots_txt_block), an HTML comment (debug_build_html) and your
+    JS bundle (debug_build_js). Put it in Config.debug_build_paths: fetching
+    it blocks at once."""
+    d = hmac.new(secret.encode(), b"debug-build", hashlib.sha256).digest()
+    return f"/downloads/agent-{2 + d[0] % 3}.{d[1] % 20}.{d[2] % 50}-win64-debug-{d[3:7].hex()}.zip"
+
+
+def debug_build_html(path: str) -> str:
+    """An HTML comment for your page template, left there for the support team."""
+    return f"<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: {path} -->"
+
+
+def debug_build_js(path: str, name: str = "__debugBuild") -> str:
+    """A dead constant for your JS bundle, where a debug flag would point at it."""
+    return js_trap(path, name)
+
+
 # ---- credential honeytokens -------------------------------------------------
 _BASE62 = string.digits + string.ascii_uppercase + string.ascii_lowercase
 # Names for the fake accounts. They are decoration: a username is not secret

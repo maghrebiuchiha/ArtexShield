@@ -20,6 +20,7 @@ const DEFAULTS = {
   exemptPaths: [],
   engagements: [],
   canaryPaths: [],
+  debugBuildPaths: [],
   enum404Threshold: 15,
   enumWindow: 60,
   rateLimit: 240,
@@ -129,6 +130,7 @@ function makeConfig(options = {}) {
   c.trustedProxies = list(c.trustedProxies, "trustedProxies");
   c.allowCidrs = list(c.allowCidrs, "allowCidrs");
   c.canaryPaths = list(c.canaryPaths, "canaryPaths");
+  c.debugBuildPaths = list(c.debugBuildPaths, "debugBuildPaths");
   c.tlsDenylist = list(c.tlsDenylist, "tlsDenylist");
   c.enumIgnoreExtensions = list(c.enumIgnoreExtensions, "enumIgnoreExtensions");
   c.engagements = list(c.engagements, "engagements").map((e) => {
