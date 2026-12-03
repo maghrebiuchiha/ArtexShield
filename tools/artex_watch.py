@@ -594,7 +594,8 @@ def report(findings: List[Dict[str, Any]], artex_commit: str, baseline_commit: s
               "2. Change the shield where it no longer covers ARTEX, with a test, and check that "
               "`python examples/simulate.py` still reports 0 legitimate requests stopped.",
               "3. Record the new state: `git clone --depth 1 " + ARTEX_URL + " /tmp/artex && "
-              "python tools/artex_watch.py baseline --artex /tmp/artex`, and commit `tools/artex_baseline.json`.",
+              "python tools/artex_watch.py baseline --artex /tmp/artex`, put its commit in the line under README.md's "
+              "ARTEX table, and commit both.",
               "", "This issue is updated when the findings change and closed when none are left."]
     return "\n".join(lines) + "\n"
 

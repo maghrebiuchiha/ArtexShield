@@ -1,5 +1,5 @@
 {
-  "artex_commit": "c34299c6cd8ff0e927dae7c9a4c05e3a4400be4a",
+  "artex_commit": "fdc6e5a614316193369d54a776c3c1728afe901c",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -59,7 +59,7 @@
     },
     "pacing.backoff_source": {
       "file": "egress/egress.go",
-      "value": "sha256:425bf4cc26eb28bf"
+      "value": "sha256:f3da60bc92c4577d"
     },
     "pacing.jitter_source": {
       "file": "egress/egress.go",

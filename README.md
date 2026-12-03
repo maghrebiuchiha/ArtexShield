@@ -173,6 +173,14 @@ Soft signals cannot stop a request on their own, however many fire or however lo
 | On 429 it honours `Retry-After`, and gives up when the wait exceeds 10, 30 or 60 s | `egress/egress.go` | Throttle replies always ask for at least 120 s; clients that keep coming anyway escalate to a block |
 | Probes API docs, admin and debug routes | skills, prompts | Scored only when your app answers 404, so routes you really serve cost nobody anything |
 | Browser disguise from Go and Python clients | recorded MITM proxy, scripts | Browser User-Agent without `Accept-Language` is flagged |
+| Runs its API recon wordlist (126 paths) and must try at least 50 of them before it may call a site's routes exhausted | `skills/api-recon/wordlists/api.txt`, `agent/discovery_gate.go` | 8 paths from the list that your site answers 404 to within 10 minutes score 60, hard (`artex:api-wordlist`). Paths you serve never count |
+| Runs an HTTP method matrix (GET, POST, PUT, PATCH, DELETE, OPTIONS) on every route it finds | `agent/discovery_gate.go` | 4 methods on one path within 5 minutes, most answered 404, 405 or 501, score 40, hard (`behavior:method-matrix`). Methods your app answered there and CORS preflights never count |
+| Looks for parameters each route takes, from your JS and live traffic, then by trying more | `agent/discovery_gate.go`, `skills/api-recon/SKILL.md` | 12 names on one path within 10 minutes that your own pages never send score 40, hard (`behavior:parameter-guessing`). Tracking tags, cache-busters and searches never count |
+| Opening probe when the goal mentions a CTF or a console: the target, then `HEAD` on `/login`, `/signup`, `/app` and `/docs` inside 4 s, with Go's User-Agent | `server/target_fingerprint.go` | Recognised within 10 s: 40 points, soft alone, hard with any other signal (`artex:opening-probe`), so as ARTEX sends it, it is throttled at once |
+| Takes apart compiled artifacts it downloads (ELF, PE, Mach-O) with Ghidra, for endpoints, keys and debug flags | `skills/ghidra/SKILL.md` | A decoy debug build of a Windows agent, mentioned only in robots.txt, an HTML comment and your JS bundle: fetching it blocks at once, whatever `block_score` is (`decoy:debug-build`) |
+| Resumes a paused or interrupted task where it left off, days later if need be | `server/engine.go`, `server/task_control.go`, `agent/planner.go` | An address's blocks are remembered for a week after the last one ends, also once its track is gone, so the resumed campaign gets the doubled block |
+
+Checked against ARTEX at [`fdc6e5a61431`](https://github.com/BaaRai/ARTEX/tree/fdc6e5a614316193369d54a776c3c1728afe901c) (3 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
 
 ## Keeping up with ARTEX
 
@@ -185,14 +193,14 @@ This shield is only as good as its reading of ARTEX, and ARTEX changes. `.github
   - every path in the API recon wordlist (`skills/api-recon/wordlists/api.txt`);
   - the discovery gate (`agent/discovery_gate.go`): how many wordlist entries a worker must run, the checks it must record, and the methods of its method matrix;
   - the opening probe (`server/target_fingerprint.go`): the paths it tries, in order, the requests it makes for each (a `HEAD`, then a `GET` only after a 405), what turns it on, and its time limits;
-  - the tools the Dockerfile installs, and whether the browser runs headless or hides `navigator.webdriver`.
+  - the tools the Dockerfile installs, the compiled artifacts the ghidra skill takes apart (`skills/ghidra/SKILL.md`), and whether the browser runs headless or hides `navigator.webdriver`.
 
   Code the shield depends on but cannot reduce to a value (the backoff, the jitter, the endpoint extraction, the probe) is compared by a hash of its source.
-- **Does the shield still cover it?** Each User-Agent must match a signature, each pacing profile must trip the flood or cadence sensor and give up before the shield's `Retry-After`, ARTEX's current harvest rules must still pick up every canary shape, the copy of the API wordlist in `signatures.py` must hold exactly the paths ARTEX's does, a worker must still need at least as many wordlist entries as the wordlist sensor counts, its method matrix must still be methods the method-matrix sensor counts, enough of them to fire it, and the opening probe must still be a GET, then a HEAD on each of the four paths the opening-probe sensor waits for, finished inside its window.
+- **Does the shield still cover it?** Each User-Agent must match a signature, each pacing profile must trip the flood or cadence sensor and give up before the shield's `Retry-After`, ARTEX's current harvest rules must still pick up every canary shape, the copy of the API wordlist in `signatures.py` must hold exactly the paths ARTEX's does, a worker must still need at least as many wordlist entries as the wordlist sensor counts, its method matrix must still be methods the method-matrix sensor counts, enough of them to fire it, the opening probe must still be a GET, then a HEAD on each of the four paths the opening-probe sensor waits for, finished inside its window, and the ghidra skill must still take Windows (PE) binaries, as the decoy debug build is one.
 
 If anything changed, it opens one issue labelled `artex-drift` that lists exactly what: each changed value before and after, each wordlist path or tool added or removed, each gap, and a link to the upstream diff. The issue is updated when the findings change, left alone while they stay the same, and closed when none are left. If ARTEX cannot be cloned at all, that is reported too.
 
-Once the shield is adjusted, record the new state and commit it:
+Once the shield is adjusted, record the new state, put its commit in the line under the table above (the tests check that they match), and commit both:
 
 ```bash
 git clone --depth 1 https://github.com/BaaRai/ARTEX /tmp/artex

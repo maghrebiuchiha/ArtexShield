@@ -30,7 +30,9 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - Tests: `python -W error -m unittest discover -s tests`
 - Simulation: `python examples/simulate.py`
 - ARTEX drift: `python tools/artex_watch.py check --artex <clone of BaaRai/ARTEX>`; after adapting the shield,
-  `... baseline --artex <clone>` and commit the baseline. A detection built on another ARTEX fact adds that fact
+  `... baseline --artex <clone>`, put its commit in the line under README.md's ARTEX table (tests/test_docs.py
+  checks they match) and commit both. A new ARTEX behaviour the shield answers gets a row in that table, with the
+  ARTEX file it comes from. A detection built on another ARTEX fact adds that fact
   to `extract()` (and, if the shield must cover it, to `coverage()`). When api.txt changes, vendor it again into
   `ARTEX_API_WORDLIST` in signatures.py, with its commit in `ARTEX_API_WORDLIST_SOURCE`, then the Vectors steps
 - Proxy latency: `python examples/bench_proxy.py`; update the numbers in README.md ("What it costs") if the proxy changes

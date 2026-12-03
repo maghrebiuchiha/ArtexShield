@@ -70,3 +70,24 @@ class SetupSteps(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtexTable(unittest.TestCase):
+    """README's table of what ARTEX does names the ARTEX commit it was checked
+    against: the one the weekly check's baseline records."""
+
+    def test_the_commit_under_the_table_is_the_baseline_s(self):
+        import json
+        commit = json.loads(read("tools/artex_baseline.json"))["artex_commit"]
+        table = section(read("README.md"), "What ARTEX does, and how each habit is used")
+        m = re.search(r"Checked against ARTEX at \[`([0-9a-f]{12})`\]\(https://github\.com/BaaRai/ARTEX/tree/([0-9a-f]{40})\)",
+                      table)
+        self.assertIsNotNone(m, "the line naming the commit is missing")
+        self.assertEqual((m.group(1), m.group(2)), (commit[:12], commit))
+
+    def test_every_row_names_an_artex_file(self):
+        table = section(read("README.md"), "What ARTEX does, and how each habit is used")
+        rows = [line.split("|")[1:-1] for line in table.splitlines() if line.startswith("| ") and "---" not in line]
+        self.assertGreater(len(rows), 10)
+        for behaviour, source, defence in rows[1:]:
+            self.assertTrue(source.strip(), behaviour)
