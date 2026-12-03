@@ -45,8 +45,9 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, M
 
 from .client_check import tag as client_check_tag
 from .core import Config, Engagement, Shield
-from .decoys import (Honeytokens, debug_build_html, debug_build_js, honeytoken_html, honeytoken_js, html_trap, js_trap,
-                     make_canaries, make_debug_build, make_honeytokens, robots_txt_block)
+from .decoys import (Honeytokens, Lure, debug_build_html, debug_build_js, honeytoken_html, honeytoken_js, html_trap,
+                     js_trap, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries, make_debug_build,
+                     make_honeytokens, make_lures, robots_txt_block)
 from .middleware import _reply
 from .util import _in_nets
 
@@ -147,12 +148,14 @@ def _when(value: Any) -> datetime:
     return when
 
 
-_DERIVED = {"canary_secret": str, "canary_count": int, "honeytoken_secret": str, "honeytoken_count": int}
+_DERIVED = {"canary_secret": str, "canary_count": int, "honeytoken_secret": str, "honeytoken_count": int,
+            "lure_secret": str}
 
 
-def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytokens]]:
-    """The shield's Config, and the honeytokens made from honeytoken_secret
-    (kept whole, so --print-decoys can plant them)."""
+def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytokens], Optional[Dict[str, Lure]]]:
+    """The shield's Config, and the honeytokens and lures made from
+    honeytoken_secret and lure_secret (kept whole, so --print-decoys can plant
+    them)."""
     kw = dict(values)
     unknown = set(kw) - _SHIELD_KEYS - {"engagements"} - set(_DERIVED)
     if unknown:
@@ -168,6 +171,11 @@ def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytok
     tokens = make_honeytokens(str(secret), count) if secret else None
     if tokens is not None:
         kw["honeytokens"] = list(kw.get("honeytokens", [])) + list(tokens)
+    secret = kw.pop("lure_secret", None)                 # off unless set: one set of credentials per place
+    lures = make_lures(str(secret)) if secret else None
+    if lures is not None:
+        given = kw.get("lure_tokens", {})
+        kw["lure_tokens"] = {**lure_tokens(lures), **given} if isinstance(given, Mapping) else given
     if "engagements" in kw:
         engagements = []
         for e in kw["engagements"]:
@@ -175,7 +183,7 @@ def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytok
                 raise ValueError("each engagement needs exactly reference, cidrs, start and end")
             engagements.append(Engagement(str(e["reference"]), list(e["cidrs"]), _when(e["start"]), _when(e["end"])))
         kw["engagements"] = engagements
-    return Config(**kw), tokens
+    return Config(**kw), tokens, lures
 
 
 def _kind(annotation: str) -> type:
@@ -206,6 +214,11 @@ def _from_env(env: Mapping[str, str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
                 shield[name] = json.loads(raw)
             except ValueError as e:
                 raise ValueError(f"{key} must be a JSON list: {e}") from None
+        elif name == "lure_tokens":
+            try:
+                shield[name] = json.loads(raw)
+            except ValueError as e:
+                raise ValueError(f"{key} must be a JSON object, value to place: {e}") from None
         elif name in _DERIVED:
             shield[name] = _parse_env(raw, _DERIVED[name], key)
         elif name in _SHIELD_KEYS:
@@ -259,9 +272,10 @@ def load_settings(path: Optional[str] = None, env: Optional[Mapping[str, str]] =
     unknown = set(proxy) - _PROXY_KEYS
     if unknown:
         raise ValueError(f"unknown [proxy] settings: {sorted(unknown)}")
-    config, tokens = _shield_config(shield)
+    config, tokens, lures = _shield_config(shield)
     settings = Settings(shield=config, **proxy)
     settings.honeytoken_set = tokens
+    settings.lure_set = lures
     return settings
 
 
@@ -1032,11 +1046,20 @@ def decoys(settings: Settings) -> str:
     if tokens is not None:
         out += ["# JavaScript: fake credentials, for your bundle", honeytoken_js(tokens, 0), "",
                 "# HTML: a comment with fake credentials, for your page template", honeytoken_html(tokens, 1), ""]
+    lures = getattr(settings, "lure_set", None)
+    if lures is not None:
+        out += ["# Lures: fake credentials of their own for each place, so the log says where one was harvested",
+                "# HTML: a comment, for your page template (lure:html-comment)", lure_html(lures), "",
+                "# JavaScript: a dead config object, for your bundle (lure:js-bundle)", lure_js(lures), "",
+                "# robots.txt: add these comment lines (lure:robots-txt)", lure_robots(lures),
+                "# A fake config file: serve it as plain text where a leaked one would sit, for instance",
+                "# /config/production.yml, never under a dot-directory (lure:fake-config)", lure_config(lures)]
     if cfg.client_check:
         out += ["# HTML: the client check, on every page", client_check_tag(cfg.client_check_path.rstrip("/")), ""]
     if not out:
-        return ("# Nothing to plant. Set canary_secret, honeytoken_secret or client_check "
-                "(ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, ARTEX_SHIELD_CLIENT_CHECK).")
+        return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret or client_check "
+                "(ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, ARTEX_SHIELD_LURE_SECRET, "
+                "ARTEX_SHIELD_CLIENT_CHECK).")
     return "\n".join(out).rstrip()
 
 
@@ -1069,7 +1092,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--mode", choices=("monitor", "enforce"))
     ap.add_argument("--check-config", action="store_true", help="print the settings in effect and exit")
     ap.add_argument("--print-decoys", action="store_true",
-                    help="print what to plant on your site (canaries, honeytokens, client check) and exit")
+                    help="print what to plant on your site (canaries, honeytokens, lures, client check) and exit")
     args = ap.parse_args(argv)
     logging.basicConfig(level=os.environ.get("ARTEX_SHIELD_LOG_LEVEL", "INFO").upper(), format="%(message)s",
                         stream=sys.stderr)

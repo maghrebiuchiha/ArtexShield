@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const {
   Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript, makeDebugBuild, debugBuildHtml, debugBuildJs,
-  robotsTxtBlock,
+  robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
 } = require("../lib");
 const ip = require("../lib/ip");
 
@@ -191,6 +191,16 @@ test("canary and honeytoken derivations", () => {
     const p = makeDebugBuild(item.secret);
     assert.deepStrictEqual([p, robotsTxtBlock([p]), debugBuildHtml(p), debugBuildJs(p)],
       [item.path, item.robots, item.html, item.js]);
+  }
+  for (const item of data.lures) {
+    const lures = makeLures(item.secret, item.places);
+    const got = Object.fromEntries(Object.entries(lures).map(([p, l]) => [p, { api_key: l.apiKey, user: l.user,
+      password: l.password }]));
+    assert.deepStrictEqual([got, lureTokens(lures)], [item.lures, item.tokens]);     // key order aside: "0" comes first in JS
+    if ("html" in item) {
+      assert.deepStrictEqual([lureHtml(lures), lureJs(lures), lureRobots(lures), lureConfig(lures)],
+        [item.html, item.js, item.robots, item.config]);
+    }
   }
 });
 

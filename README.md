@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Two more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, and `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens. Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, and the client check's `<script>` tag. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -421,7 +421,7 @@ access_by_lua_block { require("resty.artex_shield").access() }
 log_by_lua_block    { require("resty.artex_shield").log() }
 ```
 
-Settings are the ones above in snake_case, plus `canary_secret` and `honeytoken_secret` as for the proxy. See [ports/openresty/README.md](ports/openresty/README.md) for the shared dicts, what to plant, the admin location and what it costs: about 70 µs of one core per request.
+Settings are the ones above in snake_case, plus `canary_secret`, `honeytoken_secret` and `lure_secret` as for the proxy. See [ports/openresty/README.md](ports/openresty/README.md) for the shared dicts, what to plant, the admin location and what it costs: about 70 µs of one core per request.
 
 ## Plant the decoys
 
@@ -466,6 +466,33 @@ Like canaries, honeytokens are public by design, so a hostile page could make a 
 
 If you deploy by uploading your bundle through your own site, the upload carries the planted tokens: exempt that path (`exempt_paths`) or the deploy address (`allow_cidrs`).
 
+### Lure credentials: where each one was found
+
+Off unless you turn it on. Honeytokens say that someone is trying a credential they harvested; lures also say where they found it. `make_lures(secret)` gives each place you plant a lure a key and password of its own: an HTML comment (`html-comment`), the JS bundle (`js-bundle`), robots.txt (`robots-txt`) and a fake config file (`fake-config`). A request that presents one is blocked at once, as with any honeytoken, and its event also carries `lure:<place>`, so the log says which artifact the attacker read. A login tried with the password from robots.txt logs `decoy:honeytoken-body` and `lure:robots-txt`.
+
+```python
+from artex_shield import Config, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_lures
+
+lures = make_lures("a-long-random-secret-you-keep")
+Config(lure_tokens=lure_tokens(lures))     # each planted value -> its place; they are honeytokens too
+lure_html(lures)      # your base template: a "remove before release" comment with a staging login and key
+lure_js(lures)        # a JS file in your bundle: a dead staging config object
+lure_robots(lures)    # robots.txt: two comment lines (crawlers skip comments)
+lure_config(lures)    # plain YAML text: serve it at /config/production.yml
+```
+
+Serve the fake config as plain text where a leaked one would sit, such as `/config/production.yml`, never under a dot-directory: requests for those are blocked before they reach it. `make_lures(secret, places)` takes your own place names too (lower-case letters, digits and hyphens), for lures you plant elsewhere. Everything planted is plain text that only looks like a credential: there is nothing to decode or run, and no account behind it.
+
+Turning it on, per kind of site:
+
+- **artex-shield-proxy**: `lure_secret` under `[shield]` (`ARTEX_SHIELD_LURE_SECRET`); `--print-decoys` prints the four snippets. The proxy does not serve the fake config: put it on your site.
+- **WordPress**: tick "Lure credentials" in Settings → ARTEX Shield. The plugin plants the comment, the script and the robots.txt lines, and serves `config/production.yml` under your site's address.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_LURES=1`, with the secret. It serves the fake config at `/config/production.yml` (`ARTEX_SHIELD_LURE_CONFIG_PATH`) where missing paths reach PHP; `examples/decoys.php` prints the rest with `ARTEX_SHIELD_LURES=1`.
+- **OpenResty**: `lure_secret` (`ARTEX_SHIELD_LURE_SECRET` in `artex_settings.lua`); `decoys()` prints the snippets, and `lure_config()` serves the file: `location = /config/production.yml { content_by_lua_block { require("resty.artex_shield").lure_config() } }`.
+- **Node**: `lureTokens: lureTokens(makeLures(secret))`, with `lureHtml`, `lureJs`, `lureRobots` and `lureConfig` to plant them.
+
+The idea comes from NebuSec's ArtexPot honeypots, which give each lure credential the name of the artifact it was planted in and log that name when the credential is presented (`honeypots/pickled-backups/server.py`, its `cred_src`; `honeypots/keyless-ops-repository/`, whose console plants credentials in `/.env`, `/robots.txt`, `/openapi.json` and a `/backup/` listing). Checked against ArtexPot ee772737b04ec28ce1162e938e31959d247837df (1 December 2026), read as a reference only: none of its code is used here.
+
 ## Authorised assessments
 
 ```python
@@ -489,6 +516,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Canary path | 100 | every hit |
 | Decoy debug build (a download listed only in robots.txt, an HTML comment and your JS bundle) | the block score | every hit |
 | Honeytoken (a planted fake API key or password) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
+| Lure (a honeytoken planted in one place: `lure:<place>` names it) | 0, with the honeytoken's block | every hit |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
 | Dump, backup or editor leftover by name (`db.sql`, `site-backup.zip`, `index.php.bak`) that returned 404 | 60 | every hit |
@@ -608,7 +636,7 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 src/artex_shield/
   core.py         Config, Shield: tracking, sensors, fire control
   signatures.py   patterns for ARTEX and its toolchain
-  decoys.py       canaries, credential honeytokens, and snippets to plant them
+  decoys.py       canaries, credential honeytokens, lure credentials, and snippets to plant them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers

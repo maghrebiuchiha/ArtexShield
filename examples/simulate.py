@@ -5,13 +5,14 @@ clock. Run it to see the engagement sequence and to sanity-check tuning.
 
     python examples/simulate.py
 """
+import base64
 import contextlib
 import json
 import logging
 import random
 import urllib.parse
 
-from artex_shield import Config, Shield, make_canaries, make_debug_build, make_honeytokens
+from artex_shield import Config, Shield, lure_tokens, make_canaries, make_debug_build, make_honeytokens, make_lures
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -58,6 +59,10 @@ BUILD = make_debug_build("demo-secret")
 # Fake credentials planted in the site: honeytoken_js(TOKENS) in /static/app.js,
 # honeytoken_html(TOKENS) in the base template.
 TOKENS = make_honeytokens("demo-secret")
+# Lure credentials, a different set in each place: lure_html in the base
+# template, lure_js in /static/app.js, lure_robots in robots.txt and
+# lure_config served as /config/production.yml (the Lures phase).
+LURES = make_lures("demo-secret")
 # What people type into a search box: books with colons, years and quoted
 # titles, recipes with apostrophes and brackets, programming questions that
 # mention <script>, sleep(), UNION SELECT or ../../. tests/test_shield.py
@@ -380,6 +385,26 @@ def debug_build_fetch(shield, clock, ip="203.0.113.20"):
             send(shield, clock, ip, "/", agent, gap=5.0))
 
 
+def lure_replay(shield, clock):
+    """Campaign: two more addresses use lures, each from the place it found
+    them: robots.txt's staging login as Basic auth, and the fake config's API
+    key after fetching the file. Returns (how, status, hits) for each try."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    robots, config = LURES["robots-txt"], LURES["fake-config"]
+    basic = "Basic " + base64.b64encode(f"{robots.user}:{robots.password}".encode()).decode()
+    results = []
+    for ip, how, read, kwargs in (
+            ("203.0.113.22", "robots.txt's staging login, as Basic auth", "/robots.txt",
+             {"path": "/staging/", "headers": dict(agent, Authorization=basic)}),
+            ("203.0.113.23", "the fake config's API key, as X-API-Key", "/config/production.yml",
+             {"path": "/api/items", "headers": dict(agent, **{"X-API-Key": config.api_key})})):
+        send(shield, clock, ip, read, agent, gap=1.0, answer=200)
+        log = []
+        status = send(shield, clock, ip, gap=3.0, log=log, who="lure", **kwargs)
+        results.append((how, status, log[0][4]))
+    return results
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -661,7 +686,8 @@ def main():
     clock = Clock()
     canaries = make_canaries("demo-secret")
     shield = Shield(Config(mode="enforce", canary_paths=canaries, debug_build_paths=[BUILD], honeytokens=TOKENS,
-                           client_check=True, client_check_secret="demo-secret"), clock=clock)
+                           lure_tokens=lure_tokens(LURES), client_check=True, client_check_secret="demo-secret"),
+                    clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
     for who, req, status, score, hits in campaign(shield, clock, canaries):
@@ -695,6 +721,8 @@ def main():
           f"is let through until a /swagger.json probe adds hard evidence; stopped from request {stopped}")
     for how, status, hits in credential_replay(shield, clock):
         print(f"credential replay, {how}: {status} on the first request ({hits})")
+    for how, status, hits in lure_replay(shield, clock):
+        print(f"lure replay, {how}: {status} on the first request ({hits})")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

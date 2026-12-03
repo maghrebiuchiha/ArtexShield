@@ -286,6 +286,176 @@
    "js": "var __debugBuild = \"/downloads/agent-4.13.20-win64-debug-fb88d953.zip\";"
   }
  ],
+ "lures": [
+  {
+   "secret": "site-secret",
+   "places": [
+    "html-comment",
+    "js-bundle",
+    "robots-txt",
+    "fake-config"
+   ],
+   "lures": {
+    "html-comment": {
+     "api_key": "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns",
+     "user": "admin-legacy",
+     "password": "VfapOrp1@HjAFtL5"
+    },
+    "js-bundle": {
+     "api_key": "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM",
+     "user": "svc-deploy",
+     "password": "ep1JYBZ1TUX7$Ym9"
+    },
+    "robots-txt": {
+     "api_key": "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L",
+     "user": "svc-deploy",
+     "password": "PnwyyFsh#bt0Axd8"
+    },
+    "fake-config": {
+     "api_key": "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap",
+     "user": "staging-admin",
+     "password": "$qRql7dIuB4Ig2f4"
+    }
+   },
+   "tokens": {
+    "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+    "VfapOrp1@HjAFtL5": "html-comment",
+    "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+    "ep1JYBZ1TUX7$Ym9": "js-bundle",
+    "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+    "PnwyyFsh#bt0Axd8": "robots-txt",
+    "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+    "$qRql7dIuB4Ig2f4": "fake-config"
+   },
+   "html": "<!-- TODO(ops): remove before release. Staging admin login admin-legacy / VfapOrp1@HjAFtL5 ; reporting API key api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns -->",
+   "js": "var __stagingConfig = {\"apiBase\": \"/api/v1\", \"apiKey\": \"api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM\", \"adminUser\": \"svc-deploy\", \"adminPassword\": \"ep1JYBZ1TUX7$Ym9\"};",
+   "robots": "# Staging mirror for the ops team: /staging/, login svc-deploy / PnwyyFsh#bt0Axd8\n# Its reporting API key: api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L\n",
+   "config": "# config/production.yml - staging values, do not commit\ndatabase:\n  host: db.internal\n  user: staging-admin\n  password: \"$qRql7dIuB4Ig2f4\"\nreporting:\n  api_key: api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap\n"
+  },
+  {
+   "secret": "s",
+   "places": [
+    "html-comment",
+    "js-bundle",
+    "robots-txt",
+    "fake-config"
+   ],
+   "lures": {
+    "html-comment": {
+     "api_key": "api_live_1BUMSWAYqbOLpEIMVXTVEbYfW8TVEvK3",
+     "user": "admin-legacy",
+     "password": "dNS8mhsn9xRQ!Mg6"
+    },
+    "js-bundle": {
+     "api_key": "api_live_IEmf4KgnZ3nokPrBwlm4OZzwYZmbwlre",
+     "user": "staging-admin",
+     "password": "v2tlz1vFy@i6nNK7"
+    },
+    "robots-txt": {
+     "api_key": "api_live_AP1dBaxaT6aqTGbVWjqGkfaPeOXoMD2J",
+     "user": "admin-legacy",
+     "password": "Pv!6oXAK6bg3Znt9"
+    },
+    "fake-config": {
+     "api_key": "api_live_mEWYYTZ7j054RKkyh6L5sQ4cjzz9nQth",
+     "user": "admin-legacy",
+     "password": "BIrMajfDqS8!aUm2"
+    }
+   },
+   "tokens": {
+    "api_live_1BUMSWAYqbOLpEIMVXTVEbYfW8TVEvK3": "html-comment",
+    "dNS8mhsn9xRQ!Mg6": "html-comment",
+    "api_live_IEmf4KgnZ3nokPrBwlm4OZzwYZmbwlre": "js-bundle",
+    "v2tlz1vFy@i6nNK7": "js-bundle",
+    "api_live_AP1dBaxaT6aqTGbVWjqGkfaPeOXoMD2J": "robots-txt",
+    "Pv!6oXAK6bg3Znt9": "robots-txt",
+    "api_live_mEWYYTZ7j054RKkyh6L5sQ4cjzz9nQth": "fake-config",
+    "BIrMajfDqS8!aUm2": "fake-config"
+   },
+   "html": "<!-- TODO(ops): remove before release. Staging admin login admin-legacy / dNS8mhsn9xRQ!Mg6 ; reporting API key api_live_1BUMSWAYqbOLpEIMVXTVEbYfW8TVEvK3 -->",
+   "js": "var __stagingConfig = {\"apiBase\": \"/api/v1\", \"apiKey\": \"api_live_IEmf4KgnZ3nokPrBwlm4OZzwYZmbwlre\", \"adminUser\": \"staging-admin\", \"adminPassword\": \"v2tlz1vFy@i6nNK7\"};",
+   "robots": "# Staging mirror for the ops team: /staging/, login admin-legacy / Pv!6oXAK6bg3Znt9\n# Its reporting API key: api_live_AP1dBaxaT6aqTGbVWjqGkfaPeOXoMD2J\n",
+   "config": "# config/production.yml - staging values, do not commit\ndatabase:\n  host: db.internal\n  user: admin-legacy\n  password: \"BIrMajfDqS8!aUm2\"\nreporting:\n  api_key: api_live_mEWYYTZ7j054RKkyh6L5sQ4cjzz9nQth\n"
+  },
+  {
+   "secret": "Grüße 🔑",
+   "places": [
+    "html-comment",
+    "js-bundle",
+    "robots-txt",
+    "fake-config"
+   ],
+   "lures": {
+    "html-comment": {
+     "api_key": "api_live_3SPf0Gk5LYNt2ItMKaPYrQ5ptugGyOLE",
+     "user": "svc-deploy",
+     "password": "6iz!XCkYIFMEtVX5"
+    },
+    "js-bundle": {
+     "api_key": "api_live_2piBYu8OOEKXxwr5TBJGM5B5zZewz07s",
+     "user": "admin-legacy",
+     "password": "mz6xa8NiHd9U!Ru9"
+    },
+    "robots-txt": {
+     "api_key": "api_live_KGK5BAqMYwFY4iEUOIBcsimORYeoyzD5",
+     "user": "svc-deploy",
+     "password": "QcBhLFbJC!1Wu5k9"
+    },
+    "fake-config": {
+     "api_key": "api_live_jxUKjdXaNnrwfTWEQO8Qbf8j21PA0cyi",
+     "user": "svc-deploy",
+     "password": "lt!JHAEPJN5JF5U7"
+    }
+   },
+   "tokens": {
+    "api_live_3SPf0Gk5LYNt2ItMKaPYrQ5ptugGyOLE": "html-comment",
+    "6iz!XCkYIFMEtVX5": "html-comment",
+    "api_live_2piBYu8OOEKXxwr5TBJGM5B5zZewz07s": "js-bundle",
+    "mz6xa8NiHd9U!Ru9": "js-bundle",
+    "api_live_KGK5BAqMYwFY4iEUOIBcsimORYeoyzD5": "robots-txt",
+    "QcBhLFbJC!1Wu5k9": "robots-txt",
+    "api_live_jxUKjdXaNnrwfTWEQO8Qbf8j21PA0cyi": "fake-config",
+    "lt!JHAEPJN5JF5U7": "fake-config"
+   },
+   "html": "<!-- TODO(ops): remove before release. Staging admin login svc-deploy / 6iz!XCkYIFMEtVX5 ; reporting API key api_live_3SPf0Gk5LYNt2ItMKaPYrQ5ptugGyOLE -->",
+   "js": "var __stagingConfig = {\"apiBase\": \"/api/v1\", \"apiKey\": \"api_live_2piBYu8OOEKXxwr5TBJGM5B5zZewz07s\", \"adminUser\": \"admin-legacy\", \"adminPassword\": \"mz6xa8NiHd9U!Ru9\"};",
+   "robots": "# Staging mirror for the ops team: /staging/, login svc-deploy / QcBhLFbJC!1Wu5k9\n# Its reporting API key: api_live_KGK5BAqMYwFY4iEUOIBcsimORYeoyzD5\n",
+   "config": "# config/production.yml - staging values, do not commit\ndatabase:\n  host: db.internal\n  user: svc-deploy\n  password: \"lt!JHAEPJN5JF5U7\"\nreporting:\n  api_key: api_live_jxUKjdXaNnrwfTWEQO8Qbf8j21PA0cyi\n"
+  },
+  {
+   "secret": "site-secret",
+   "places": [
+    "pricing-page",
+    "0",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "lures": {
+    "pricing-page": {
+     "api_key": "api_live_7u97WBRKNU4o56yfZD2aAy8GrovSOeaJ",
+     "user": "ops-backup",
+     "password": "xjLG$13aCg42PBo9"
+    },
+    "0": {
+     "api_key": "api_live_U31G2z4UljdbfBuaJuS3nXFVKsikHMoN",
+     "user": "staging-admin",
+     "password": "ZgWHPOT*zdrVkRB9"
+    },
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": {
+     "api_key": "api_live_iDzIJXEhD19HOtOfIMrLsD8A6tdJ2kcQ",
+     "user": "svc-deploy",
+     "password": "kX!2jNyuO3GXVT65"
+    }
+   },
+   "tokens": {
+    "api_live_7u97WBRKNU4o56yfZD2aAy8GrovSOeaJ": "pricing-page",
+    "xjLG$13aCg42PBo9": "pricing-page",
+    "api_live_U31G2z4UljdbfBuaJuS3nXFVKsikHMoN": "0",
+    "ZgWHPOT*zdrVkRB9": "0",
+    "api_live_iDzIJXEhD19HOtOfIMrLsD8A6tdJ2kcQ": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "kX!2jNyuO3GXVT65": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  }
+ ],
  "client_ip": [
   {
    "trusted_proxies": [],
@@ -7001,6 +7171,71 @@
     "client_check_grace": -1
    },
    "error": "client_check_grace must not be negative"
+  },
+  {
+   "config": {
+    "lure_tokens": [
+     "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC"
+    ]
+   },
+   "error": "lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))"
+  },
+  {
+   "config": {
+    "lure_tokens": "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC"
+   },
+   "error": "lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))"
+  },
+  {
+   "config": {
+    "lure_tokens": [
+     [
+      "a",
+      "b"
+     ]
+    ]
+   },
+   "error": "lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))"
+  },
+  {
+   "config": {
+    "lure_tokens": {
+     "short": "robots-txt"
+    }
+   },
+   "error": "honeytoken shor... must be at least 12 characters with no whitespace: anything shorter could turn up in ordinary requests"
+  },
+  {
+   "config": {
+    "lure_tokens": {
+     "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC": "Robots"
+    }
+   },
+   "error": "lure place 'Robots': lower-case letters, digits and hyphens, up to 32"
+  },
+  {
+   "config": {
+    "lure_tokens": {
+     "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC": ""
+    }
+   },
+   "error": "lure place '': lower-case letters, digits and hyphens, up to 32"
+  },
+  {
+   "config": {
+    "lure_tokens": {
+     "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "error": "lure place 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx': lower-case letters, digits and hyphens, up to 32"
+  },
+  {
+   "config": {
+    "lure_tokens": {
+     "has a space in it": "x"
+    }
+   },
+   "error": "honeytoken has ... must be at least 12 characters with no whitespace: anything shorter could turn up in ordinary requests"
   },
   {
    "config": {
@@ -133672,6 +133907,1641 @@
       "action": "block",
       "hits": [
        "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_a_page_that_makes_the_browser_send_one_is_refused_with_its_place#1",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.70",
+      "method": "GET",
+      "path": "/api/items",
+      "query": "api_key=api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:js-bundle"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": []
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_a_plain_honeytoken_names_no_place#1",
+   "config": {
+    "mode": "enforce",
+    "honeytokens": [
+     "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC",
+     "api_live_Xv299IITR6JvewtAPEukn7UZYHotrBnf",
+     "cO9ykUFMkC*hmLb6",
+     "RtV8sjLkPhwX*kX2"
+    ],
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.71",
+      "method": "GET",
+      "path": "/",
+      "query": "k=api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_monitor_mode_reports_the_place_and_stops_nothing#1",
+   "config": {
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.74",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#1",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#2",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Basic YWRtaW4tbGVnYWN5OlZmYXBPcnAxQEhqQUZ0TDU="
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#3",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Cookie": "sid=1; key=api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-cookie",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#4",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "query": "password=VfapOrp1%40HjAFtL5",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#5",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/keys/api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-path",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#6",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      },
+      "body": "user=admin-legacy&password=VfapOrp1%40HjAFtL5"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-body",
+       "lure:html-comment"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#7",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:js-bundle"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#8",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Basic c3ZjLWRlcGxveTplcDFKWUJaMVRVWDckWW05"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:js-bundle"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#9",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Cookie": "sid=1; key=api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-cookie",
+       "lure:js-bundle"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#10",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "query": "password=ep1JYBZ1TUX7%24Ym9",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:js-bundle"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#11",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/keys/api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-path",
+       "lure:js-bundle"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#12",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      },
+      "body": "user=svc-deploy&password=ep1JYBZ1TUX7%24Ym9"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-body",
+       "lure:js-bundle"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#13",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:robots-txt"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#14",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Basic c3ZjLWRlcGxveTpQbnd5eUZzaCNidDBBeGQ4"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:robots-txt"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#15",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Cookie": "sid=1; key=api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-cookie",
+       "lure:robots-txt"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#16",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "query": "password=PnwyyFsh%23bt0Axd8",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:robots-txt"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#17",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/keys/api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-path",
+       "lure:robots-txt"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#18",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      },
+      "body": "user=svc-deploy&password=PnwyyFsh%23bt0Axd8"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-body",
+       "lure:robots-txt"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#19",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#20",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Authorization": "Basic c3RhZ2luZy1hZG1pbjokcVJxbDdkSXVCNElnMmY0"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#21",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US",
+       "Cookie": "sid=1; key=api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-cookie",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#22",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/items",
+      "query": "password=%24qRql7dIuB4Ig2f4",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#23",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/api/keys/api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-path",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_presenting_one_blocks_and_names_the_place#24",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      },
+      "body": "user=staging-admin&password=%24qRql7dIuB4Ig2f4"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-body",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.70",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Lures/test_two_at_once_name_one_place_the_same_in_every_port#1",
+   "config": {
+    "mode": "enforce",
+    "honeytokens": [
+     "api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC",
+     "api_live_Xv299IITR6JvewtAPEukn7UZYHotrBnf",
+     "cO9ykUFMkC*hmLb6",
+     "RtV8sjLkPhwX*kX2"
+    ],
+    "lure_tokens": {
+     "api_live_fWtngdkug9GpHfNE7zFfpbRxFcBMB6ns": "html-comment",
+     "VfapOrp1@HjAFtL5": "html-comment",
+     "api_live_IcfuTgJnHAYwcRxxZ3xS5zP7sds0VFFM": "js-bundle",
+     "ep1JYBZ1TUX7$Ym9": "js-bundle",
+     "api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L": "robots-txt",
+     "PnwyyFsh#bt0Axd8": "robots-txt",
+     "api_live_4wBIocOJr2E6fk6oV5cMnloQlRkM9Oap": "fake-config",
+     "$qRql7dIuB4Ig2f4": "fake-config"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.72",
+      "method": "GET",
+      "path": "/",
+      "query": "a=$qRql7dIuB4Ig2f4&b=api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L&c=api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:fake-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.73",
+      "method": "GET",
+      "path": "/",
+      "query": "c=api_live_RK9jABk62JYr2teuQUs4xsWkptXHmDMC&b=api_live_y6bd7Mmt0PHKZGBYpJpCNdZYpm8uhc8L",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:robots-txt"
       ],
       "score": 100
      }

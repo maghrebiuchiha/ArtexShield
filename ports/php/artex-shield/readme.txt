@@ -13,7 +13,7 @@ Detects and blocks ARTEX-style automated penetration testing before WordPress ha
 ARTEX is a self-hosted, AI-driven penetration-testing platform. This plugin scores each visitor's address from what it does on your site. It looks at scanner User-Agents, probes for files that should not exist, attack payloads in URLs, guessing of paths, machine-paced requests, and decoys nobody should touch. It throttles (429) and then blocks (403) the ones that add up.
 
 * **Monitor mode by default.** It logs what it would stop and stops nothing until you switch to enforce.
-* **Decoys, planted for you:** canary paths in robots.txt and the page, a decoy debug build that only robots.txt, an HTML comment and a script mention, and optional fake credentials (honeytokens) that block whoever presents them.
+* **Decoys, planted for you:** canary paths in robots.txt and the page, a decoy debug build that only robots.txt, an HTML comment and a script mention, and optional fake credentials (honeytokens) that block whoever presents them. Lure credentials, off unless you turn them on, plant a different fake login in each place, so the log also says where the one presented was found.
 * **An optional client-side check** that notices driven browsers, as soft evidence only. Visitors without JavaScript are never affected.
 * **Requests a page made a visitor's browser send** are never held against the visitor.
 * **Blocks expire,** and repeat offences double the time.

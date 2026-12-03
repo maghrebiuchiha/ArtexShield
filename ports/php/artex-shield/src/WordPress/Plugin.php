@@ -26,6 +26,7 @@ final class Plugin
         'secret' => '',                 // made on activation; decides canaries, honeytokens and the check's key
         'decoys' => true,               // plant canaries (and honeytokens, if on) on the site's pages
         'honeytokens' => true,
+        'lures' => false,               // lure credentials, one set per place planted (off unless turned on)
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -94,6 +95,9 @@ final class Plugin
             if ($s['honeytokens']) {
                 $options['honeytokens'] = Decoys::honeytokens($secret);
             }
+            if ($s['lures']) {
+                $options['lure_tokens'] = Decoys::lureTokens(Decoys::lures($secret));
+            }
             if ($s['client_check']) {
                 $options['client_check'] = true;
                 $options['client_check_secret'] = hash_hmac('sha256', 'client-check', $secret);
@@ -154,8 +158,8 @@ final class Plugin
         return Guard::reply($d);
     }
 
-    /** Canaries and the decoy debug build in robots.txt and the page, honeytokens in a comment and a script, the
-     * check's tag. */
+    /** Canaries and the decoy debug build in robots.txt and the page, honeytokens in a comment and a script,
+     * lures (if on) in all three and a fake config file, the check's tag. */
     private static function plant(): void
     {
         $s = self::settings();
@@ -179,9 +183,27 @@ final class Plugin
                 echo "<script>\n", $script, "\n</script>\n";
             }, 99);
         }
+        if ($s['lures']) {
+            // Each place its own credentials, so the event of whoever presents
+            // one names the place: lure:html-comment, lure:js-bundle,
+            // lure:robots-txt, lure:fake-config.
+            $lures = Decoys::lures($secret);
+            Guard::serveText(self::lureConfigPath(), Decoys::lureConfig($lures));
+            add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n"
+                . Decoys::lureRobots($lures), 100);
+            add_action('wp_footer', static function () use ($lures): void {
+                echo Decoys::lureHtml($lures), "\n<script>\n", Decoys::lureJs($lures, '__opsConfig'), "\n</script>\n";
+            }, 100);
+        }
         if ($s['client_check']) {
             add_action('wp_head', static fn () => print(self::shield()->clientCheckTag() . "\n"), 1);
         }
+    }
+
+    /** Where the fake config lure is served: config/production.yml under the site's address. */
+    public static function lureConfigPath(): string
+    {
+        return rtrim((string) parse_url(home_url('/'), PHP_URL_PATH), '/') . '/config/production.yml';
     }
 
     /** Each event: the PHP error log, and the last few for the settings page. */

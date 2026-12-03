@@ -69,7 +69,7 @@ Two settings are Node's own:
 
 ## The decoy helpers
 
-`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret.
+`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml`, `makeLures`, `lureTokens`, `lureHtml`, `lureJs`, `lureRobots`, `lureConfig` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret. Lures are off unless you set `lureTokens: lureTokens(makeLures(secret))`; a request presenting one is blocked, and its event names the place (`lure:robots-txt`, ...).
 
 ## Using the shield directly
 

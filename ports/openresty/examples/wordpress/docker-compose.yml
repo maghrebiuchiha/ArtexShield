@@ -27,6 +27,7 @@ services:
       # Long random strings you keep: they decide the canary paths and the fake credentials.
       ARTEX_SHIELD_CANARY_SECRET: ${ARTEX_SHIELD_CANARY_SECRET:-}
       ARTEX_SHIELD_HONEYTOKEN_SECRET: ${ARTEX_SHIELD_HONEYTOKEN_SECRET:-}
+      ARTEX_SHIELD_LURE_SECRET: ${ARTEX_SHIELD_LURE_SECRET:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

@@ -36,8 +36,9 @@ from typing import Any, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tests")]
 
-from artex_shield import (Config, Shield, debug_build_html, debug_build_js,  # noqa: E402
-                          make_canaries, make_debug_build, make_honeytokens, robots_txt_block)
+from artex_shield import (LURE_PLACES, Config, Shield, debug_build_html, debug_build_js,  # noqa: E402
+                          lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
+                          make_debug_build, make_honeytokens, make_lures, robots_txt_block)
 from artex_shield import client_check, signatures  # noqa: E402
 
 T0 = 1_800_000_000.0
@@ -53,7 +54,7 @@ SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_bloc
               "test_canaries_match_what_artex_harvests", "test_helpers", "test_parsing_a_huge_cookie_header_is_quick",
               "test_checking_a_large_request_is_quick", "test_tag",
               "test_known_names_are_capped",     # the reference's bounds; ports may bound that memory their own way
-              "test_strike_memory_is_capped"}
+              "test_strike_memory_is_capped", "test_the_adapters_read_the_body_for_lures_alone"}
 # Config fields that are wiring, not behaviour.
 NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks",
             "max_strike_memory"}
@@ -80,12 +81,20 @@ def _config(cfg: Config) -> Dict[str, Any]:
             value = [{"reference": e.reference, "cidrs": list(e.cidrs), "start": _time(e.start.timestamp()),
                       "end": _time(e.end.timestamp())} for e in value]
             base = []
+        if f.name == "honeytokens":                 # lure values join them in Config; a port does that itself
+            value = _plain_honeytokens(value, cfg.lure_tokens)
         if isinstance(value, (tuple, set, frozenset)):
             value = sorted(value) if isinstance(value, (set, frozenset)) else list(value)
             base = list(base) if isinstance(base, (tuple, list)) else base
         if value != base:
             out[f.name] = value
     return out
+
+
+def _plain_honeytokens(tokens: Any, lures: Any) -> Any:
+    if isinstance(lures, dict) and isinstance(tokens, (tuple, list)):
+        return tuple(t for t in tokens if t not in lures)
+    return tokens
 
 
 def _decision(d) -> Dict[str, Any]:
@@ -215,6 +224,7 @@ def _post_init(self):
         if state["test"]:
             fields = {f.name: getattr(self, f.name) for f in dataclasses.fields(Config)}
             default = {f.name: getattr(Config(), f.name) for f in dataclasses.fields(Config)}
+            fields["honeytokens"] = _plain_honeytokens(fields["honeytokens"], fields["lure_tokens"])
             given = {k: (list(v) if isinstance(v, tuple) else v) for k, v in fields.items()
                      if k not in NOT_SPEC and v != default[k] and not (k == "soft_cap" and v is None)}
             entry = {"config": given, "error": str(e)}
@@ -456,7 +466,19 @@ def derivations() -> Dict[str, Any]:
         path = make_debug_build(secret)
         builds.append({"secret": secret, "path": path, "robots": robots_txt_block([path]),
                        "html": debug_build_html(path), "js": debug_build_js(path)})
-    return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds}
+    # Lure credentials, one set per place, and the exact text each helper plants.
+    lures = []
+    for secret, places in (("site-secret", LURE_PLACES), ("s", LURE_PLACES), ("Grüße 🔑", LURE_PLACES),
+                           ("site-secret", ("pricing-page", "0", "x" * 32))):
+        made = make_lures(secret, places)
+        entry: Dict[str, Any] = {"secret": secret, "places": list(places),
+                                 "lures": {p: {"api_key": l.api_key, "user": l.user, "password": l.password}
+                                           for p, l in made.items()},
+                                 "tokens": lure_tokens(made)}
+        if tuple(places) == LURE_PLACES:
+            entry.update(html=lure_html(made), js=lure_js(made), robots=lure_robots(made), config=lure_config(made))
+        lures.append(entry)
+    return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds, "lures": lures}
 
 
 def record() -> Dict[str, Any]:

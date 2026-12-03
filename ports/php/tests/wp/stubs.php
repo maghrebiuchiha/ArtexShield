@@ -117,3 +117,8 @@ function esc_html__(string $text, string $domain = 'default'): string
 {
     return esc_html($text);
 }
+
+function home_url(string $path = ''): string
+{
+    return 'https://shop.example' . $path;
+}

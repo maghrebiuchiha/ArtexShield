@@ -89,10 +89,7 @@ final class Decoys
         $keys = $passwords = $users = [];
         for ($i = 0; $i < $count; $i++) {
             $keys[] = 'api_live_' . self::base62(hash_hmac('sha256', "honeytoken-key-$i", $secret, true), 32);
-            $d = hash_hmac('sha256', "honeytoken-password-$i", $secret, true);
-            $body = self::base62($d, 14);
-            $at = ord($d[1]) % 14;
-            $passwords[] = substr($body, 0, $at) . '!@#$*'[ord($d[0]) % 5] . substr($body, $at) . (ord($d[2]) % 10);
+            $passwords[] = self::password(hash_hmac('sha256', "honeytoken-password-$i", $secret, true));
             $users[] = self::USERS[$i % count(self::USERS)];
         }
         return ['api_keys' => $keys, 'users' => $users, 'passwords' => $passwords];
@@ -123,5 +120,94 @@ final class Decoys
         $i = $index % count($tokens['api_keys']);
         return "<!-- TODO(ops): remove before release. Staging admin login {$tokens['users'][$i]} / {$tokens['passwords'][$i]} "
             . "; reporting API key {$tokens['api_keys'][$i]} -->";
+    }
+
+    /** A password from 32 HMAC bytes: 14 base62 characters, a symbol inside, a digit at the end. */
+    private static function password(string $d): string
+    {
+        $body = self::base62($d, 14);
+        $at = ord($d[1]) % 14;
+        return substr($body, 0, $at) . '!@#$*'[ord($d[0]) % 5] . substr($body, $at) . (ord($d[2]) % 10);
+    }
+
+    // ---- lure credentials with provenance ----------------------------------------
+    /** Where a lure can be planted. Each place gets its own, so the one presented says where it was harvested. */
+    public const LURE_PLACES = ['html-comment', 'js-bundle', 'robots-txt', 'fake-config'];
+    public const LURE_NAME = '/\A[a-z0-9][a-z0-9-]{0,31}\z/';
+
+    /**
+     * Fake credentials for each place you plant them: place => ['place', 'api_key',
+     * 'user', 'password']. Give Decoys::lureTokens($lures) as the lure_tokens
+     * setting: a request presenting one is blocked at once, its event naming the
+     * place as `lure:<place>`. Place names are lower-case letters, digits and hyphens.
+     */
+    public static function lures(string $secret, array $places = self::LURE_PLACES): array
+    {
+        $out = [];
+        foreach ($places as $place) {
+            if (!is_string($place) || !preg_match(self::LURE_NAME, $place)) {
+                throw new \InvalidArgumentException('lure place ' . json_encode($place)
+                    . ': lower-case letters, digits and hyphens, up to 32');
+            }
+            $derive = static fn (string $label): string => hash_hmac('sha256', "lure-$place-$label", $secret, true);
+            $out[$place] = ['place' => $place, 'api_key' => 'api_live_' . self::base62($derive('key'), 32),
+                'user' => self::USERS[ord($derive('user')[0]) % count(self::USERS)], 'password' => self::password($derive('password'))];
+        }
+        return $out;
+    }
+
+    /** The values the shield watches for, each with its place: the lure_tokens setting. */
+    public static function lureTokens(array $lures): array
+    {
+        $out = [];
+        foreach ($lures as $lure) {
+            $out[$lure['api_key']] = $lure['place'];
+            $out[$lure['password']] = $lure['place'];
+        }
+        return $out;
+    }
+
+    /** An HTML comment for a page template, with the html-comment lure. */
+    public static function lureHtml(array $lures): string
+    {
+        $l = $lures['html-comment'];
+        return "<!-- TODO(ops): remove before release. Staging admin login {$l['user']} / {$l['password']} "
+            . "; reporting API key {$l['api_key']} -->";
+    }
+
+    /** A dead config object for a JS bundle, with the js-bundle lure. */
+    public static function lureJs(array $lures, string $name = '__stagingConfig'): string
+    {
+        $l = $lures['js-bundle'];
+        $pairs = [];
+        foreach (['apiBase' => '/api/v1', 'apiKey' => $l['api_key'], 'adminUser' => $l['user'],
+                     'adminPassword' => $l['password']] as $k => $v) {
+            $pairs[] = Py::jsonString($k) . ': ' . Py::jsonString($v);
+        }
+        return "var $name = {" . implode(', ', $pairs) . '};';
+    }
+
+    /** Comment lines for robots.txt, with the robots-txt lure. */
+    public static function lureRobots(array $lures): string
+    {
+        $l = $lures['robots-txt'];
+        return "# Staging mirror for the ops team: /staging/, login {$l['user']} / {$l['password']}\n"
+            . "# Its reporting API key: {$l['api_key']}\n";
+    }
+
+    /**
+     * A fake configuration file, plain YAML text, with the fake-config lure. Serve it
+     * where a leaked config would sit, not under a dot-directory.
+     */
+    public static function lureConfig(array $lures): string
+    {
+        $l = $lures['fake-config'];
+        return "# config/production.yml - staging values, do not commit\n"
+            . "database:\n"
+            . "  host: db.internal\n"
+            . "  user: {$l['user']}\n"
+            . "  password: \"{$l['password']}\"\n"
+            . "reporting:\n"
+            . "  api_key: {$l['api_key']}\n";
     }
 }

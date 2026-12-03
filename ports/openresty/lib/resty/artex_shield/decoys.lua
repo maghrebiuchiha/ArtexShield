@@ -40,6 +40,14 @@ local function base62(bytes, length)
     return concat(out)
 end
 
+-- A password from 32 HMAC bytes: 14 base-62 characters, a symbol inside, a digit at the end.
+local function password(d)
+    local body = base62(d, 14)
+    local at = byte(d, 2) % 14
+    local mark = byte(d, 1) % 5 + 1
+    return sub(body, 1, at) .. sub(MARKS, mark, mark) .. sub(body, at + 1) .. (byte(d, 3) % 10)
+end
+
 -- Fake credentials from a secret: {api_keys = {}, users = {}, passwords = {}}.
 function _M.honeytokens(secret, count)
     count = count or 2
@@ -49,11 +57,7 @@ function _M.honeytokens(secret, count)
     local keys, users, passwords = {}, {}, {}
     for i = 0, count - 1 do
         keys[i + 1] = "api_live_" .. base62(crypto.hmac(secret, "honeytoken-key-" .. i), 32)
-        local d = crypto.hmac(secret, "honeytoken-password-" .. i)
-        local body = base62(d, 14)
-        local at = byte(d, 2) % 14
-        local mark = byte(d, 1) % 5 + 1
-        passwords[i + 1] = sub(body, 1, at) .. sub(MARKS, mark, mark) .. sub(body, at + 1) .. (byte(d, 3) % 10)
+        passwords[i + 1] = password(crypto.hmac(secret, "honeytoken-password-" .. i))
         users[i + 1] = USERS[i % #USERS + 1]
     end
     return {api_keys = keys, users = users, passwords = passwords}
@@ -128,6 +132,84 @@ function _M.honeytoken_html(tokens, index)
     local i = (index or 1) % #tokens.api_keys + 1
     return "<!-- TODO(ops): remove before release. Staging admin login " .. tokens.users[i] .. " / "
         .. tokens.passwords[i] .. " ; reporting API key " .. tokens.api_keys[i] .. " -->"
+end
+
+-- ---- lure credentials with provenance ----------------------------------------------------
+-- Where a lure can be planted. Each place gets credentials of its own, so the
+-- one a request presents says where it was harvested.
+_M.LURE_PLACES = {"html-comment", "js-bundle", "robots-txt", "fake-config"}
+
+-- True for a place name: lower-case letters, digits and hyphens, up to 32, not starting with a hyphen.
+function _M.lure_name(place)
+    return type(place) == "string" and #place <= 32 and string.find(place, "^[a-z0-9][a-z0-9%-]*$") ~= nil
+end
+
+-- Fake credentials for each place you plant them: place -> {place, api_key,
+-- user, password}. Give decoys.lure_tokens(lures) as the lure_tokens setting:
+-- a request presenting one is blocked at once, its event naming the place as
+-- `lure:<place>`.
+function _M.lures(secret, places)
+    local out = {}
+    for _, place in ipairs(places or _M.LURE_PLACES) do
+        if not _M.lure_name(place) then
+            error("lure place " .. tostring(place) .. ": lower-case letters, digits and hyphens, up to 32", 0)
+        end
+        local function derive(label)
+            return crypto.hmac(secret, "lure-" .. place .. "-" .. label)
+        end
+        out[place] = {place = place, api_key = "api_live_" .. base62(derive("key"), 32),
+            user = USERS[byte(derive("user"), 1) % #USERS + 1], password = password(derive("password"))}
+    end
+    return out
+end
+
+-- The values the shield watches for, each with its place: the lure_tokens setting.
+function _M.lure_tokens(lures)
+    local out = {}
+    for _, lure in pairs(lures) do
+        out[lure.api_key] = lure.place
+        out[lure.password] = lure.place
+    end
+    return out
+end
+
+-- An HTML comment for a page template, with the html-comment lure.
+function _M.lure_html(lures)
+    local l = lures["html-comment"]
+    return "<!-- TODO(ops): remove before release. Staging admin login " .. l.user .. " / " .. l.password
+        .. " ; reporting API key " .. l.api_key .. " -->"
+end
+
+-- A dead config object for a JS bundle, with the js-bundle lure.
+function _M.lure_js(lures, name)
+    local l = lures["js-bundle"]
+    local fields = {{"apiBase", "/api/v1"}, {"apiKey", l.api_key}, {"adminUser", l.user},
+        {"adminPassword", l.password}}
+    local pairs_ = {}
+    for k, f in ipairs(fields) do
+        pairs_[k] = py.json_string(f[1]) .. ": " .. py.json_string(f[2])
+    end
+    return "var " .. (name or "__stagingConfig") .. " = {" .. concat(pairs_, ", ") .. "};"
+end
+
+-- Comment lines for robots.txt, with the robots-txt lure.
+function _M.lure_robots(lures)
+    local l = lures["robots-txt"]
+    return "# Staging mirror for the ops team: /staging/, login " .. l.user .. " / " .. l.password .. "\n"
+        .. "# Its reporting API key: " .. l.api_key .. "\n"
+end
+
+-- A fake configuration file, plain YAML text, with the fake-config lure.
+-- Serve it where a leaked config would sit, not under a dot-directory.
+function _M.lure_config(lures)
+    local l = lures["fake-config"]
+    return "# config/production.yml - staging values, do not commit\n"
+        .. "database:\n"
+        .. "  host: db.internal\n"
+        .. "  user: " .. l.user .. "\n"
+        .. '  password: "' .. l.password .. '"\n'
+        .. "reporting:\n"
+        .. "  api_key: " .. l.api_key .. "\n"
 end
 
 return _M

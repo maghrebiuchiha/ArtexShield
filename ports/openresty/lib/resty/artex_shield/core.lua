@@ -114,6 +114,20 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.debug_build_paths) do
         self.builds[util.norm_path(tostring(p))] = true
     end
+    -- Honeytokens in the order they are looked for: lure values first, in byte
+    -- order, so a request with two names the same place in every port; then
+    -- the rest as given.
+    local tokens = {}
+    for token in pairs(cfg.lure_tokens) do
+        tokens[#tokens + 1] = token
+    end
+    table.sort(tokens)
+    for _, token in ipairs(cfg.honeytokens) do
+        if not cfg.lure_tokens[token] then
+            tokens[#tokens + 1] = token
+        end
+    end
+    self.tokens = tokens
     self.tls_deny = {}
     for _, v in ipairs(cfg.tls_denylist) do
         self.tls_deny[py.lower(tostring(v))] = true
@@ -536,33 +550,38 @@ end
 -- ---- honeytokens -----------------------------------------------------------------------------
 local BASIC = "^[" .. py.SPACE .. "]*basic[" .. py.SPACE .. "]+([A-Za-z0-9+/_=-]{4,8192})"
 
+-- Where a planted credential turns up in this request, and which one (where,
+-- token), or nil. Lure values are looked for first (SPEC.md).
 local function honeytoken(self, npath, query, h, order, body)
-    local tokens = self.cfg.honeytokens
-    local function has(text)
-        if text == "" then
-            return false
-        end
+    local tokens = self.tokens
+    local function first(text)
         for _, t in ipairs(tokens) do
             if find(text, t, 1, true) then
-                return true
+                return t
             end
+        end
+        return nil
+    end
+    local function has(text)
+        if text == "" then
+            return nil
+        end
+        local found = first(text)
+        if found then
+            return found
         end
         local decoded = util.decode(text)
         if decoded == text then
-            return false
+            return nil
         end
-        for _, t in ipairs(tokens) do
-            if find(decoded, t, 1, true) then
-                return true
-            end
-        end
-        return false
+        return first(decoded)
     end
     for _, name in ipairs(order) do
         if name ~= "referer" then
             local value = py.slice(h[name], 16384)
-            if has(value) then
-                return name == "cookie" and "cookie" or "header"
+            local token = has(value)
+            if token then
+                return name == "cookie" and "cookie" or "header", token
             end
             if name == "authorization" or name == "proxy-authorization" then
                 local m = ngx.re.match(value, BASIC, "ijou")
@@ -572,22 +591,28 @@ local function honeytoken(self, npath, query, h, order, body)
                         b64 = gsub(gsub(b64, "-", "+"), "_", "/")
                     end
                     local raw = py.b64decode(b64 .. "===")
-                    if has(py.latin1(raw or "")) then
-                        return "header"
+                    token = has(py.latin1(raw or ""))
+                    if token then
+                        return "header", token
                     end
                 end
             end
         end
     end
-    if has(py.slice(query, 65536)) then
-        return "query"
+    local token = has(py.slice(query, 65536))
+    if token then
+        return "query", token
     end
-    if has(npath) then
-        return "path"
+    token = has(npath)
+    if token then
+        return "path", token
     end
     local limit = self.cfg.honeytoken_body_limit
-    if body and body ~= "" and limit > 0 and has(py.latin1(sub(body, 1, limit))) then
-        return "body"
+    if body and body ~= "" and limit > 0 then
+        token = has(py.latin1(sub(body, 1, limit)))
+        if token then
+            return "body", token
+        end
     end
     return nil
 end
@@ -1026,9 +1051,13 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
 
     local seen = scan(self, method, npath, query, h, order, ua)
     if cfg.honeytokens[1] then
-        local where = honeytoken(self, npath, query, h, order, body)
-        if where then
+        local where, token = honeytoken(self, npath, query, h, order, body)
+        if where then                               -- worth a block on its own, whatever block_score is
             seen[#seen + 1] = {"decoy:honeytoken-" .. where, max(100, cfg.block_score), false}
+            local place = cfg.lure_tokens[token]
+            if place then                           -- where it was harvested: the event's record
+                seen[#seen + 1] = {"lure:" .. place, 0, false}
+            end
         end
     end
     local checked = client_request(self, path, h, now)

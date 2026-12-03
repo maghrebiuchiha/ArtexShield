@@ -66,6 +66,10 @@ local DEFAULTS = {
     client_check_points = 20,
     honeytokens = list(),
     honeytoken_body_limit = 65536,
+    -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
+    -- planted value -> the place it was planted. They are honeytokens too; a
+    -- request presenting one also gets `lure:<place>` among its hits.
+    lure_tokens = {},
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
 -- wiring, not behaviour: called with each event table.
@@ -217,6 +221,23 @@ function _M.make(options)
     end
     c.exempt_paths = prefixes(c.exempt_paths, "exempt_paths")
     c.enum_ignore_prefixes = prefixes(c.enum_ignore_prefixes, "enum_ignore_prefixes")
+    local lures = c.lure_tokens
+    if type(lures) ~= "table" then
+        fail("lure_tokens must map each planted value to its place (decoys.lure_tokens(decoys.lures(...)))")
+    end
+    local lure_map, lure_list = {}, {}
+    for token, place in pairs(lures) do
+        if type(token) ~= "string" then                 -- a list, not a map
+            fail("lure_tokens must map each planted value to its place (decoys.lure_tokens(decoys.lures(...)))")
+        end
+        if not decoys.lure_name(place) then
+            fail("lure place " .. tostring(place) .. ": lower-case letters, digits and hyphens, up to 32")
+        end
+        lure_map[token] = place
+        lure_list[#lure_list + 1] = token
+    end
+    table.sort(lure_list)
+    c.lure_tokens = lure_map
     local tokens = c.honeytokens
     if type(tokens) == "string" then
         fail("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
@@ -230,6 +251,12 @@ function _M.make(options)
     local seen, unique = {}, {}
     for _, t in ipairs(tokens) do
         t = tostring(t)
+        if not seen[t] then
+            seen[t] = true
+            unique[#unique + 1] = t
+        end
+    end
+    for _, t in ipairs(lure_list) do                    -- lure values are honeytokens too
         if not seen[t] then
             seen[t] = true
             unique[#unique + 1] = t

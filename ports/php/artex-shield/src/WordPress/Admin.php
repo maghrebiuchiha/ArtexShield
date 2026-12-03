@@ -63,7 +63,7 @@ final class Admin
         } else {
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
-        foreach (['decoys', 'honeytokens', 'client_check'] as $flag) {
+        foreach (['decoys', 'honeytokens', 'lures', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -149,6 +149,8 @@ final class Admin
             . esc_html__('Plant canary paths in robots.txt, a hidden link and a script on every page', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[honeytokens]" value="1"' . $checked((bool) $s['honeytokens']) . '> '
             . esc_html__('Credential honeytokens: plant fake keys and passwords, and block whoever presents one', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[lures]" value="1"' . $checked((bool) $s['lures']) . '> '
+            . esc_html__('Lure credentials: different fake logins in a page comment, a script, robots.txt and a fake config/production.yml, so the log says where one presented was found', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[client_check]" value="1"' . $checked((bool) $s['client_check']) . '> '
             . esc_html__('Client check: a small script reports browser automation (soft evidence only; visitors without JavaScript are never affected)', 'artex-shield') . '</label></td></tr>';
         $area = static function (string $field, string $label, string $help) use ($s, $name): void {

@@ -24,6 +24,25 @@ t.check("secrets become canary paths and honeytokens, as the proxy derives them"
     t.same("monitor", s.cfg.mode)                              -- the default stays monitor
 end)
 
+t.check("lure_secret makes lure tokens, off unless set; lure_tokens given are kept", function()
+    fresh()
+    local s = edge.configure({on_event = function() end})
+    t.same({}, s.cfg.lure_tokens)
+    t.truthy(not edge.decoys():find("Lures", 1, true), "nothing to plant for lures")
+    local mine = {["api_live_my_own_lure_value"] = "pricing-page"}
+    s = edge.configure({lure_secret = "l-secret", lure_tokens = mine, on_event = function() end})
+    local want = decoys.lure_tokens(decoys.lures("l-secret"))
+    want["api_live_my_own_lure_value"] = "pricing-page"
+    t.same(want, s.cfg.lure_tokens)
+    local text, lures = edge.decoys(), decoys.lures("l-secret")
+    for _, snippet in ipairs({decoys.lure_html(lures), decoys.lure_js(lures), decoys.lure_robots(lures),
+                              (decoys.lure_config(lures):gsub("%s+$", ""))}) do   -- decoys() ends trimmed
+        t.truthy(text:find(snippet, 1, true), snippet)
+    end
+    t.truthy(not pcall(edge.configure, {lure_secret = "l-secret", lure_tokens = "api_live_my_own_lure_value"}),
+        "a string for lure_tokens is refused")
+end)
+
 t.check("canary_paths given outright win over canary_secret", function()
     fresh()
     local s = edge.configure({canary_secret = "c-secret", canary_paths = {"/mine"}, on_event = function() end})

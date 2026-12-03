@@ -27,6 +27,7 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 # credentials. `artex-shield-proxy --print-decoys` prints what to plant.
 # canary_secret = "..."
 # honeytoken_secret = "..."
+# lure_secret = "..."              # lure credentials, one set per place planted (off unless set)
 # client_check = true               # the optional client-side check; put its tag on every page
 # client_check_secret = "..."
 # trusted_proxies = ["10.0.0.0/8"]  # your TLS terminator or load balancer, if any

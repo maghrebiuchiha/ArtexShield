@@ -5,6 +5,7 @@
  *
  *   ARTEX_SHIELD_SECRET='...' php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_CLIENT_CHECK=1 php examples/decoys.php
+ *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_LURES=1 php examples/decoys.php
  */
 declare(strict_types=1);
 
@@ -29,6 +30,15 @@ echo "# robots.txt: add these lines\n", Decoys::robotsTxtBlock([...$canaries, $b
     "# JavaScript: the same, as a dead constant for your bundle\n", Decoys::debugBuildJs($build), "\n\n",
     "# JavaScript: fake credentials, for your bundle\n", Decoys::honeytokenJs($tokens, 0), "\n\n",
     "# HTML: a comment with fake credentials, for your page template\n", Decoys::honeytokenHtml($tokens, 1), "\n";
+if (in_array((string) getenv('ARTEX_SHIELD_LURES'), ['1', 'true', 'yes', 'on'], true)) {
+    $lures = Decoys::lures($secret);
+    echo "\n# Lures: fake credentials of their own for each place, so the log says where one was harvested\n",
+        "# HTML: a comment, for your page template (lure:html-comment)\n", Decoys::lureHtml($lures), "\n\n",
+        "# JavaScript: a dead config object, for your bundle (lure:js-bundle)\n", Decoys::lureJs($lures), "\n\n",
+        "# robots.txt: add these comment lines (lure:robots-txt)\n", Decoys::lureRobots($lures), "\n",
+        "# The fake config file (lure:fake-config): prepend.php serves it at /config/production.yml\n",
+        "# (ARTEX_SHIELD_LURE_CONFIG_PATH), where missing paths reach PHP\n", Decoys::lureConfig($lures);
+}
 if (in_array((string) getenv('ARTEX_SHIELD_CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true)) {
     echo "\n# HTML: the client check, on every page\n", ClientCheck::tag('/_artex/check'), "\n";
 }

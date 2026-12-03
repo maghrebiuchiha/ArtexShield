@@ -23,7 +23,8 @@ import urllib.parse
 from unittest import mock
 
 import artex_shield
-from artex_shield import Config, Shield, debug_build_html, debug_build_js, make_debug_build, make_honeytokens
+from artex_shield import (Config, Shield, debug_build_html, debug_build_js, lure_config, lure_html, lure_js, lure_robots,
+                          lure_tokens, make_debug_build, make_honeytokens, make_lures)
 from artex_shield.proxy import Proxy, Settings, _connection_cap, _host_port, load_settings, main
 
 from test_vectors import Runner, body as vector_body, load
@@ -754,6 +755,7 @@ class Honeytokens(ProxyTest):
         self.assertEqual(r.status, 403)
         self.assertIn("decoy:honeytoken-header", self.decisions[0][4].hits)
 
+
     async def test_100_continue_comes_first_so_the_body_can_be_read(self):
         payload = b"key=" + TOKENS.api_keys[0].encode()
         async with self.client() as c:
@@ -783,6 +785,22 @@ class Honeytokens(ProxyTest):
         self.shield.cfg.honeytokens = ()
         await self.fetch(b"POST /x HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 5\r\n\r\nhello")
         self.assertEqual(self.asked_bodies, [None])
+
+
+LURES = make_lures("proxy-test-secret")
+
+
+class Lures(ProxyTest):
+    config = {"mode": "enforce", "lure_tokens": lure_tokens(LURES)}
+
+    async def test_a_lure_from_robots_txt_in_a_form_is_blocked_and_named(self):
+        form = urllib.parse.urlencode({"log": LURES["robots-txt"].user, "pwd": LURES["robots-txt"].password}).encode()
+        r = await self.fetch(b"POST /staging/login HTTP/1.1\r\nHost: x\r\n" + BROWSER +
+                             b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n\r\n%s"
+                             % (len(form), form))
+        self.assertEqual(r.status, 403)
+        self.assertEqual(self.decisions[0][4].hits, ["decoy:honeytoken-body", "lure:robots-txt"])
+        self.assertEqual(self.origin.seen, [])
 
 
 class ClientCheck(ProxyTest):
@@ -1064,6 +1082,18 @@ class Configuration(unittest.TestCase):
                                "ARTEX_SHIELD_HONEYTOKEN_COUNT": "3"})
         self.assertEqual(s.shield.honeytokens, tuple(make_honeytokens("hs", 3)))
 
+    def test_lures_from_a_secret_and_lure_tokens_as_json(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertEqual(load_settings(env=env).shield.lure_tokens, {})          # off unless set
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls"))
+        self.assertEqual(s.shield.lure_tokens, lure_tokens(make_lures("ls")))
+        mine = {"api_live_" + "q" * 32: "pricing-page"}
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls", ARTEX_SHIELD_LURE_TOKENS=json.dumps(mine)))
+        self.assertEqual(s.shield.lure_tokens, {**lure_tokens(make_lures("ls")), **mine})
+        for bad in ("not json", '["api_live_qqqqqqqqqqqq"]'):
+            with self.assertRaises(ValueError):
+                load_settings(env=dict(env, ARTEX_SHIELD_LURE_TOKENS=bad))
+
     def test_print_decoys(self):
         from contextlib import redirect_stdout
         from io import StringIO
@@ -1083,6 +1113,16 @@ class Configuration(unittest.TestCase):
                         '<script src="/_artex/check.js" async></script>', f"Disallow: {build}\n",
                         debug_build_html(build), debug_build_js(build)):
             self.assertIn(snippet, text)
+        self.assertNotIn("Lures", text)                                         # off unless set
+        out = StringIO()
+        try:
+            with mock.patch.dict(os.environ, dict(env, ARTEX_SHIELD_LURE_SECRET="ls")), redirect_stdout(out):
+                self.assertEqual(main(["--print-decoys"]), 0)
+        finally:
+            root.handlers[:], root.level = handlers, level
+        lures = make_lures("ls")
+        for snippet in (lure_html(lures), lure_js(lures), lure_robots(lures), lure_config(lures).rstrip()):
+            self.assertIn(snippet, out.getvalue())
 
     def test_the_canary_secret_also_makes_the_decoy_debug_build(self):
         s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs"})

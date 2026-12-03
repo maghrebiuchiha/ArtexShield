@@ -49,6 +49,13 @@ function base62(bytes, length) {
   return out;
 }
 
+/** A password from 32 HMAC bytes: 14 base62 characters, a symbol inside, a digit at the end. */
+function password(d) {
+  const body = base62(d, 14);
+  const at = d[1] % 14;
+  return body.slice(0, at) + "!@#$*"[d[0] % 5] + body.slice(at) + String(d[2] % 10);
+}
+
 /** Fake credentials from a secret: {apiKeys, users, passwords}. Iterating
  * gives the values the shield watches for, so it can go straight into
  * the `honeytokens` setting. */
@@ -58,10 +65,7 @@ function makeHoneytokens(secret, count = 2) {
   const passwords = [];
   for (let i = 0; i < count; i += 1) {
     apiKeys.push("api_live_" + base62(hmac(secret, `honeytoken-key-${i}`), 32));
-    const d = hmac(secret, `honeytoken-password-${i}`);
-    const body = base62(d, 14);
-    const at = d[1] % 14;
-    passwords.push(body.slice(0, at) + "!@#$*"[d[0] % 5] + body.slice(at) + String(d[2] % 10));
+    passwords.push(password(hmac(secret, `honeytoken-password-${i}`)));
   }
   const users = apiKeys.map((_, i) => USERS[i % USERS.length]);
   return {
@@ -104,7 +108,74 @@ function honeytokenHtml(tokens, index = 1) {
     `; reporting API key ${tokens.apiKeys[i]} -->`;
 }
 
+// ---- lure credentials with provenance ------------------------------------------
+// Where a lure can be planted. Each place gets credentials of its own, so the
+// one a request presents says where it was harvested.
+const LURE_PLACES = ["html-comment", "js-bundle", "robots-txt", "fake-config"];
+const LURE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Fake credentials for each place you plant them: {place: {place, apiKey,
+ * user, password}}. Give lureTokens(lures) as the lureTokens setting: a
+ * request presenting one is blocked at once, its event naming the place as
+ * `lure:<place>`. Place names are lower-case letters, digits and hyphens. */
+function makeLures(secret, places = LURE_PLACES) {
+  const out = {};
+  for (const place of places) {
+    if (typeof place !== "string" || !LURE_NAME.test(place)) {
+      throw new Error(`lure place ${JSON.stringify(place)}: lower-case letters, digits and hyphens, up to 32`);
+    }
+    const derive = (label) => hmac(secret, `lure-${place}-${label}`);
+    out[place] = { place, apiKey: "api_live_" + base62(derive("key"), 32), user: USERS[derive("user")[0] % USERS.length],
+      password: password(derive("password")) };
+  }
+  return out;
+}
+
+/** The values the shield watches for, each with its place: the lureTokens setting. */
+function lureTokens(lures) {
+  const out = {};
+  for (const lure of Object.values(lures)) {
+    out[lure.apiKey] = lure.place;
+    out[lure.password] = lure.place;
+  }
+  return out;
+}
+
+/** An HTML comment for your page template, with the html-comment lure. */
+function lureHtml(lures) {
+  const l = lures["html-comment"];
+  return `<!-- TODO(ops): remove before release. Staging admin login ${l.user} / ${l.password} ` +
+    `; reporting API key ${l.apiKey} -->`;
+}
+
+/** A dead config object for your JS bundle, with the js-bundle lure. */
+function lureJs(lures, name = "__stagingConfig") {
+  const l = lures["js-bundle"];
+  const fields = [["apiBase", "/api/v1"], ["apiKey", l.apiKey], ["adminUser", l.user], ["adminPassword", l.password]];
+  return `var ${name} = {${fields.map(([k, v]) => `${py.jsonString(k)}: ${py.jsonString(v)}`).join(", ")}};`;
+}
+
+/** Comment lines for robots.txt, with the robots-txt lure. */
+function lureRobots(lures) {
+  const l = lures["robots-txt"];
+  return `# Staging mirror for the ops team: /staging/, login ${l.user} / ${l.password}\n` +
+    `# Its reporting API key: ${l.apiKey}\n`;
+}
+
+/** A fake configuration file, plain YAML text, with the fake-config lure.
+ * Serve it where a leaked config would sit, not under a dot-directory. */
+function lureConfig(lures) {
+  const l = lures["fake-config"];
+  return "# config/production.yml - staging values, do not commit\n" +
+    "database:\n" +
+    "  host: db.internal\n" +
+    `  user: ${l.user}\n` +
+    `  password: "${l.password}"\n` +
+    "reporting:\n" +
+    `  api_key: ${l.apiKey}\n`;
+}
+
 module.exports = {
   makeCanaries, robotsTxtBlock, htmlTrap, jsTrap, makeDebugBuild, debugBuildHtml, debugBuildJs, makeHoneytokens,
-  honeytokenJs, honeytokenHtml,
+  honeytokenJs, honeytokenHtml, LURE_PLACES, LURE_NAME, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
 };

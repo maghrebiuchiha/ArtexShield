@@ -34,6 +34,7 @@ final class Shield
     private array $allowed;
     private array $canaries = [];
     private array $builds = [];              // decoy debug builds (normalised paths)
+    private array $tokens = [];              // honeytokens in the order they are looked for
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
     private array $matrixBits = [];          // method -> its bit in a method-matrix record
@@ -67,6 +68,12 @@ final class Shield
         foreach ($this->cfg['debug_build_paths'] as $p) {
             $this->builds[Util::normPath((string) $p)] = true;
         }
+        // Lure values first, in byte order, so a request with two names the same
+        // place in every port; then the other honeytokens as given.
+        $lures = array_map('strval', array_keys($this->cfg['lure_tokens']));
+        usort($lures, 'strcmp');
+        $this->tokens = array_merge($lures, array_values(array_filter($this->cfg['honeytokens'],
+            fn (string $t): bool => !isset($this->cfg['lure_tokens'][$t]))));
         foreach ($this->cfg['tls_denylist'] as $v) {
             $this->tlsDeny[Py::lower((string) $v)] = true;
         }
@@ -213,9 +220,14 @@ final class Shield
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
         if ($cfg['honeytokens']) {
-            $where = $this->honeytoken($npath, $query, $h, $body);
-            if ($where !== null) {
+            $found = $this->honeytoken($npath, $query, $h, $body);
+            if ($found !== null) {                  // worth a block on its own, whatever block_score is
+                [$where, $token] = $found;
                 $seen[] = ["decoy:honeytoken-$where", max(100.0, $cfg['block_score']), false];
+                $place = $cfg['lure_tokens'][$token] ?? null;
+                if ($place !== null) {              // where it was harvested: the event's record
+                    $seen[] = ["lure:$place", 0.0, false];
+                }
             }
         }
         $checked = $this->clientRequest($path, $h, $now);
@@ -594,28 +606,31 @@ final class Shield
     }
 
     // ---- honeytokens ------------------------------------------------------------------
-    private function honeytoken(string $npath, string $query, array $h, ?string $body): ?string
+    /**
+     * Where a planted credential turns up in this request, and which one:
+     * [where, token], or null. Lure values are looked for first (SPEC.md).
+     */
+    private function honeytoken(string $npath, string $query, array $h, ?string $body): ?array
     {
-        $tokens = $this->cfg['honeytokens'];
-        $has = static function (string $text) use ($tokens): bool {
-            if ($text === '') {
-                return false;
-            }
+        $tokens = $this->tokens;
+        $find = static function (string $text) use ($tokens): ?string {
             foreach ($tokens as $t) {
                 if (str_contains($text, $t)) {
-                    return true;
+                    return $t;
                 }
+            }
+            return null;
+        };
+        $has = static function (string $text) use ($find): ?string {
+            if ($text === '') {
+                return null;
+            }
+            $found = $find($text);
+            if ($found !== null) {
+                return $found;
             }
             $decoded = Util::decode($text);
-            if ($decoded === $text) {
-                return false;
-            }
-            foreach ($tokens as $t) {
-                if (str_contains($decoded, $t)) {
-                    return true;
-                }
-            }
-            return false;
+            return $decoded === $text ? null : $find($decoded);
         };
         foreach ($h as $name => $raw) {
             $name = (string) $name;
@@ -623,8 +638,9 @@ final class Shield
                 continue;
             }
             $value = Py::slice($raw, 16384);
-            if ($has($value)) {
-                return $name === 'cookie' ? 'cookie' : 'header';
+            $token = $has($value);
+            if ($token !== null) {
+                return [$name === 'cookie' ? 'cookie' : 'header', $token];
             }
             if (($name === 'authorization' || $name === 'proxy-authorization')
                 && preg_match('~^[' . Py::SPACE . ']*basic[' . Py::SPACE . ']+([A-Za-z0-9+/_=-]{4,8192})~iu', $value, $m)) {
@@ -634,20 +650,24 @@ final class Shield
                 } catch (\InvalidArgumentException $e) {
                     $decoded = '';
                 }
-                if ($has($decoded)) {
-                    return 'header';
+                $token = $has($decoded);
+                if ($token !== null) {
+                    return ['header', $token];
                 }
             }
         }
-        if ($has(Py::slice($query, 65536))) {
-            return 'query';
-        }
-        if ($has($npath)) {
-            return 'path';
+        foreach (['query' => Py::slice($query, 65536), 'path' => $npath] as $where => $text) {
+            $token = $has($text);
+            if ($token !== null) {
+                return [$where, $token];
+            }
         }
         $limit = $this->cfg['honeytoken_body_limit'];
-        if ($body !== null && $body !== '' && $limit && $has(Py::latin1(substr($body, 0, $limit)))) {
-            return 'body';
+        if ($body !== null && $body !== '' && $limit) {
+            $token = $has(Py::latin1(substr($body, 0, $limit)));
+            if ($token !== null) {
+                return ['body', $token];
+            }
         }
         return null;
     }

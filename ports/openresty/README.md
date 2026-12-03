@@ -48,6 +48,7 @@ http {
 | --- | --- |
 | `canary_secret`, `canary_count` (3) | derive `canary_paths`, and the decoy debug build in `debug_build_paths`, from a secret |
 | `honeytoken_secret`, `honeytoken_count` (2) | add fake credentials derived from a secret to `honeytokens` |
+| `lure_secret` | off unless set: add lure credentials derived from a secret to `lure_tokens`, a different set for each place planted; `lure_config()` serves the fake config file |
 | `tracks_dict`, `blocks_dict` | name other shared dicts than `artex_shield` and `artex_shield_blocks` |
 | `admin_token` | 16 characters or more: the admin location then answers 401 to a request without `Authorization: Bearer <admin_token>` |
 | `on_event` | a function called with each event, instead of logging it |
@@ -70,7 +71,16 @@ It prints:
 - the lines to add to `robots.txt`;
 - a hidden link for your page template and a dead JS constant;
 - fake credentials for a JS bundle and an HTML comment;
+- with `lure_secret`, the lures: an HTML comment, a JS object, `robots.txt` comment lines and the fake config file;
 - the client check's `<script>` tag, when the check is on.
+
+To serve the fake config file, add a location; the access phase checks the request first, as for any other:
+
+```nginx
+location = /config/production.yml {
+    content_by_lua_block { require("resty.artex_shield").lure_config() }
+}
+```
 
 ### Blocks, by hand
 

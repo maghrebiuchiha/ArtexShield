@@ -3,7 +3,7 @@ four workers in enforce mode in front of an origin that counts what reaches
 it. What the vector harness cannot show: blocks shared by every worker, the
 statuses fed back after the response (in a timer) building a block, internal
 redirects decided on once, bodies read from memory and from a temporary file,
-the client check's endpoints and the admin location.
+the fake config lure, the client check's endpoints and the admin location.
 
     python3 ports/openresty/tests/smoke.py [http://127.0.0.1:8499]
 
@@ -11,6 +11,7 @@ Each request goes on a new connection, so the four workers share the work.
 Standard library only; exits 1 on any failure.
 """
 import json
+import re
 import socket
 import sys
 import time
@@ -190,6 +191,21 @@ late = b"x" * 70000 + TOKEN.encode()
 status, _, _ = fetch("/upload", "203.0.113.52", form, "POST", late)
 expect(f"past the first 64 KiB it is not looked for, as the reference does ({status})", status == 200)
 expect("blocked bodies never reached the origin", origin_saw("203.0.113.50") + origin_saw("203.0.113.51") == 0)
+
+# ---- the fake config lure, served by the edge, and its credentials ----------------------------------
+status, headers, body = fetch("/config/production.yml", "198.51.100.70")
+found = re.search(rb'password: "([^"]+)"', body)
+expect(f"the fake config is served as plain text ({status})", status == 200 and found is not None
+       and headers.get("content-type") == "text/plain; charset=utf-8" and b"api_key: api_live_" in body, body)
+expect("by the edge, not the origin", origin_saw("198.51.100.70") == 0)
+status = fetch("/config/production.yml", "198.51.100.70", method="POST", body=b"x")[0]
+expect(f"to GET and HEAD only ({status})", status == 405)
+login = urllib.parse.urlencode({"user": "ops", "password": found.group(1).decode() if found else ""}).encode()
+status, _, _ = fetch("/login", "203.0.113.71", form, "POST", login)
+seen = [e for e in events() if e.get("ip") == "203.0.113.71"]
+expect(f"its password, presented, is blocked ({status})", status == 403)
+expect("and the event says where it was harvested", seen and seen[0]["hits"] == ["decoy:honeytoken-body",
+                                                                                    "lure:fake-config"], seen)
 
 # ---- the client check, answered by the edge ---------------------------------------------------------
 status, headers, body = fetch("/_artex/check.js", "198.51.100.60")

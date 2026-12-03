@@ -29,11 +29,11 @@ local find, sub, lower, gsub, concat, sort = string.find, string.sub, string.low
 
 local _M = {_VERSION = "1.0.0"}
 
-local shield, honeytoken_set, admin_token
+local shield, honeytoken_set, lure_set, admin_token
 
 -- Settings the edge adds to the shield's own, as artex-shield-proxy does.
 local EDGE = {tracks_dict = true, blocks_dict = true, clock = true, canary_secret = true, canary_count = true,
-    honeytoken_secret = true, honeytoken_count = true, admin_token = true}
+    honeytoken_secret = true, honeytoken_count = true, lure_secret = true, admin_token = true}
 
 -- PCRE's JIT keeps its backtracking on a stack that is 32 KB unless told
 -- otherwise, and several patterns need more on a long header or URL: 1 MB
@@ -56,6 +56,8 @@ end
 -- settings: the shield's (spec/SPEC.md, "Configuration"), plus
 --   canary_secret, canary_count (3)          derive canary_paths from a secret you keep
 --   honeytoken_secret, honeytoken_count (2)  derive honeytokens from a secret you keep
+--   lure_secret                              derive lure credentials, one set per place (off unless set);
+--                                            lure_config() serves the fake config file
 --   tracks_dict, blocks_dict                 lua_shared_dict names (artex_shield, artex_shield_blocks)
 --   admin_token                              admin() then wants "Authorization: Bearer <admin_token>"
 function _M.configure(settings)
@@ -86,6 +88,18 @@ function _M.configure(settings)
             list[#list + 1] = v
         end
         options.honeytokens = list
+    end
+    lure_set = nil
+    if edge.lure_secret then
+        lure_set = decoys.lures(tostring(edge.lure_secret))
+        local given = options.lure_tokens
+        if given == nil or type(given) == "table" then
+            local map = decoys.lure_tokens(lure_set)
+            for token, place in pairs(given or {}) do
+                map[token] = place
+            end
+            options.lure_tokens = map
+        end
     end
     admin_token = nil
     if edge.admin_token ~= nil then
@@ -375,15 +389,55 @@ function _M.decoys()
         out[#out + 1] = decoys.honeytoken_html(honeytoken_set, 1)
         out[#out + 1] = ""
     end
+    if lure_set then
+        out[#out + 1] = "# Lures: fake credentials of their own for each place, so the log says where one was harvested"
+        out[#out + 1] = "# HTML: a comment, for your page template (lure:html-comment)"
+        out[#out + 1] = decoys.lure_html(lure_set)
+        out[#out + 1] = ""
+        out[#out + 1] = "# JavaScript: a dead config object, for your bundle (lure:js-bundle)"
+        out[#out + 1] = decoys.lure_js(lure_set)
+        out[#out + 1] = ""
+        out[#out + 1] = "# robots.txt: add these comment lines (lure:robots-txt)"
+        out[#out + 1] = decoys.lure_robots(lure_set)
+        out[#out + 1] = "# The fake config file (lure:fake-config): serve it with lure_config(), for instance"
+        out[#out + 1] = "#   location = /config/production.yml {"
+        out[#out + 1] = "#       content_by_lua_block { require(\"resty.artex_shield\").lure_config() }"
+        out[#out + 1] = "#   }"
+        out[#out + 1] = decoys.lure_config(lure_set)
+    end
     if cfg.client_check then
         out[#out + 1] = "# HTML: the client check, on every page"
         out[#out + 1] = shield:client_check_tag()
         out[#out + 1] = ""
     end
     if not out[1] then
-        return "# Nothing to plant. Set canary_secret, honeytoken_secret or client_check."
+        return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret or client_check."
     end
     return (gsub(concat(out, "\n"), "%s+$", ""))
+end
+
+-- content_by_lua for the fake config file lure: its text, plain, to GET and
+-- HEAD (the access phase has already checked the request); 404 without
+-- lure_secret, 405 to other methods. Serve it where a leaked config would sit,
+-- not under a dot-directory (those requests are blocked before they get here).
+function _M.lure_config()
+    if not lure_set then
+        return ngx.exit(404)
+    end
+    local method = ngx.req.get_method()
+    if method ~= "GET" and method ~= "HEAD" then
+        ngx.header["Allow"] = "GET, HEAD"
+        return ngx.exit(405)
+    end
+    local text = decoys.lure_config(lure_set)
+    ngx.header["Content-Type"] = "text/plain; charset=utf-8"
+    ngx.header["Content-Length"] = #text
+    ngx.header["Cache-Control"] = "no-store"
+    ngx.header["X-Robots-Tag"] = "noindex"
+    if method == "GET" then
+        ngx.print(text)
+    end
+    return ngx.exit(200)
 end
 
 -- content_by_lua for an admin location: GET lists the active blocks as JSON;

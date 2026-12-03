@@ -53,6 +53,22 @@ final class Guard
         return $d;
     }
 
+    /**
+     * Answer this request with $text, as plain text, when it is a GET or HEAD of
+     * $path: how a decoy file such as the fake config lure is served. Call it
+     * after protect(), so a stopped request never gets it and the answer is
+     * observed. Returns when the request is for anything else.
+     */
+    public static function serveText(string $path, string $text, ?array $server = null): void
+    {
+        $request = Request::fromGlobals($server ?? $_SERVER);
+        if ($request->path === $path && ($request->method === 'GET' || $request->method === 'HEAD')) {
+            self::answer(['status' => 200, 'headers' => [['Content-Type', 'text/plain; charset=utf-8'],
+                ['Content-Length', (string) strlen($text)], ['Cache-Control', 'no-store'], ['X-Robots-Tag', 'noindex']],
+                'body' => $text], $request->method);
+        }
+    }
+
     /** What a stopped request gets: 403 or 429, plain text, a reference to quote. */
     public static function reply(Decision $d): array
     {

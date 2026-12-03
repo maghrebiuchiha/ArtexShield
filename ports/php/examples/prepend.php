@@ -28,12 +28,13 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
     $env = static fn (string $name): string => (string) (getenv("ARTEX_SHIELD_$name") ?: '');
     $list = static fn (string $name): array => array_values(array_filter(preg_split('/[\s,]+/', $env($name)) ?: []));
     $secret = $env('SECRET');                      // a long random string you keep: decides the decoys
+    $on = static fn (string $name): bool => in_array($env($name), ['1', 'true', 'yes', 'on'], true);
     $settings = [
         'mode' => $env('MODE') ?: 'monitor',
         'trusted_proxies' => $list('TRUSTED_PROXIES'),     // your load balancer or CDN, if any
         'allow_cidrs' => $list('ALLOW_CIDRS'),
         'exempt_paths' => $list('EXEMPT_PATHS'),           // e.g. /healthz
-        'client_check' => in_array($env('CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true),
+        'client_check' => $on('CLIENT_CHECK'),
         // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them.
         'on_event' => static fn (array $event) => error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES)),
     ];
@@ -43,11 +44,22 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         $settings['honeytokens'] = ArtexShield\Decoys::honeytokens($secret);
         $settings['client_check_secret'] = hash_hmac('sha256', 'client-check', $secret);
     }
+    // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
+    // login for each place you plant one (examples/decoys.php prints them), and
+    // the fake config file, served here as plain text.
+    $lures = $secret !== '' && $on('LURES') ? ArtexShield\Decoys::lures($secret) : null;
+    if ($lures !== null) {
+        $settings['lure_tokens'] = ArtexShield\Decoys::lureTokens($lures);
+    }
     // Scores and blocks, shared by every PHP worker. Keep it out of the document root.
     $dir = $env('DATA_DIR') ?: sys_get_temp_dir() . '/artex-shield';
     try {
         $store = new ArtexShield\Store\FileStore($dir);
         ArtexShield\Guard::protect(new ArtexShield\Shield($settings, $store));
+        if ($lures !== null) {
+            ArtexShield\Guard::serveText($env('LURE_CONFIG_PATH') ?: '/config/production.yml',
+                ArtexShield\Decoys::lureConfig($lures));
+        }
         if (random_int(1, 1000) === 1) {
             register_shutdown_function([$store, 'prune']);     // now and then, remove expired entries
         }

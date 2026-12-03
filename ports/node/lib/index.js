@@ -27,5 +27,7 @@ module.exports = {
   makeCanaries: decoys.makeCanaries, robotsTxtBlock: decoys.robotsTxtBlock, htmlTrap: decoys.htmlTrap, jsTrap: decoys.jsTrap,
   makeDebugBuild: decoys.makeDebugBuild, debugBuildHtml: decoys.debugBuildHtml, debugBuildJs: decoys.debugBuildJs,
   makeHoneytokens: decoys.makeHoneytokens, honeytokenJs: decoys.honeytokenJs, honeytokenHtml: decoys.honeytokenHtml,
+  LURE_PLACES: decoys.LURE_PLACES, makeLures: decoys.makeLures, lureTokens: decoys.lureTokens, lureHtml: decoys.lureHtml,
+  lureJs: decoys.lureJs, lureRobots: decoys.lureRobots, lureConfig: decoys.lureConfig,
   clientCheckTag, clientCheckScript: clientCheck.script,
 };

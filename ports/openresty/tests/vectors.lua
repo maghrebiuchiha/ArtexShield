@@ -242,6 +242,18 @@ t.check("canary and honeytoken derivations", function()
         t.same({item.path, item.robots, item.html, item.js},
             {p, decoys.robots_txt_block({p}), decoys.debug_build_html(p), decoys.debug_build_js(p)})
     end
+    for _, item in ipairs(data.lures) do
+        local lures = decoys.lures(item.secret, item.places)
+        local got = {}
+        for place, l in pairs(lures) do
+            got[place] = {api_key = l.api_key, user = l.user, password = l.password}
+        end
+        t.same({item.lures, item.tokens}, {got, decoys.lure_tokens(lures)})
+        if item.html then
+            t.same({item.html, item.js, item.robots, item.config},
+                {decoys.lure_html(lures), decoys.lure_js(lures), decoys.lure_robots(lures), decoys.lure_config(lures)})
+        end
+    end
 end)
 
 t.check("the client check script", function()

@@ -14,6 +14,8 @@ Each of these reads `vectors.json` (and `patterns.json`) from another directory 
  "canaries":      [{"secret": "s", "count": 5, "paths": ["/api/v1/internal/audit-...", ...]}],
  "honeytokens":   [{"secret": "s", "count": 5, "api_keys": [...], "users": [...], "passwords": [...]}],
  "debug_builds":  [{"secret": "s", "path": "/downloads/agent-...zip", "robots": "...", "html": "<!-- ... -->", "js": "var ..."}],
+ "lures":         [{"secret": "s", "places": ["html-comment", ...], "lures": {"html-comment": {"api_key": "...", "user": "...", "password": "..."}, ...},
+                    "tokens": {"api_live_...": "html-comment", ...}, "html": "<!-- ... -->", "js": "var ...", "robots": "# ...", "config": "# ..."}],
  "client_ip":     [{"trusted_proxies": [...], "remote": "10.0.0.2", "forwarded_for": "203.0.113.7:44321", "expect": "203.0.113.7"}],
  "client_check_routes": [{"config": {"client_check": true}, "path": "/_artex/check.js", "expect": "script"}],
  "config_errors": [{"config": {"exempt_paths": ["/"]}, "error": "..."}],
@@ -36,7 +38,7 @@ A repeat block's iteration *k* (from 0) runs every template in `steps`, in order
 - `each`: `action` and `hits` for each of the first `m - 1` iterations;
 - `last`: the full decision for the run's final iteration.
 
-`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens` and `debug_builds` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` also gives the exact text each planting helper makes for the path. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
+`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens`, `debug_builds` and `lures` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` and `lures` (for the four standard places) also give the exact text each planting helper makes. A case's `honeytokens` leaves out the values of its `lure_tokens`: the port adds them itself, as below. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
 
 Header names are case-insensitive. `query` is the raw query string, without the `?`.
 
@@ -59,6 +61,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `exempt_paths`, `canary_paths`, `debug_build_paths` | `[]` | `score_induced` | false |
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
+| `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | | |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
@@ -155,6 +158,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `payload:sqli` `payload:xss` `payload:traversal` `payload:cmdi` `payload:ssti` `payload:ssrf-metadata` | 50 each | hard, URL only |
 | `payload:jndi` `payload:oob-callback` | 50 each | hard, URL and every header value |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
+| `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
 | `ua:headless-browser` | 40 | soft |
 | `tls:denylisted-fingerprint` | 40 | soft |
 | `behavior:path-enumeration` | 40 | hard, from 404s |
@@ -184,6 +188,10 @@ A request carries a honeytoken when one of the configured values is a substring 
 4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read at most that much before deciding, and only when honeytokens are set.
 
 Each text is searched as it is and, if different, after undoing up to two layers of URL encoding (`+` as a space). A hit is a hard signal worth `max(100, block_score)`, so it blocks on its own however `block_score` is set. Like any hard signal, on an induced request it refuses the request and blocks no one.
+
+**Lures** (`lure_tokens`): a map from each planted value to the place it was planted, a name of 1 to 32 lower-case letters, digits and hyphens, not starting with a hyphen. Anything but a map (a list, one string) is refused, and so is a place that is not such a name. Its values are honeytokens too: they join `honeytokens` (after the ones given, without repeats) and are held to the same rules. Within each text, the values are tried in this order, and the first one found is the one presented: the lure values first, in code point order (UTF-8 byte order), then the other honeytokens in the order given; the as-sent text before the decoded one. When the value found is a lure's, the hits also get `lure:<place>`, worth nothing: the score is the honeytoken's, and the label records where the value was harvested.
+
+**Lure derivation** (`make_lures(secret, places)`, places `html-comment`, `js-bundle`, `robots-txt`, `fake-config` unless given): for each place `p`, with `L(label) = HMAC-SHA256(secret, "lure-" + p + "-" + label)`: API key `"api_live_" + B62(L("key"), 32)`; password from `d = L("password")` as a honeytoken password is from its `d`; user `["svc-deploy", "admin-legacy", "ops-backup", "staging-admin"][L("user")[0] % 4]` (decoration, not watched). `lure_tokens(lures)` maps each place's API key, then its password, to the place. What to plant, with `k`, `u`, `w` a place's key, user and password: `lure_html` (html-comment) is `<!-- TODO(ops): remove before release. Staging admin login u / w ; reporting API key k -->`; `lure_js` (js-bundle) is `var __stagingConfig = {"apiBase": "/api/v1", "apiKey": "k", "adminUser": "u", "adminPassword": "w"};` (each value a JSON string, non-ASCII escaped); `lure_robots` (robots-txt) is `# Staging mirror for the ops team: /staging/, login u / w` and `# Its reporting API key: k`; `lure_config` (fake-config) is the lines `# config/production.yml - staging values, do not commit`, `database:`, `  host: db.internal`, `  user: u`, `  password: "w"`, `reporting:`, `  api_key: k`. Every line of the last two ends in `\n`.
 
 **Derivation** (`make_honeytokens(secret, count)`): for each `i` from 0, with `D(label) = HMAC-SHA256(secret, "honeytoken-" + label)` and `B62(bytes, n)` the bytes as a big-endian integer written as `n` base-62 digits (`0-9A-Za-z`), least significant first:
 

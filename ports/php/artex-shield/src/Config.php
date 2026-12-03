@@ -64,6 +64,10 @@ final class Config
         'client_check_points' => 20.0,
         'honeytokens' => [],
         'honeytoken_body_limit' => 65536,
+        // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
+        // each planted value => the place it was planted. They are honeytokens
+        // too; a request presenting one also gets `lure:<place>` among its hits.
+        'lure_tokens' => [],
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -137,7 +141,9 @@ final class Config
         if (isset($c['honeytokens']['api_keys'])) {
             $c['honeytokens'] = Decoys::watched($c['honeytokens']);   // straight from Decoys::honeytokens()
         }
-        $c['honeytokens'] = array_values(array_unique(array_map('strval', (array) $c['honeytokens'])));
+        $c['lure_tokens'] = self::lures($c['lure_tokens']);
+        $c['honeytokens'] = array_values(array_unique(array_map('strval',
+            array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));
         foreach ($c['honeytokens'] as $token) {
             if (Py::length($token) < 12 || Py::hasSpace($token)) {
                 throw new \InvalidArgumentException('honeytoken ' . Py::slice($token, 4) . '... must be at least 12 characters '
@@ -200,5 +206,22 @@ final class Config
             }
         }
         throw new \InvalidArgumentException('engagement times must be Unix seconds, a DateTime, or an ISO time with a timezone');
+    }
+
+    /** lure_tokens as token => place: a map, not a list or one string, with every place a lure name. */
+    private static function lures(mixed $value): array
+    {
+        if (!is_array($value) || ($value && array_is_list($value))) {
+            throw new \InvalidArgumentException('lure_tokens must map each planted value to its place (Decoys::lureTokens(...))');
+        }
+        $out = [];
+        foreach ($value as $token => $place) {
+            if (!is_string($place) || !preg_match(Decoys::LURE_NAME, $place)) {
+                throw new \InvalidArgumentException('lure place ' . json_encode($place)
+                    . ': lower-case letters, digits and hyphens, up to 32');
+            }
+            $out[(string) $token] = $place;
+        }
+        return $out;
     }
 }

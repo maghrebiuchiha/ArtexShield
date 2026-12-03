@@ -262,7 +262,8 @@ class EdgeRunner:
         if payload is not None:
             headers["content-length"] = str(len(payload))
         limit = self.cfg.get("honeytoken_body_limit", 65536)
-        prefix = payload[:limit] if payload and self.cfg.get("honeytokens") and limit else None
+        prefix = payload[:limit] if payload and (self.cfg.get("honeytokens") or self.cfg.get("lure_tokens")) and limit \
+            else None
         got_headers = dict((k, v) for k, v in asked[4])
         want = [r["ip"], r.get("method", "GET"), r["path"], query, headers,
                 base64.b64encode(prefix).decode() if prefix is not None else False]

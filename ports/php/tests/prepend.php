@@ -170,6 +170,31 @@ check('the decoy debug build blocks whoever fetches it, before the site runs', f
     same(0, served($site, '203.0.113.60'));
 });
 
+check('lures: off unless ARTEX_SHIELD_LURES is on; on, the fake config is served and each lure blocks, named', function () {
+    $lures = ArtexShield\Decoys::lures(SECRET);
+    $form = static fn (string $place): string => http_build_query(['user' => $lures[$place]['user'],
+        'password' => $lures[$place]['password']]);
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    [$port] = server('lures-off', ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'], true);
+    same('<html><body>page</body></html>', http($port, 'GET', '/config/production.yml', from('203.0.113.70'))[2]);
+    same(200, http($port, 'POST', '/login.php', from('203.0.113.70', $post), $form('robots-txt'))[0]);
+    [$port, $site, $errors] = server('lures-on', ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32',
+        'LURES' => '1'], true);
+    [$status, $headers, $yml] = http($port, 'GET', '/config/production.yml', from('203.0.113.71'));
+    same([200, 'text/plain; charset=utf-8', ArtexShield\Decoys::lureConfig($lures)], [$status, $headers['content-type'], $yml]);
+    same(0, served($site, '203.0.113.71'));                         // answered before the site runs
+    foreach (['fake-config', 'robots-txt'] as $i => $place) {
+        same(403, http($port, 'POST', '/login.php', from("203.0.113.8$i", $post), $form($place))[0]);
+        same(0, served($site, "203.0.113.8$i"));
+    }
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    truthy(str_contains($log, '"lure:fake-config"') && str_contains($log, '"lure:robots-txt"'), 'each event names its place');
+    [$port] = server('lures-path', ['SECRET' => SECRET, 'LURES' => '1', 'LURE_CONFIG_PATH' => '/app/config/staging.yml'], true);
+    same(ArtexShield\Decoys::lureConfig($lures), http($port, 'GET', '/app/config/staging.yml')[2]);
+    same('<html><body>page</body></html>', http($port, 'GET', '/config/production.yml')[2]);
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
@@ -202,6 +227,14 @@ check('decoys.php prints what to plant, from the same secret', function () use (
     }
     truthy(str_contains($out, " / {$tokens['passwords'][1]} ;"), 'the HTML comment with a password');
     truthy(str_contains($out, '<script src="/_artex/check.js" async></script>'), 'the client check tag');
+    truthy(!str_contains($out, 'Lures'), 'lures only when asked for');
+    $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_LURES=1 '
+        . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+    $lures = ArtexShield\Decoys::lures(SECRET);
+    foreach ([ArtexShield\Decoys::lureHtml($lures), ArtexShield\Decoys::lureJs($lures), ArtexShield\Decoys::lureRobots($lures),
+                 ArtexShield\Decoys::lureConfig($lures)] as $snippet) {
+        truthy(str_contains($out, $snippet), $snippet);
+    }
 });
 
 foreach ($servers as $s) {

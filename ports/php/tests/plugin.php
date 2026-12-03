@@ -132,6 +132,37 @@ check('decoys off plants nothing', function () {
     truthy(!str_contains($page, '__stagingConfig') && !str_contains($page, 'nofollow'), $page);
 });
 
+check('lures are off unless turned on; on, each place has its own and the event names it', function () use ($content) {
+    site(['mode' => 'enforce']);
+    [, , $robots] = http('GET', '/robots.txt');
+    [, , $page] = http('GET', '/');
+    truthy(!str_contains($robots, 'Staging mirror') && !str_contains($page, '__opsConfig'), 'off by default');
+    same(404, http('GET', '/config/production.yml')[0]);
+    $lures = ArtexShield\Decoys::lures(SECRET);
+    same(200, http('POST', '/wp-login.php', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'],
+        http_build_query(['log' => 'x', 'pwd' => $lures['robots-txt']['password']]))[0]);   // not watched while off
+
+    site(['mode' => 'enforce', 'lures' => true]);
+    [, , $robots] = http('GET', '/robots.txt');
+    truthy(str_contains($robots, ArtexShield\Decoys::lureRobots($lures)) && str_contains($robots, "Disallow: /wp-admin/\n"), $robots);
+    [, , $page] = http('GET', '/');
+    truthy(str_contains($page, ArtexShield\Decoys::lureHtml($lures)), 'the comment');
+    truthy(str_contains($page, ArtexShield\Decoys::lureJs($lures, '__opsConfig')), 'the script');
+    [$status, $headers, $yml] = http('GET', '/config/production.yml');
+    same([200, ['text/plain; charset=utf-8'], ArtexShield\Decoys::lureConfig($lures)], [$status, $headers['content-type'], $yml]);
+    same([200, ''], array_values(array_intersect_key(http('HEAD', '/config/production.yml'), [0 => 1, 2 => 1])));
+    same(404, http('POST', '/config/production.yml', BROWSER, 'x')[0]);              // served to GET and HEAD only
+    foreach (['robots-txt' => 'pwd', 'fake-config' => 'pwd', 'js-bundle' => 'key', 'html-comment' => 'key'] as $place => $field) {
+        site(['mode' => 'enforce', 'lures' => true]);
+        $value = $field === 'pwd' ? $lures[$place]['password'] : $lures[$place]['api_key'];
+        [$status, , $body] = http('POST', '/wp-login.php', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'],
+            http_build_query(['log' => $lures[$place]['user'], $field => $value]));
+        same(403, $status, $body);
+        $log = implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+        truthy(str_contains($log, '"lure:' . $place . '"'), "the event names $place");
+    }
+});
+
 check('a login with a planted password is blocked before the site', function () {
     site(['mode' => 'enforce']);
     $tokens = ArtexShield\Decoys::honeytokens(SECRET);

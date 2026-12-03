@@ -5,6 +5,7 @@
 const ip = require("./ip");
 const py = require("./py");
 const { prefixes } = require("./util");
+const { LURE_NAME } = require("./decoys");
 
 const DEFAULTS = {
   mode: "monitor",
@@ -61,6 +62,10 @@ const DEFAULTS = {
   clientCheckPoints: 20,
   honeytokens: [],
   honeytokenBodyLimit: 65536,
+  // Lure credentials with provenance (makeLures, lureTokens): each planted
+  // value and the place it was planted. They are honeytokens too; a request
+  // presenting one also gets `lure:<place>` among its hits.
+  lureTokens: {},
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -110,7 +115,8 @@ function makeConfig(options = {}) {
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");
   }
-  c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String))];
+  c.lureTokens = lureMap(c.lureTokens);
+  c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {
     if (py.cpLength(token) < 12 || py.hasSpace(token)) {
       throw new Error(`honeytoken ${token.slice(0, 4)}... must be at least 12 characters with no whitespace: ` +
@@ -144,6 +150,23 @@ function makeConfig(options = {}) {
 }
 
 /** Networks from CIDR text; throws on anything that is not one. */
+/** lureTokens as a Map of token to place: an object or a Map, nothing else. */
+function lureMap(value) {
+  const plain = value && typeof value === "object" && !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  if (!(value instanceof Map) && !plain) {
+    throw new Error("lureTokens must map each planted value to its place (lureTokens(makeLures(...)))");
+  }
+  const out = new Map();
+  for (const [token, place] of value instanceof Map ? value : Object.entries(value)) {
+    if (typeof place !== "string" || !LURE_NAME.test(place)) {
+      throw new Error(`lure place ${JSON.stringify(place)}: lower-case letters, digits and hyphens, up to 32`);
+    }
+    out.set(String(token), place);
+  }
+  return out;
+}
+
 function nets(cidrs) {
   return cidrs.map((c) => ip.network(c));
 }

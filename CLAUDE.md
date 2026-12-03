@@ -6,7 +6,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 ## Layout
 - `src/artex_shield/core.py` - Config, Shield: per-client scoring, sensors, throttle/block logic
 - `src/artex_shield/signatures.py` - User-Agent, path and payload patterns
-- `src/artex_shield/decoys.py` - canary paths, credential honeytokens, a decoy debug build, and snippets to plant them
+- `src/artex_shield/decoys.py` - canary paths, credential honeytokens, lure credentials (one set per place planted,
+  `lure:<place>` in the event), a decoy debug build, and snippets to plant them
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,

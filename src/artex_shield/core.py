@@ -16,9 +16,10 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
+from .decoys import LURE_NAME
 from .signatures import (ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA,
                          MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS,
                          RECON_PATHS, SEARCH_PARAMS,
@@ -189,6 +190,11 @@ class Config:
     # only when honeytokens are set.
     honeytokens: Iterable[str] = ()
     honeytoken_body_limit: int = 65536
+    # Lure credentials with provenance (see make_lures and lure_tokens): each
+    # planted value mapped to the place it was planted. They are watched as
+    # honeytokens are, and join them; a request presenting one also gets
+    # `lure:<place>` among its hits, so its event says where it was harvested.
+    lure_tokens: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -219,7 +225,13 @@ class Config:
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
         if isinstance(self.debug_build_paths, str):
             raise ValueError("debug_build_paths must be a list, not one string")
-        self.honeytokens = tuple(dict.fromkeys(str(t) for t in self.honeytokens))
+        if isinstance(self.lure_tokens, (str, bytes)) or not isinstance(self.lure_tokens, Mapping):
+            raise ValueError("lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))")
+        self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
+        for place in self.lure_tokens.values():
+            if not LURE_NAME.match(place):
+                raise ValueError(f"lure place {place!r}: lower-case letters, digits and hyphens, up to 32")
+        self.honeytokens = tuple(dict.fromkeys([str(t) for t in self.honeytokens] + list(self.lure_tokens)))
         for token in self.honeytokens:
             if len(token) < 12 or any(c.isspace() for c in token):
                 raise ValueError(f"honeytoken {token[:4]}... must be at least 12 characters with no whitespace: "
@@ -345,6 +357,10 @@ class Shield:
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
         self._known: "OrderedDict[int, float]" = OrderedDict()   # parameter names the site's pages send -> when
+        # Honeytokens in the order they are looked for: lure values first, sorted, so a request with two names
+        # the same place on every port; then the rest.
+        self._tokens = tuple(sorted(self.cfg.lure_tokens)) + tuple(
+            t for t in self.cfg.honeytokens if t not in self.cfg.lure_tokens)
         # Strike counts outliving their tracks: key -> (strikes, until when they count), earliest remembered first.
         self._strikes: "OrderedDict[str, Tuple[int, float]]" = OrderedDict()
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
@@ -492,9 +508,13 @@ class Shield:
         # lock: a large request must not make every other one wait.
         seen = self._scan(method, npath, query, h, ua)
         if cfg.honeytokens:
-            where = self._honeytoken(npath, query, h, body)
-            if where:                                # worth a block on its own, whatever block_score is
+            found = self._honeytoken(npath, query, h, body)
+            if found:                                # worth a block on its own, whatever block_score is
+                where, token = found
                 seen.append((f"decoy:honeytoken-{where}", max(100.0, cfg.block_score), False))
+                place = cfg.lure_tokens.get(token)
+                if place:                            # where it was harvested: no points, it is the event's record
+                    seen.append((f"lure:{place}", 0.0, False))
         checked = self._client_request(path, h, now)
 
         with self._state():
@@ -779,26 +799,34 @@ class Shield:
         return last is None or now - last > self.cfg.half_life
 
     # ---- honeytokens ----------------------------------------------------------
-    def _honeytoken(self, npath: str, query: str, h: Dict[str, str], body: Optional[bytes]) -> Optional[str]:
-        """Where a planted credential turns up in this request, or None. Each
-        place is searched as sent and URL-decoded; Basic auth is unpacked.
-        The Referer is skipped: it is the browser repeating an address."""
-        tokens = self.cfg.honeytokens
+    def _honeytoken(self, npath: str, query: str, h: Dict[str, str],
+                    body: Optional[bytes]) -> Optional[Tuple[str, str]]:
+        """Where a planted credential turns up in this request, and which one,
+        or None. Each place is searched as sent and URL-decoded; Basic auth is
+        unpacked. The Referer is skipped: it is the browser repeating an
+        address."""
+        tokens = self._tokens
 
-        def has(text: str) -> bool:
+        def has(text: str) -> Optional[str]:
             if not text:
-                return False
-            if any(t in text for t in tokens):
-                return True
+                return None
+            for t in tokens:
+                if t in text:
+                    return t
             decoded = _decode(text)
-            return decoded != text and any(t in decoded for t in tokens)
+            if decoded != text:
+                for t in tokens:
+                    if t in decoded:
+                        return t
+            return None
 
         for name, value in h.items():
             if name == "referer":
                 continue
             value = value[:16384]
-            if has(value):
-                return "cookie" if name == "cookie" else "header"
+            token = has(value)
+            if token:
+                return ("cookie" if name == "cookie" else "header"), token
             if name in ("authorization", "proxy-authorization"):
                 m = re.match(r"\s*basic\s+([A-Za-z0-9+/_=-]{4,8192})", value, re.I)
                 if m:
@@ -806,14 +834,17 @@ class Shield:
                         raw = base64.b64decode(m.group(1) + "===", altchars=b"-_" if "-" in m.group(1) or "_" in m.group(1) else None)
                     except (ValueError, binascii.Error):
                         raw = b""
-                    if has(raw.decode("latin-1")):
-                        return "header"
-        if has(query[:65536]):
-            return "query"
-        if has(npath):
-            return "path"
-        if body and self.cfg.honeytoken_body_limit and has(body[:self.cfg.honeytoken_body_limit].decode("latin-1")):
-            return "body"
+                    token = has(raw.decode("latin-1"))
+                    if token:
+                        return "header", token
+        for where, text in (("query", query[:65536]), ("path", npath)):
+            token = has(text)
+            if token:
+                return where, token
+        if body and self.cfg.honeytoken_body_limit:
+            token = has(body[:self.cfg.honeytoken_body_limit].decode("latin-1"))
+            if token:
+                return "body", token
         return None
 
     # ---- client check (optional) --------------------------------------------

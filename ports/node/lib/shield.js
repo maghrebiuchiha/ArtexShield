@@ -136,6 +136,11 @@ class Shield {
     this.enumSkip = this.cfg.enumIgnorePrefixes;
     this.enumSkipExt = new Set(this.cfg.enumIgnoreExtensions.map((e) => String(e).toLowerCase().replace(/^\.+/, "")));
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
+    // Honeytokens in the order they are looked for: lure values first, by code
+    // point (UTF-8 byte order), so a request with two names the same place in
+    // every port; then the rest as given.
+    const lures = [...this.cfg.lureTokens.keys()].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    this.tokens = lures.concat(this.cfg.honeytokens.filter((t) => !this.cfg.lureTokens.has(t)));
     this.builds = new Set(this.cfg.debugBuildPaths.map(normPath));
     this.wordlist = new Map(S.WORDLIST_PATHS.map((p, i) => [p, i]));
     this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
@@ -234,8 +239,13 @@ class Shield {
 
     const seen = this.scan(method, npath, query, h, ua);
     if (cfg.honeytokens.length) {
-      const where = this.honeytoken(npath, query, h, body);
-      if (where) seen.push([`decoy:honeytoken-${where}`, Math.max(100, cfg.blockScore), false]);
+      const found = this.honeytoken(npath, query, h, body);
+      if (found) {                         // worth a block on its own, whatever blockScore is
+        const [where, token] = found;
+        seen.push([`decoy:honeytoken-${where}`, Math.max(100, cfg.blockScore), false]);
+        const place = cfg.lureTokens.get(token);
+        if (place) seen.push([`lure:${place}`, 0, false]);   // where it was harvested: the event's record
+      }
     }
     const checked = this.clientRequest(path, h, now);
 
@@ -486,18 +496,24 @@ class Shield {
   }
 
   // ---- honeytokens -----------------------------------------------------------------
+  /** Where a planted credential turns up in this request, and which one:
+   * [where, token], or null. Lure values are looked for first, in code point
+   * order, then the other honeytokens in the order given (SPEC.md). */
   honeytoken(npath, query, h, body) {
-    const tokens = this.cfg.honeytokens;
+    const tokens = this.tokens;
+    const find = (text) => tokens.find((t) => text.includes(t));
     const has = (text) => {
-      if (!text) return false;
-      if (tokens.some((t) => text.includes(t))) return true;
+      if (!text) return null;
+      const found = find(text);
+      if (found) return found;
       const decoded = decode(text);
-      return decoded !== text && tokens.some((t) => decoded.includes(t));
+      return decoded !== text ? find(decoded) || null : null;
     };
     for (const [name, raw] of h) {
       if (name === "referer") continue;
       const value = py.cpSlice(raw, 16384);
-      if (has(value)) return name === "cookie" ? "cookie" : "header";
+      let token = has(value);
+      if (token) return [name === "cookie" ? "cookie" : "header", token];
       if (name === "authorization" || name === "proxy-authorization") {
         const m = BASIC.exec(value);
         if (m) {
@@ -508,14 +524,20 @@ class Shield {
           } catch {
             decoded = "";
           }
-          if (has(decoded)) return "header";
+          token = has(decoded);
+          if (token) return ["header", token];
         }
       }
     }
-    if (has(py.cpSlice(query, 65536))) return "query";
-    if (has(npath)) return "path";
+    for (const [where, text] of [["query", py.cpSlice(query, 65536)], ["path", npath]]) {
+      const token = has(text);
+      if (token) return [where, token];
+    }
     const limit = this.cfg.honeytokenBodyLimit;
-    if (body && body.length && limit && has(Buffer.from(body).subarray(0, limit).toString("latin1"))) return "body";
+    if (body && body.length && limit) {
+      const token = has(Buffer.from(body).subarray(0, limit).toString("latin1"));
+      if (token) return ["body", token];
+    }
     return null;
   }
 

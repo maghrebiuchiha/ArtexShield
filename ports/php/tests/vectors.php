@@ -244,6 +244,16 @@ check('canary and honeytoken derivations', function () use ($data) {
         same([$item['path'], $item['robots'], $item['html'], $item['js']],
             [$p, Decoys::robotsTxtBlock([$p]), Decoys::debugBuildHtml($p), Decoys::debugBuildJs($p)]);
     }
+    foreach ($data['lures'] as $item) {
+        $lures = Decoys::lures($item['secret'], $item['places']);
+        $got = array_map(static fn (array $l): array => ['api_key' => $l['api_key'], 'user' => $l['user'],
+            'password' => $l['password']], $lures);
+        same([$item['lures'], $item['tokens']], [$got, Decoys::lureTokens($lures)]);
+        if (isset($item['html'])) {
+            same([$item['html'], $item['js'], $item['robots'], $item['config']],
+                [Decoys::lureHtml($lures), Decoys::lureJs($lures), Decoys::lureRobots($lures), Decoys::lureConfig($lures)]);
+        }
+    }
 });
 
 check('strikes outlive a track that lapsed, until strike_memory after the block ends', function () {

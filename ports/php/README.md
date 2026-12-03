@@ -16,6 +16,7 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
   - canary paths in `robots.txt`, a hidden link and a dead JS constant in the footer;
   - a decoy debug build in `robots.txt`, an HTML comment and the same script: fetching it blocks at once;
   - with honeytokens on, a fake staging login in an HTML comment and a fake API key in a script;
+  - with lure credentials on (off by default), a different fake login in each of an HTML comment, a script and `robots.txt`, and a fake `config/production.yml` it serves as plain text: whoever presents one is blocked, and the event names the place (`lure:robots-txt`, ...);
   - with the client check on, its `<script>` tag in the head.
 - **The client check's endpoints** (`/_artex/check.js` and `/_artex/check`) are answered by the plugin.
 - **Honeytokens in bodies.** With honeytokens on, the first 64 KiB of a request body is read for them. PHP keeps `php://input` readable, so WordPress still gets the whole body. A multipart form never reaches `php://input` (PHP parses it into `$_POST`), so its fields are read instead.
@@ -24,7 +25,7 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 
 - the mode (monitor, the default, or enforce);
 - the secret;
-- the decoy, honeytoken and client-check switches;
+- the decoy, honeytoken, lure and client-check switches;
 - trusted proxies, the allowlist and exempt paths, one per line, each checked before it is saved;
 - where state is kept.
 
@@ -72,6 +73,8 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | `ARTEX_SHIELD_SECRET` | a long random string you keep; it decides the canaries, the decoy debug build, the fake credentials and the client check's key |
 | `ARTEX_SHIELD_TRUSTED_PROXIES`, `ARTEX_SHIELD_ALLOW_CIDRS`, `ARTEX_SHIELD_EXEMPT_PATHS` | lists, separated by commas or spaces |
 | `ARTEX_SHIELD_CLIENT_CHECK` | `1` to turn on the client check |
+| `ARTEX_SHIELD_LURES` | `1` to turn on lure credentials (with the secret): it then serves the fake config file |
+| `ARTEX_SHIELD_LURE_CONFIG_PATH` | where it serves it; `/config/production.yml` by default |
 | `ARTEX_SHIELD_DATA_DIR` | where scores and blocks are kept, shared by every PHP worker; by default a directory in the system's temporary directory |
 
 PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_SHIELD_MODE] = enforce` line per variable in the pool.
@@ -85,12 +88,13 @@ PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_S
 **What it sees.** Only requests PHP handles:
 
 - With a front controller (Laravel, Symfony, Drupal, most frameworks), that is every request. Files the web server serves itself never reach PHP, so their 404s are not counted.
-- The client check's script ends in `.js` and the decoy debug build in `.zip`, so they need a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does. Where the web server answers a missing file itself, fetching the decoy is a plain 404 and blocks no one; the canaries, which have no extension, still work.
+- The client check's script ends in `.js`, the decoy debug build in `.zip` and the fake config in `.yml`, so they need a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does. Where the web server answers a missing file itself, fetching the decoy is a plain 404 and blocks no one; the canaries, which have no extension, still work.
 
 **What to plant.** Print it with the same secret:
 
 ```bash
 ARTEX_SHIELD_SECRET='...' php /opt/artex-shield/examples/decoys.php
+ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_LURES=1 php /opt/artex-shield/examples/decoys.php    # and the lures
 ```
 
 `tests/prepend.php` runs all of this under PHP's built-in server, with `auto_prepend_file` set.
