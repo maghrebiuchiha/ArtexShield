@@ -163,6 +163,34 @@ check('lures are off unless turned on; on, each place has its own and the event 
     }
 });
 
+check('repository dumpers and the decoy .git/ are off unless turned on; on, a dumper takes the decoy home', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    site(['mode' => 'enforce']);
+    [$status, , $body] = http('GET', '/.git/HEAD');
+    truthy($status !== 200 && !str_contains($body, 'refs/heads'), "off by default: $status");
+    truthy(!str_contains($log(), 'git-dumper'), 'and nothing named git-dumper');
+
+    site(['mode' => 'enforce', 'git_dumper' => true, 'git_decoy' => true]);
+    $decoy = ArtexShield\Decoys::gitDecoy(SECRET);
+    $object = array_keys($decoy['files'])[0];
+    // git-dumper's order: HEAD, the directory (blocked here), then the rest, all from the decoy, never the site.
+    foreach (['HEAD' => 200, '' => 404, 'config' => 200, 'index' => 200, $object => 200, 'info/refs' => 404] as $rel => $want) {
+        [$status, $headers, $body] = http('GET', "/.git/$rel");
+        same([$want, $want === 200 ? $decoy['files'][$rel] : "Not found\n"], [$status, $body], "/.git/$rel");
+        same([false, ['no-store']], [isset($headers['retry-after']), $headers['cache-control'] ?? null], "/.git/$rel");
+    }
+    same([200, ''], array_values(array_intersect_key(http('HEAD', '/.git/config'), [0 => 1, 2 => 1])));
+    same([405, ['GET, HEAD']], [($r = http('POST', '/.git/config', BROWSER, 'x'))[0], $r[1]['allow'] ?? null]);
+    same(403, http('GET', '/')[0], 'the dumper is blocked from the site');
+    truthy(str_contains($log(), '"behavior:git-dumper"'), 'the event names git-dumper');
+
+    site(['mode' => 'enforce', 'git_decoy' => true]);         // the git-config lure, presented: blocked, and named
+    $lure = $decoy['lures']['git-config'];
+    same(403, http('POST', '/wp-login.php', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'],
+        http_build_query(['log' => $lure['user'], 'pwd' => $lure['password']]))[0]);
+    truthy(str_contains($log(), '"lure:git-config"'), 'the event says where it was harvested');
+});
+
 check('a login with a planted password is blocked before the site', function () {
     site(['mode' => 'enforce']);
     $tokens = ArtexShield\Decoys::honeytokens(SECRET);
@@ -239,7 +267,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
     same(['192.0.2.0/24', '2001:db8::/32'], $out['allow_cidrs']);
     same(['/healthz', '/status'], $out['exempt_paths']);
-    same([true, false, false], [$out['decoys'], $out['honeytokens'], $out['client_check']]);
+    same([true, false, false, false, false], [$out['decoys'], $out['honeytokens'], $out['client_check'],
+        $out['git_dumper'], $out['git_decoy']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'store' => 'redis']);
     same(['monitor', [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['store']]);

@@ -70,16 +70,26 @@ local DEFAULTS = {
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
     lure_tokens = {},
+    -- git-dumper and the like: two of /.git/ (git-dumper's listing check),
+    -- /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
+    -- within this many seconds score 100, a hard signal, on the second
+    -- request. 0 is off; 3600 is a reasonable setting.
+    git_dumper_window = 0,
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
--- wiring, not behaviour: called with each event table.
-local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true}
+-- wiring, not behaviour: called with each event table. git_decoy_secret: an
+-- inert decoy .git/ (decoys.git_decoy), off unless set; requests for /.git and
+-- under it are answered from a fake repository derived from it, whatever the
+-- decision (decision.decoy, shield:decoy_reply()), and its lures join
+-- lure_tokens as git-config, git-repo and git-history.
+local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true,
+    git_decoy_secret = true}
 
 local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max_block_ttl", "ignored_throttle_points",
     "enum_window", "rate_window", "cadence_min_mean", "cadence_max_mean", "cadence_max_cv", "slow_enum_window",
     "slow_enum_points", "wordlist_window", "method_matrix_window",
     "param_guess_window", "opening_probe_window", "client_check_grace", "client_check_ttl", "client_check_points",
-    "strike_memory"}
+    "strike_memory", "git_dumper_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
     "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
     "honeytoken_body_limit", "max_strike_memory"}
@@ -210,6 +220,9 @@ function _M.make(options)
     if not (c.opening_probe_window >= 0) then
         fail("opening_probe_window must be 0 (off) or positive")
     end
+    if not (c.git_dumper_window >= 0) then
+        fail("git_dumper_window must be 0 (off) or positive")
+    end
     if not (c.strike_memory >= 0) then
         fail("strike_memory must be 0 or more")
     end
@@ -235,6 +248,18 @@ function _M.make(options)
         end
         lure_map[token] = place
         lure_list[#lure_list + 1] = token
+    end
+    local git = c.git_decoy_secret
+    if git ~= nil and type(git) ~= "string" then
+        fail("git_decoy_secret must be a string")
+    end
+    if git and git ~= "" then                           -- the decoy repository's lures, unless the same value is given
+        for token, place in pairs(decoys.lure_tokens(decoys.lures(git, decoys.GIT_DECOY_PLACES))) do
+            if lure_map[token] == nil then
+                lure_map[token] = place
+                lure_list[#lure_list + 1] = token
+            end
+        end
     end
     table.sort(lure_list)
     c.lure_tokens = lure_map

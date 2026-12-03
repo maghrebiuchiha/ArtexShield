@@ -19,14 +19,17 @@ import threading
 import time
 import unittest
 import urllib.parse
+import zlib
 
 from unittest import mock
 
 import artex_shield
-from artex_shield import (Config, Shield, debug_build_html, debug_build_js, lure_config, lure_html, lure_js, lure_robots,
-                          lure_tokens, make_debug_build, make_honeytokens, make_lures)
+from artex_shield import (GIT_DECOY_PLACES, Config, Shield, debug_build_html, debug_build_js, lure_config, lure_html,
+                          lure_js, lure_robots, lure_tokens, make_debug_build, make_git_decoy, make_honeytokens,
+                          make_lures)
 from artex_shield.proxy import Proxy, Settings, _connection_cap, _host_port, load_settings, main
 
+from test_git_decoy import FILES as GIT_FILES, GIT, git, tree_entries
 from test_vectors import Runner, body as vector_body, load
 
 logging.getLogger("artex_shield").disabled = True      # the shield's event log; proxy errors still show
@@ -803,6 +806,82 @@ class Lures(ProxyTest):
         self.assertEqual(self.origin.seen, [])
 
 
+class GitDecoy(ProxyTest):
+    config = {"mode": "enforce", "git_decoy_secret": "site-secret", "git_dumper_window": 3600}
+
+    async def dump(self):
+        """What a dumper does: the files it knows of, then each object they name, recursively."""
+        got = {}
+        async with self.client() as c:
+            for rel in sorted(GIT_FILES) + ["packed-refs", "info/refs", "objects/info/packs", "ORIG_HEAD"]:
+                r = await c.ask(get("/.git/" + rel))
+                if r.status == 200:
+                    got[rel] = r.body
+            todo = re.findall(r"\b[0-9a-f]{40}\b", got["refs/heads/main"].decode() + got["logs/HEAD"].decode())
+            while todo:
+                name = todo.pop()
+                rel = f"objects/{name[:2]}/{name[2:]}"
+                if rel in got or name == "0" * 40:
+                    continue
+                r = await c.ask(get("/.git/" + rel))
+                self.assertEqual(r.status, 200, rel)
+                got[rel] = r.body
+                head, _, body = zlib.decompress(r.body).partition(b"\0")
+                kind = head.split(b" ")[0]
+                if kind == b"commit":
+                    todo += re.findall(r"^(?:tree|parent) ([0-9a-f]{40})$", body.decode(), re.M)
+                elif kind == b"tree":
+                    todo += [obj for _, _, obj in tree_entries(body)]
+        return got
+
+    async def test_a_dumper_takes_the_whole_decoy_and_the_site_is_never_asked(self):
+        r = await self.fetch(get("/.git/HEAD"))
+        self.assertEqual((r.status, r.one("Content-Type"), r.one("Cache-Control"), r.body),
+                         (200, "application/octet-stream", "no-store", b"ref: refs/heads/main\n"))
+        self.assertEqual(self.decisions[-1][4].action, "throttle")
+        r = await self.fetch(get("/.git/"))                    # git-dumper looks for a listing: there is none
+        self.assertEqual((r.status, r.body), (404, b"Not found\n"))
+        self.assertEqual((self.decisions[-1][4].action, sorted(self.decisions[-1][4].hits)),
+                         ("block", ["behavior:git-dumper", "decoy:sensitive-file-probe"]))
+        got = await self.dump()
+        self.assertEqual(got, dict(make_git_decoy("site-secret").files))
+        r = await self.fetch(get("/.git/HEAD", method=b"HEAD"), "HEAD")
+        self.assertEqual((r.status, r.one("Content-Length"), r.body), (200, "21", b""))
+        r = await self.fetch(get("/.git/config", method=b"POST", extra=b"Content-Length: 0\r\n"))
+        self.assertEqual((r.status, r.one("Allow")), (405, "GET, HEAD"))
+        self.assertEqual((await self.fetch(get("/"))).status, 403)             # blocked everywhere else
+        self.assertEqual((self.origin.seen, self.observed), ([], []))
+
+    @unittest.skipUnless(GIT, "git is not installed")
+    async def test_git_clone_fails_and_what_a_dumper_takes_home_is_three_text_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            done = await asyncio.to_thread(git, root, "clone", f"http://127.0.0.1:{self.proxy.port}/.git", "cloned")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(root, "cloned", "README.md")))
+            asked = [(path, query) for _, _, path, query, d in self.decisions if d.decoy == "git"]
+            self.assertEqual(asked, [("/.git/info/refs", "service=git-upload-pack")])     # no refs: no clone
+            dumped = os.path.join(root, "dumped")
+            for rel, data in (await self.dump()).items():
+                path = os.path.join(dumped, ".git", *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(data)
+            done = await asyncio.to_thread(git, dumped, "checkout", ".")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            work = sorted(os.path.relpath(os.path.join(d, f), dumped) for d, _, fs in os.walk(dumped)
+                          if ".git" not in d.split(os.sep) for f in fs)
+            self.assertEqual(work, ["README.md", os.path.join("config", "production.yml"),
+                                    os.path.join("deploy", "staging.md")])
+        self.assertEqual(self.origin.seen, [])
+
+    async def test_a_lure_from_the_decoy_blocks_another_address_and_names_its_place(self):
+        lure = make_lures("site-secret", GIT_DECOY_PLACES)["git-config"]
+        auth = base64.b64encode(f"{lure.user}:{lure.password}".encode())
+        r = await self.fetch(get("/staging/", extra=b"Authorization: Basic %s\r\n" % auth))
+        self.assertEqual(r.status, 403)
+        self.assertEqual(self.decisions[-1][4].hits, ["decoy:honeytoken-header", "lure:git-config"])
+
+
 class ClientCheck(ProxyTest):
     config = {"mode": "enforce", "client_check": True, "client_check_secret": "s", "client_check_grace": 0,
               "trusted_proxies": ["127.0.0.0/8"]}
@@ -1123,6 +1202,26 @@ class Configuration(unittest.TestCase):
         lures = make_lures("ls")
         for snippet in (lure_html(lures), lure_js(lures), lure_robots(lures), lure_config(lures).rstrip()):
             self.assertIn(snippet, out.getvalue())
+        self.assertNotIn("decoy .git/", out.getvalue())
+        out = StringIO()
+        try:
+            with mock.patch.dict(os.environ, {"ARTEX_SHIELD_BACKEND": "http://a:1",
+                                              "ARTEX_SHIELD_GIT_DECOY_SECRET": "gs"}), redirect_stdout(out):
+                self.assertEqual(main(["--print-decoys"]), 0)
+        finally:
+            root.handlers[:], root.level = handlers, level
+        self.assertIn("The decoy .git/ (git_decoy_secret) is answered by the proxy at /.git/", out.getvalue())
+
+    def test_the_git_dumper_window_and_the_decoy_secret(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        s = load_settings(env=env).shield
+        self.assertEqual((s.git_dumper_window, s.git_decoy_secret), (0, None))     # off unless set
+        s = load_settings(env=dict(env, ARTEX_SHIELD_GIT_DUMPER_WINDOW="3600", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
+        self.assertEqual((s.git_dumper_window, s.git_decoy_secret), (3600.0, "gs"))
+        self.assertEqual(s.lure_tokens, lure_tokens(make_lures("gs", GIT_DECOY_PLACES)))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
+        self.assertEqual(s.lure_tokens, {**lure_tokens(make_lures("ls")),
+                                         **lure_tokens(make_lures("gs", GIT_DECOY_PLACES))})
 
     def test_the_canary_secret_also_makes_the_decoy_debug_build(self):
         s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs"})
@@ -1427,12 +1526,15 @@ class ProxyRunner(Runner):
             self.compare(where, d, expect, full, r.get("method", "GET"))
         method = r.get("method", "GET")
         route = type(self.shield).client_check_route(self.shield, r["path"])
-        forwarded = not d.stop and not route and method != "CONNECT"
-        want = ((403 if d.action in ("block", "refuse") else 429) if d.stop else
+        forwarded = not d.decoy and not d.stop and not route and method != "CONNECT"
+        decoy = self.shield.decoy_reply(method, r["path"]) if d.decoy else None
+        want = (decoy[0] if decoy else (403 if d.action in ("block", "refuse") else 429) if d.stop else
                 {"script": 200, "check": 204}[route] if route else 405 if not forwarded else status)
         if code != want:
-            self.fail(where, f"HTTP {code}, expected {want} for {d.action} (enforced {d.enforced})")
-        if d.stop and d.action == "throttle" and headers.get("retry-after") != str(d.retry_after):
+            self.fail(where, f"HTTP {code}, expected {want} for {d.action} (enforced {d.enforced}, decoy {d.decoy!r})")
+        if decoy and {k.lower(): v for k, v in decoy[1]} != {k: v for k, v in headers.items() if k != "connection"}:
+            self.fail(where, f"the decoy answered with {headers}, expected {decoy[1]}")
+        if d.stop and not d.decoy and d.action == "throttle" and headers.get("retry-after") != str(d.retry_after):
             self.fail(where, f"Retry-After {headers.get('retry-after')}, expected {d.retry_after}")
         sent = ctype.strip(" \t")             # what HTTP carries of it: a header value loses its outer spaces
         if self.reported != ([(r["ip"], r["path"], status, d.induced, sent, d.method)] if forwarded else []):
@@ -1466,7 +1568,7 @@ class VectorsThroughTheProxy(unittest.TestCase):
         finally:
             h.close()
         self.assertEqual(failures[:20], [])
-        self.assertLessEqual(len(skipped), 2)
+        self.assertLessEqual(len(skipped), 3)
         self.assertGreater(h.proxied, 0.95 * (h.proxied + h.direct), (h.proxied, h.direct))
         if os.environ.get("VECTORS_VERBOSE"):
             print(f"\n{h.proxied} requests through the proxy, {h.direct} steps direct, cases skipped: {skipped}")

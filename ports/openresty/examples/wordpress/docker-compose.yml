@@ -28,6 +28,9 @@ services:
       ARTEX_SHIELD_CANARY_SECRET: ${ARTEX_SHIELD_CANARY_SECRET:-}
       ARTEX_SHIELD_HONEYTOKEN_SECRET: ${ARTEX_SHIELD_HONEYTOKEN_SECRET:-}
       ARTEX_SHIELD_LURE_SECRET: ${ARTEX_SHIELD_LURE_SECRET:-}
+      # Repository dumpers (seconds; 3600 is reasonable) and the decoy .git/ (another secret): off unless set.
+      ARTEX_SHIELD_GIT_DUMPER_WINDOW: ${ARTEX_SHIELD_GIT_DUMPER_WINDOW:-}
+      ARTEX_SHIELD_GIT_DECOY_SECRET: ${ARTEX_SHIELD_GIT_DECOY_SECRET:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

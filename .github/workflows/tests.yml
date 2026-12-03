@@ -107,11 +107,17 @@ jobs:
           password=$($COMPOSE run --rm -T cli eval 'echo ArtexShield\Decoys::honeytokens(get_option("artex_shield_settings")["secret"])["passwords"][1];')
           docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
             python /smoke/smoke.py replay http://wordpress "$password"
-      - name: The events record both, and PHP logged no warnings
+      - name: A repository dumper gets the decoy .git/ and is blocked
+        run: |
+          $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
+          docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
+            python /smoke/smoke.py dumper http://wordpress
+      - name: The events record all three, and PHP logged no warnings
         run: |
           events=$($COMPOSE run --rm -T cli eval 'echo json_encode(ArtexShield\WordPress\Plugin::events());')
           echo "$events" | grep -q 'decoy:honeytoken-body'
           echo "$events" | grep -q 'tool:sqlmap'
+          echo "$events" | grep -q 'behavior:git-dumper'
           if $COMPOSE logs wordpress | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)'; then exit 1; fi
       - name: Logs
         if: always()

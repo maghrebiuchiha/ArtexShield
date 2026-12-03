@@ -7,6 +7,7 @@ const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
 const { makeConfig, nets } = require("./config");
+const { makeGitDecoy, gitDecoyReply } = require("./decoys");
 const { decode, normPath, prefixes, under, extension, induced: isInduced, ownPage, paramNames, stripSqlComments,
   urlText } = require("./util");
 
@@ -17,6 +18,10 @@ const PARAM_TEACH = 16;            // names a request from the site's own pages 
 const KNOWN_MEMORY = 4096;         // parameter names known to be the site's, most recently made known kept
 const KNOWN_TTL = 7 * 86400;       // how long a name stays known after a page of the site last sent it
 const KNOWN_REFRESH = 86400;       // a known name's time is renewed at most once a day
+// What a repository dumper fetches first under a .git/: the directory itself
+// (for a listing), HEAD, config and index; anything under objects/ is 16.
+const GIT_KINDS = new Map([["", 1], ["HEAD", 2], ["config", 4], ["index", 8]]);
+const GIT_FIRED = 32;              // behavior:git-dumper has fired in this window
 
 /** A path as a short digest: kept whole, paths a client chose would make its track hold megabytes. */
 function digest(npath) {
@@ -51,6 +56,8 @@ class Decision {
     this.induced = Boolean(extra.induced);   // a page made the browser send it; pass on to observe()
     this.method = "";                // the method, as observe() wants it: "" for a CORS preflight and for
                                      // methods outside the method matrix; pass on to observe()
+    this.decoy = extra.decoy || "";  // "git": answer with Shield#decoyReply(), not the app and not 403/429,
+                                     // and do not call observe()
   }
 
   /** True when the request must not reach the app. */
@@ -94,6 +101,8 @@ class Track {
     this.paramNames = [];           // and the names not the site's sent there (digests)
     this.probeAt = 0;               // the page fetch that may open ARTEX's opening probe (0: none),
     this.probeSeen = 0;             // and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
+    this.gitAt = 0;                 // when the first .git/ file a dumper asks for came (0: none),
+    this.gitKinds = 0;              // and which kinds since (GIT_KINDS, 16 for objects/, GIT_FIRED)
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;               // blocks so far, each doubling the next one's length,
     this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
@@ -153,6 +162,7 @@ class Shield {
     this.checkKey = secret ? Buffer.from(String(secret), "utf8") : crypto.randomBytes(32);
     this.checkPath = prefixes([this.cfg.clientCheckPath], "clientCheckPath")[0];
     this.checkApi = this.cfg.clientCheckApiPrefixes;
+    this.git = this.cfg.gitDecoySecret ? makeGitDecoy(this.cfg.gitDecoySecret) : null;
     this.stats = { requests: 0, throttled: 0, blocked: 0, friendly: 0, unidentified: 0, refused: 0 };
     this.unidentifiedWarned = null;
   }
@@ -201,6 +211,7 @@ class Shield {
     const allowed = ip.inNets(clientIp, this.allowed);
     const exempt = !allowed && under(path, this.exempt);
     const induced = !cfg.scoreInduced && isInduced(h);
+    const decoy = this.git !== null && (npath === "/.git" || npath.startsWith("/.git/")) ? "git" : "";
     const m = S.ASSESSMENT_UA.exec(ua);
     const hits = [];
     query = query || "";
@@ -220,7 +231,7 @@ class Shield {
         this.unidentifiedWarned = now;
         this.emit("unidentified", clientIp, 0, labels, method, path, ua, ref, enforce);
       }
-      return new Decision("pass", enforce, 0, labels, ref, clientIp);
+      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy });
     }
     if (m) {
       const eref = m[1] || "";
@@ -235,7 +246,9 @@ class Shield {
       }
       hits.push(["artex:unverified-assessment-label", 100, false]);
     }
-    if (enforce && this.blocked(key, now)) return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp);
+    if (enforce && this.blocked(key, now)) {
+      return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
+    }
 
     const seen = this.scan(method, npath, query, h, ua);
     if (cfg.honeytokens.length) {
@@ -256,7 +269,7 @@ class Shield {
       if (loud || this.softDue(this.track(key, now), "blocked", now)) {
         this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce);
       }
-      return new Decision("block", enforce, cfg.blockScore, labels, ref, clientIp);
+      return new Decision("block", enforce, cfg.blockScore, labels, ref, clientIp, { decoy });
     }
     if (induced) {
       const labels = hits.concat(seen).filter(([, , soft]) => !soft).map(([l]) => l);
@@ -273,11 +286,12 @@ class Shield {
     if (verb && verb !== "GET" && verb !== "HEAD" && cfg.methodMatrixThreshold) this.matrixRecord(t, npath, now, true);
     hits.push(...this.radar(t, now, seen), ...this.clientHits(t, now, checked));
     hits.push(...this.paramHits(t, path, npath, query, h, now));
+    hits.push(...this.gitHits(t, npath, now));
     hits.push(...this.probeHits(t, method, npath, hits, now));
     t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
-    return this.engage(t, key, clientIp, now, hits.map(([l]) => l), method, path, ua, ref, enforce);
+    return this.engage(t, key, clientIp, now, hits.map(([l]) => l), method, path, ua, ref, enforce, decoy);
   }
 
   // ---- after the app answered ------------------------------------------------------
@@ -371,6 +385,35 @@ class Shield {
     } else {
       this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce");
     }
+  }
+
+  // ---- repository dumpers --------------------------------------------------------------
+  /** Two different kinds of what a dumper fetches first (the directory, HEAD,
+   * config, index, objects/...) under a .git/ within gitDumperWindow. */
+  gitHits(t, npath, now) {
+    const window = this.cfg.gitDumperWindow;
+    const at = window ? npath.indexOf("/.git/") : -1;
+    if (at < 0) return [];
+    const rest = npath.slice(at + 6);
+    const kind = GIT_KINDS.get(rest) || (rest.startsWith("objects/") && rest.length > 8 ? 16 : 0);
+    if (!kind) return [];
+    if (!t.gitAt || now - t.gitAt > window) {
+      t.gitAt = now;
+      t.gitKinds = kind;
+      return [];
+    }
+    if (t.gitKinds & (GIT_FIRED | kind)) return [];     // fired already in this window, or the same kind again
+    t.gitKinds |= kind | GIT_FIRED;
+    return [["behavior:git-dumper", 100, false]];
+  }
+
+  /** The answer to a request check() gave Decision.decoy "git": {status,
+   * headers, body}. GET or HEAD of a file in the decoy .git/ gets it (200,
+   * application/octet-stream), anything else there 404, other methods 405.
+   * Send it instead of the app's answer, and do not pass it to observe(). */
+  decoyReply(method, path) {
+    const npath = normPath(path);
+    return gitDecoyReply(this.git, method, npath.startsWith("/.git/") ? npath.slice(6) : null);
   }
 
   // ---- ARTEX's opening probe ----------------------------------------------------------
@@ -686,25 +729,25 @@ class Shield {
   }
 
   // ---- fire control ------------------------------------------------------------------
-  engage(t, key, clientIp, now, labels, method, path, ua, ref, enforce) {
+  engage(t, key, clientIp, now, labels, method, path, ua, ref, enforce, decoy = "") {
     const cfg = this.cfg;
     const score = t.score;
     if (score >= cfg.blockScore) {
       this.block(t, key, now);
       this.emit("block", clientIp, score, labels, method, path, ua, ref, enforce);
-      return new Decision("block", enforce, score, labels, ref, clientIp);
+      return new Decision("block", enforce, score, labels, ref, clientIp, { decoy });
     }
     if (score >= cfg.throttleScore) {
       const decay = cfg.halfLife * Math.log2(score / cfg.throttleScore);
       const wait = Math.max(cfg.retryAfter, Math.ceil(decay) + 1);
-      t.throttledUntil = now + wait;
+      if (!decoy) t.throttledUntil = now + wait;       // the decoy answers with no Retry-After: nothing to ignore
       this.stats.throttled += 1;
       this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce);
-      return new Decision("throttle", enforce, score, labels, ref, clientIp, { retryAfter: wait });
+      return new Decision("throttle", enforce, score, labels, ref, clientIp, { retryAfter: wait, decoy });
     }
     t.throttledUntil = 0;
     if (labels.length) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce);
-    return new Decision("pass", enforce, t.score, labels, ref, clientIp);
+    return new Decision("pass", enforce, t.score, labels, ref, clientIp, { decoy });
   }
 
   block(t, key, now) {

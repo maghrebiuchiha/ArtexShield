@@ -58,6 +58,8 @@ end
 --   honeytoken_secret, honeytoken_count (2)  derive honeytokens from a secret you keep
 --   lure_secret                              derive lure credentials, one set per place (off unless set);
 --                                            lure_config() serves the fake config file
+-- (git_dumper_window and git_decoy_secret are the shield's own: the decoy
+-- .git/ is answered by access(), at /.git/ on every server it runs in.)
 --   tracks_dict, blocks_dict                 lua_shared_dict names (artex_shield, artex_shield_blocks)
 --   admin_token                              admin() then wants "Authorization: Bearer <admin_token>"
 function _M.configure(settings)
@@ -267,8 +269,8 @@ local function respond(r)
 end
 
 -- ---- the phases ---------------------------------------------------------------------------
--- access_by_lua: decide, and answer the request here when it is stopped or is
--- the client check's own.
+-- access_by_lua: decide, and answer the request here when it is stopped, is
+-- for the decoy .git/ (git_decoy_secret) or is the client check's own.
 function _M.access()
     local s = _M.shield()
     if ngx.req.is_internal() then
@@ -287,6 +289,10 @@ function _M.access()
     local d = s:check(addr, method, path, query, headers, body)
     local ctx = {ip = addr, path = path, induced = d.induced, method = d.method, watch = d.watch}
     ngx.ctx.artex_shield = ctx
+    if d.decoy ~= "" then                              -- the decoy .git/ answers, whatever the decision; not observed
+        ctx.answered = true
+        return respond(s:decoy_reply(method, path))
+    end
     if d.stop then
         ctx.answered = true
         return respond(_M.reply(d))
@@ -410,8 +416,13 @@ function _M.decoys()
         out[#out + 1] = shield:client_check_tag()
         out[#out + 1] = ""
     end
+    if cfg.git_decoy_secret and cfg.git_decoy_secret ~= "" then
+        out[#out + 1] = "# The decoy .git/ (git_decoy_secret) is answered by access() at /.git/: nothing to plant. Its lures"
+        out[#out + 1] = "# are named lure:git-config, lure:git-repo and lure:git-history in the log."
+        out[#out + 1] = ""
+    end
     if not out[1] then
-        return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret or client_check."
+        return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret or client_check."
     end
     return (gsub(concat(out, "\n"), "%s+$", ""))
 end

@@ -5,9 +5,9 @@
  * an auto_prepend_file before every script.
  *
  * It decides on the request, answers it here when it is stopped (403, or 429
- * with Retry-After) or is the client check's own, and otherwise lets PHP go
- * on, feeding the status and Content-Type it answered with back to the shield
- * when the script ends.
+ * with Retry-After), is for the decoy .git/ (git_decoy_secret) or is the
+ * client check's own, and otherwise lets PHP go on, feeding the status and
+ * Content-Type it answered with back to the shield when the script ends.
  */
 declare(strict_types=1);
 
@@ -23,6 +23,9 @@ final class Guard
         $limit = $shield->cfg['honeytoken_body_limit'];
         $body = $shield->cfg['honeytokens'] && $limit && $request->hasBody() ? $request->body($limit, $post ?? $_POST) : null;
         $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers, $body);
+        if ($d->decoy !== '') {                 // the decoy .git/ answers, whatever the decision; it is not observed
+            self::answer($shield->decoyReply($request->method, $request->path), $request->method);
+        }
         if ($d->stop()) {
             self::answer(self::reply($d), $request->method);
         }

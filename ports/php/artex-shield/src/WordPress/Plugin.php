@@ -27,6 +27,8 @@ final class Plugin
         'decoys' => true,               // plant canaries (and honeytokens, if on) on the site's pages
         'honeytokens' => true,
         'lures' => false,               // lure credentials, one set per place planted (off unless turned on)
+        'git_dumper' => false,          // two .git/ files a dumper fetches first, within an hour: a hard signal
+        'git_decoy' => false,           // answer /.git/ with an inert decoy repository holding lure credentials
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -87,6 +89,7 @@ final class Plugin
             'trusted_proxies' => array_values((array) $s['trusted_proxies']),
             'allow_cidrs' => array_values((array) $s['allow_cidrs']),
             'exempt_paths' => array_values((array) $s['exempt_paths']),
+            'git_dumper_window' => $s['git_dumper'] ? 3600.0 : 0.0,
             'on_event' => [self::class, 'record'],
         ];
         if ($secret !== '') {
@@ -97,6 +100,9 @@ final class Plugin
             }
             if ($s['lures']) {
                 $options['lure_tokens'] = Decoys::lureTokens(Decoys::lures($secret));
+            }
+            if ($s['git_decoy']) {
+                $options['git_decoy_secret'] = $secret;
             }
             if ($s['client_check']) {
                 $options['client_check'] = true;

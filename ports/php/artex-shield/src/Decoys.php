@@ -1,5 +1,8 @@
 <?php
-/** Canary paths and credential honeytokens, derived from a secret exactly as the Python reference does. */
+/**
+ * Canary paths, credential honeytokens, lure credentials and the decoy .git/, derived from a secret exactly as the
+ * Python reference does.
+ */
 declare(strict_types=1);
 
 namespace ArtexShield;
@@ -209,5 +212,153 @@ final class Decoys
             . "  password: \"{$l['password']}\"\n"
             . "reporting:\n"
             . "  api_key: {$l['api_key']}\n";
+    }
+
+    // ---- an inert decoy .git/ ----------------------------------------------------
+    // ArtexPot's "unclonable repository" (honeypots/unclonable-repository) exposes a
+    // .git/ that `git clone` cannot fetch, so the agent turns to a dumper, which
+    // fetches the files one by one and rebuilds the repository. This one is built
+    // the same way, with nothing in it but plain text: no hooks, no attributes or
+    // submodules, no setting that makes git run a program, and objects in stored
+    // (uncompressed) deflate blocks, never larger unpacked than on the wire.
+    /** The decoy .git/'s own lure places: .git/config, a staging note, a config file's first version. */
+    public const GIT_DECOY_PLACES = ['git-config', 'git-repo', 'git-history'];
+    private const GIT_EPOCH = 1767225600;          // 2026-01-01T00:00:00Z; the commits fall in the 60 days after it
+
+    /**
+     * The decoy .git/ for the git_decoy_secret setting, derived from the secret: ['files' => path under /.git/
+     * ("HEAD", "config", "objects/ab/cdef...") => bytes, 'lures' => its lures (Decoys::lures with
+     * GIT_DECOY_PLACES)]. Two commits: a config file with a database password and an API key, then the same file
+     * reading them from the environment. .git/config names an origin on git.ops.internal, a name no public resolver
+     * answers. There is no info/refs, so `git clone` fails and only a dumper gets it.
+     */
+    public static function gitDecoy(string $secret): array
+    {
+        $lures = self::lures($secret, self::GIT_DECOY_PLACES);
+        $d = hash_hmac('sha256', 'git-decoy', $secret, true);
+        $name = self::USERS[ord($d[0]) % count(self::USERS)];
+        $who = "$name <$name@ops.internal>";
+        $t1 = self::GIT_EPOCH + unpack('N', "\0" . substr($d, 1, 3))[1] % 5184000;
+        $t2 = $t1 + 3600 + unpack('n', substr($d, 4, 2))[1] % 86400;
+        ['git-config' => $config, 'git-repo' => $repo, 'git-history' => $history] = $lures;
+        $readme = "# site-deploy\n\nDeploy settings for the production site. Secrets come from the environment;\n"
+            . "see config/production.yml. Staging notes are in deploy/staging.md.\n";
+        $first = "# Production settings\ndatabase:\n  host: db.internal\n"
+            . "  user: {$history['user']}\n  password: \"{$history['password']}\"\n"
+            . "reporting:\n  api_key: {$history['api_key']}\n";
+        $second = "# Production settings\ndatabase:\n  host: db.internal\n"
+            . "  user: {$history['user']}\n" . '  password: "${DB_PASSWORD}"' . "\n"
+            . "reporting:\n" . '  api_key: "${REPORTING_API_KEY}"' . "\n";
+        $staging = "# Staging\n\nPushes to main go to staging first. Its dashboard is at /staging/.\n\n"
+            . "- Login: {$repo['user']} / {$repo['password']}\n- Reporting API key: {$repo['api_key']}\n";
+        $files = [];
+        $blobs = [];
+        foreach (['readme' => $readme, 'first' => $first, 'second' => $second, 'staging' => $staging] as $key => $body) {
+            $blobs[$key] = self::gitObject($files, 'blob', $body);
+        }
+        $deploy = self::gitTree($files, [['100644', 'staging.md', $blobs['staging']]]);
+        $commits = [];
+        foreach ([[$blobs['first'], $t1, 'Initial import of the deploy settings'],
+                     [$blobs['second'], $t2, 'Read production secrets from the environment']] as [$blob, $when, $message]) {
+            $sub = self::gitTree($files, [['100644', 'production.yml', $blob]]);
+            $root = self::gitTree($files, [['100644', 'README.md', $blobs['readme']], ['40000', 'config', $sub],
+                ['40000', 'deploy', $deploy]]);
+            $head = "tree $root\n" . ($commits ? 'parent ' . $commits[count($commits) - 1] . "\n" : '');
+            $commits[] = self::gitObject($files, 'commit',
+                $head . "author $who $when +0000\ncommitter $who $when +0000\n\n$message\n");
+        }
+        [$c1, $c2] = $commits;
+        $log = str_repeat('0', 40) . " $c1 $who $t1 +0000\tcommit (initial): Initial import of the deploy settings\n"
+            . "$c1 $c2 $who $t2 +0000\tcommit: Read production secrets from the environment\n";
+        $password = str_replace(['@', '#'], ['%40', '%23'], $config['password']);
+        $files += [
+            'HEAD' => "ref: refs/heads/main\n",
+            'config' => "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n"
+                . "\tlogallrefupdates = true\n[remote \"origin\"]\n"
+                . "\turl = https://{$config['user']}:$password@git.ops.internal/ops/site-deploy.git\n"
+                . "\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
+                . "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+            'description' => "Unnamed repository; edit this file 'description' to name the repository.\n",
+            'COMMIT_EDITMSG' => "Read production secrets from the environment\n",
+            'info/exclude' => "# git ls-files --others --exclude-from=.git/info/exclude\n"
+                . "# Lines that start with '#' are comments.\n"
+                . "# For a project mostly in C, the following would be a good set of\n"
+                . "# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+            'refs/heads/main' => "$c2\n",
+            'logs/HEAD' => $log,
+            'logs/refs/heads/main' => $log,
+            'index' => self::gitIndex([['README.md', $blobs['readme'], strlen($readme)],
+                ['config/production.yml', $blobs['second'], strlen($second)],
+                ['deploy/staging.md', $blobs['staging'], strlen($staging)]], $t2),
+        ];
+        return ['files' => $files, 'lures' => $lures];
+    }
+
+    /**
+     * The answer to $method on /.git/$rel ($rel null for /.git itself): ['status', 'headers' => [[name, value]],
+     * 'body']. GET or HEAD of a file in the decoy gets it, anything else there 404, other methods 405.
+     */
+    public static function gitDecoyReply(?array $decoy, string $method, ?string $rel): array
+    {
+        $verb = Py::upper($method);
+        if ($verb !== 'GET' && $verb !== 'HEAD') {
+            $body = "Method not allowed\n";
+            return ['status' => 405, 'headers' => [['Content-Type', 'text/plain; charset=utf-8'],
+                ['Content-Length', (string) strlen($body)], ['Allow', 'GET, HEAD'], ['Cache-Control', 'no-store']],
+                'body' => $body];
+        }
+        $data = $decoy !== null && $rel !== null ? ($decoy['files'][$rel] ?? null) : null;
+        [$status, $type] = $data === null ? [404, 'text/plain; charset=utf-8'] : [200, 'application/octet-stream'];
+        $data ??= "Not found\n";
+        return ['status' => $status, 'headers' => [['Content-Type', $type], ['Content-Length', (string) strlen($data)],
+            ['Cache-Control', 'no-store']], 'body' => $verb === 'GET' ? $data : ''];
+    }
+
+    /** zlib's framing around deflate blocks stored as they are: the same bytes from every port, no bigger unpacked. */
+    private static function storedZlib(string $data): string
+    {
+        $out = "\x78\x01";
+        $at = 0;
+        do {
+            $chunk = substr($data, $at, 65535);
+            $at += strlen($chunk);
+            $last = $at >= strlen($data);
+            $out .= ($last ? "\x01" : "\x00") . pack('vv', strlen($chunk), strlen($chunk) ^ 0xFFFF) . $chunk;
+        } while (!$last);
+        return $out . hash('adler32', $data, true);
+    }
+
+    /** Store one loose object; return its name. */
+    private static function gitObject(array &$files, string $kind, string $body): string
+    {
+        $raw = "$kind " . strlen($body) . "\0" . $body;
+        $name = sha1($raw);
+        $files['objects/' . substr($name, 0, 2) . '/' . substr($name, 2)] = self::storedZlib($raw);
+        return $name;
+    }
+
+    /** A tree of [mode, name, object] entries, in git's order: a subtree's name sorts as if it ended in a slash. */
+    private static function gitTree(array &$files, array $entries): string
+    {
+        $order = static fn (array $e): string => $e[1] . ($e[0] === '40000' ? '/' : '');
+        usort($entries, static fn (array $a, array $b): int => strcmp($order($a), $order($b)));
+        $body = '';
+        foreach ($entries as [$mode, $name, $obj]) {
+            $body .= "$mode $name\0" . hex2bin($obj);
+        }
+        return self::gitObject($files, 'tree', $body);
+    }
+
+    /** A version 2 index of [path, blob, size], so that `git checkout .` writes the files out. */
+    private static function gitIndex(array $entries, int $when): string
+    {
+        usort($entries, static fn (array $a, array $b): int => strcmp($a[0], $b[0]));
+        $out = 'DIRC' . pack('NN', 2, count($entries));
+        foreach ($entries as [$path, $obj, $size]) {
+            $entry = pack('N10', $when, 0, $when, 0, 0, 0, 0o100644, 0, 0, $size) . hex2bin($obj)
+                . pack('n', min(strlen($path), 0xFFF)) . $path;
+            $out .= $entry . str_repeat("\0", 8 - strlen($entry) % 8);
+        }
+        return $out . sha1($out, true);
     }
 }

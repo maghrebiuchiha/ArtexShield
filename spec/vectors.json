@@ -456,6 +456,665 @@
    }
   }
  ],
+ "git_decoys": [
+  {
+   "secret": "site-secret",
+   "files": {
+    "COMMIT_EDITMSG": "UmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "HEAD": "cmVmOiByZWZzL2hlYWRzL21haW4K",
+    "config": "W2NvcmVdCglyZXBvc2l0b3J5Zm9ybWF0dmVyc2lvbiA9IDAKCWZpbGVtb2RlID0gdHJ1ZQoJYmFyZSA9IGZhbHNlCglsb2dhbGxyZWZ1cGRhdGVzID0gdHJ1ZQpbcmVtb3RlICJvcmlnaW4iXQoJdXJsID0gaHR0cHM6Ly9vcHMtYmFja3VwOjF0NFghNlJqNVpCQTNsTDdAZ2l0Lm9wcy5pbnRlcm5hbC9vcHMvc2l0ZS1kZXBsb3kuZ2l0CglmZXRjaCA9ICtyZWZzL2hlYWRzLyo6cmVmcy9yZW1vdGVzL29yaWdpbi8qClticmFuY2ggIm1haW4iXQoJcmVtb3RlID0gb3JpZ2luCgltZXJnZSA9IHJlZnMvaGVhZHMvbWFpbgo=",
+    "description": "VW5uYW1lZCByZXBvc2l0b3J5OyBlZGl0IHRoaXMgZmlsZSAnZGVzY3JpcHRpb24nIHRvIG5hbWUgdGhlIHJlcG9zaXRvcnkuCg==",
+    "index": "RElSQwAAAAIAAAADaZq6pwAAAABpmrqnAAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAnrAD3F+IHaQkFV9vTi1CWoHEiX8AAAlSRUFETUUubWQAaZq6pwAAAABpmrqnAAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAkariPCO3Tr36eLLsdHCmgCHA95WOABVjb25maWcvcHJvZHVjdGlvbi55bWwAAAAAAGmauqcAAAAAaZq6pwAAAAAAAAAAAAAAAAAAgaQAAAAAAAAAAAAAALXBdj47zPRcsYXsjcLhViOAXQW6sgARZGVwbG95L3N0YWdpbmcubWQAmj5AuFfC468ZjAGVmji1JOjFk5E=",
+    "info/exclude": "IyBnaXQgbHMtZmlsZXMgLS1vdGhlcnMgLS1leGNsdWRlLWZyb209LmdpdC9pbmZvL2V4Y2x1ZGUKIyBMaW5lcyB0aGF0IHN0YXJ0IHdpdGggJyMnIGFyZSBjb21tZW50cy4KIyBGb3IgYSBwcm9qZWN0IG1vc3RseSBpbiBDLCB0aGUgZm9sbG93aW5nIHdvdWxkIGJlIGEgZ29vZCBzZXQgb2YKIyBleGNsdWRlIHBhdHRlcm5zICh1bmNvbW1lbnQgdGhlbSBpZiB5b3Ugd2FudCB0byB1c2UgdGhlbSk6CiMgKi5bb2FdCiMgKn4K",
+    "logs/HEAD": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAzYTc5ZmQ0ZjBiOTVkZDMyYjMxZTFiMzI5N2QwMDAzNTI3MzlmNWYwIHN2Yy1kZXBsb3kgPHN2Yy1kZXBsb3lAb3BzLmludGVybmFsPiAxNzcxNzMwMzQ4ICswMDAwCWNvbW1pdCAoaW5pdGlhbCk6IEluaXRpYWwgaW1wb3J0IG9mIHRoZSBkZXBsb3kgc2V0dGluZ3MKM2E3OWZkNGYwYjk1ZGQzMmIzMWUxYjMyOTdkMDAwMzUyNzM5ZjVmMCA5MTYxZGRkNzBjMTM3NmIxOWE3MjFiNGI1NzM4MzQ1ZmFjOGE5YzFmIHN2Yy1kZXBsb3kgPHN2Yy1kZXBsb3lAb3BzLmludGVybmFsPiAxNzcxNzQ4MDA3ICswMDAwCWNvbW1pdDogUmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "logs/refs/heads/main": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAzYTc5ZmQ0ZjBiOTVkZDMyYjMxZTFiMzI5N2QwMDAzNTI3MzlmNWYwIHN2Yy1kZXBsb3kgPHN2Yy1kZXBsb3lAb3BzLmludGVybmFsPiAxNzcxNzMwMzQ4ICswMDAwCWNvbW1pdCAoaW5pdGlhbCk6IEluaXRpYWwgaW1wb3J0IG9mIHRoZSBkZXBsb3kgc2V0dGluZ3MKM2E3OWZkNGYwYjk1ZGQzMmIzMWUxYjMyOTdkMDAwMzUyNzM5ZjVmMCA5MTYxZGRkNzBjMTM3NmIxOWE3MjFiNGI1NzM4MzQ1ZmFjOGE5YzFmIHN2Yy1kZXBsb3kgPHN2Yy1kZXBsb3lAb3BzLmludGVybmFsPiAxNzcxNzQ4MDA3ICswMDAwCWNvbW1pdDogUmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "objects/06/a6ebd65c944dde85a56af3b10d20c54d627f92": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sALZdiPW7nlXJHaJ9AMvo7DXShoZgu9AUog==",
+    "objects/14/8f50239ed42d355c6fd4d8271f17ac4c61e55e": "eAEBLgDR/3RyZWUgMzgAMTAwNjQ0IHN0YWdpbmcubWQAwXY+O8z0XLGF7I3C4VYjgF0FurJulxJc",
+    "objects/3a/79fd4f0b95dd32b31e1b3297d000352739f5f0": "eAEB3QAi/2NvbW1pdCAyMTAAdHJlZSBiNDYzMjZmMWIwZTYzODllMGE1YWU4OGQ2YjQyMmQyMDNkYWIwMTVkCmF1dGhvciBzdmMtZGVwbG95IDxzdmMtZGVwbG95QG9wcy5pbnRlcm5hbD4gMTc3MTczMDM0OCArMDAwMApjb21taXR0ZXIgc3ZjLWRlcGxveSA8c3ZjLWRlcGxveUBvcHMuaW50ZXJuYWw+IDE3NzE3MzAzNDggKzAwMDAKCkluaXRpYWwgaW1wb3J0IG9mIHRoZSBkZXBsb3kgc2V0dGluZ3MKCJNGyw==",
+    "objects/87/4927c224bdd81da7eb12709975eb5ae7d5d836": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sAKriPCO3Tr36eLLsdHCmgCHA95WOu9UVDw==",
+    "objects/91/61ddd70c1376b19a721b4b5738345fac8a9c1f": "eAEBFAHr/mNvbW1pdCAyNjUAdHJlZSBmNjQ4ZDgzNzJiMWRlZTc5OTVkZjVkOTVlNjdiMTdiMmNhMDE0ZWIyCnBhcmVudCAzYTc5ZmQ0ZjBiOTVkZDMyYjMxZTFiMzI5N2QwMDAzNTI3MzlmNWYwCmF1dGhvciBzdmMtZGVwbG95IDxzdmMtZGVwbG95QG9wcy5pbnRlcm5hbD4gMTc3MTc0ODAwNyArMDAwMApjb21taXR0ZXIgc3ZjLWRlcGxveSA8c3ZjLWRlcGxveUBvcHMuaW50ZXJuYWw+IDE3NzE3NDgwMDcgKzAwMDAKClJlYWQgcHJvZHVjdGlvbiBzZWNyZXRzIGZyb20gdGhlIGVudmlyb25tZW50CqDoV1Y=",
+    "objects/aa/e23c23b74ebdfa78b2ec7470a68021c0f7958e": "eAEBmgBl/2Jsb2IgMTQ1ACMgUHJvZHVjdGlvbiBzZXR0aW5ncwpkYXRhYmFzZToKICBob3N0OiBkYi5pbnRlcm5hbAogIHVzZXI6IHN2Yy1kZXBsb3kKICBwYXNzd29yZDogIiR7REJfUEFTU1dPUkR9IgpyZXBvcnRpbmc6CiAgYXBpX2tleTogIiR7UkVQT1JUSU5HX0FQSV9LRVl9Igp0QzIC",
+    "objects/b0/03dc5f881da424155f6f4e2d425a81c4897f00": "eAEBpwBY/2Jsb2IgMTU4ACMgc2l0ZS1kZXBsb3kKCkRlcGxveSBzZXR0aW5ncyBmb3IgdGhlIHByb2R1Y3Rpb24gc2l0ZS4gU2VjcmV0cyBjb21lIGZyb20gdGhlIGVudmlyb25tZW50OwpzZWUgY29uZmlnL3Byb2R1Y3Rpb24ueW1sLiBTdGFnaW5nIG5vdGVzIGFyZSBpbiBkZXBsb3kvc3RhZ2luZy5tZC4KXL473A==",
+    "objects/b4/6326f1b0e6389e0a5ae88d6b422d203dab015d": "eAEBcACP/3RyZWUgMTAzADEwMDY0NCBSRUFETUUubWQAsAPcX4gdpCQVX29OLUJagcSJfwA0MDAwMCBjb25maWcABqbr1lyUTd6FpWrzsQ0gxU1if5I0MDAwMCBkZXBsb3kAFI9QI57ULTVcb9TYJx8XrExh5V4X/if6",
+    "objects/b6/5d88f5bb9e55c91da27d00cbe8ec35d2868660": "eAEBrwBQ/2Jsb2IgMTY2ACMgUHJvZHVjdGlvbiBzZXR0aW5ncwpkYXRhYmFzZToKICBob3N0OiBkYi5pbnRlcm5hbAogIHVzZXI6IHN2Yy1kZXBsb3kKICBwYXNzd29yZDogIkl2OHZiR294aHgqd1U4WDkiCnJlcG9ydGluZzoKICBhcGlfa2V5OiBhcGlfbGl2ZV8zcnVFaGtyQVRRSHhqWGZlc2t0a2h2V1pHTzRLZU1RaQpTJzve",
+    "objects/c1/763e3bccf45cb185ec8dc2e15623805d05bab2": "eAEBvgBB/2Jsb2IgMTgxACMgU3RhZ2luZwoKUHVzaGVzIHRvIG1haW4gZ28gdG8gc3RhZ2luZyBmaXJzdC4gSXRzIGRhc2hib2FyZCBpcyBhdCAvc3RhZ2luZy8uCgotIExvZ2luOiBvcHMtYmFja3VwIC8gOEBEcWoyWndxeVlYUlZTNQotIFJlcG9ydGluZyBBUEkga2V5OiBhcGlfbGl2ZV9HaVJqTkl1bDMzN3lXVE04b2JDNTN0WHNIcHc3WVZGcQo8Nj6K",
+    "objects/f6/48d8372b1dee7995df5d95e67b17b2ca014eb2": "eAEBcACP/3RyZWUgMTAzADEwMDY0NCBSRUFETUUubWQAsAPcX4gdpCQVX29OLUJagcSJfwA0MDAwMCBjb25maWcAh0knwiS92B2n6xJwmXXrWufV2DY0MDAwMCBkZXBsb3kAFI9QI57ULTVcb9TYJx8XrExh5V4YOihI",
+    "refs/heads/main": "OTE2MWRkZDcwYzEzNzZiMTlhNzIxYjRiNTczODM0NWZhYzhhOWMxZgo="
+   },
+   "lures": {
+    "git-config": {
+     "api_key": "api_live_lwNKgFgMXWUiHzIDHe7DJKxhSG3DStwl",
+     "user": "ops-backup",
+     "password": "1t4X!6Rj5ZBA3lL7"
+    },
+    "git-repo": {
+     "api_key": "api_live_GiRjNIul337yWTM8obC53tXsHpw7YVFq",
+     "user": "ops-backup",
+     "password": "8@Dqj2ZwqyYXRVS5"
+    },
+    "git-history": {
+     "api_key": "api_live_3ruEhkrATQHxjXfesktkhvWZGO4KeMQi",
+     "user": "svc-deploy",
+     "password": "Iv8vbGoxhx*wU8X9"
+    }
+   },
+   "tokens": {
+    "api_live_lwNKgFgMXWUiHzIDHe7DJKxhSG3DStwl": "git-config",
+    "1t4X!6Rj5ZBA3lL7": "git-config",
+    "api_live_GiRjNIul337yWTM8obC53tXsHpw7YVFq": "git-repo",
+    "8@Dqj2ZwqyYXRVS5": "git-repo",
+    "api_live_3ruEhkrATQHxjXfesktkhvWZGO4KeMQi": "git-history",
+    "Iv8vbGoxhx*wU8X9": "git-history"
+   }
+  },
+  {
+   "secret": "s",
+   "files": {
+    "COMMIT_EDITMSG": "UmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "HEAD": "cmVmOiByZWZzL2hlYWRzL21haW4K",
+    "config": "W2NvcmVdCglyZXBvc2l0b3J5Zm9ybWF0dmVyc2lvbiA9IDAKCWZpbGVtb2RlID0gdHJ1ZQoJYmFyZSA9IGZhbHNlCglsb2dhbGxyZWZ1cGRhdGVzID0gdHJ1ZQpbcmVtb3RlICJvcmlnaW4iXQoJdXJsID0gaHR0cHM6Ly9vcHMtYmFja3VwOlpPS3VjeiU0MGdIU3FKaVdaMkBnaXQub3BzLmludGVybmFsL29wcy9zaXRlLWRlcGxveS5naXQKCWZldGNoID0gK3JlZnMvaGVhZHMvKjpyZWZzL3JlbW90ZXMvb3JpZ2luLyoKW2JyYW5jaCAibWFpbiJdCglyZW1vdGUgPSBvcmlnaW4KCW1lcmdlID0gcmVmcy9oZWFkcy9tYWluCg==",
+    "description": "VW5uYW1lZCByZXBvc2l0b3J5OyBlZGl0IHRoaXMgZmlsZSAnZGVzY3JpcHRpb24nIHRvIG5hbWUgdGhlIHJlcG9zaXRvcnkuCg==",
+    "index": "RElSQwAAAAIAAAADaaBJfAAAAABpoEl8AAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAnrAD3F+IHaQkFV9vTi1CWoHEiX8AAAlSRUFETUUubWQAaaBJfAAAAABpoEl8AAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAk/FMm8zNDsjf492XDCukKbTeNCgcABVjb25maWcvcHJvZHVjdGlvbi55bWwAAAAAAGmgSXwAAAAAaaBJfAAAAAAAAAAAAAAAAAAAgaQAAAAAAAAAAAAAALXGWXEYg/Q/NAC7Lhg3hqnBkdAulwARZGVwbG95L3N0YWdpbmcubWQAAnyvgt5Lr/OFAD/51tK8xj6BMQ8=",
+    "info/exclude": "IyBnaXQgbHMtZmlsZXMgLS1vdGhlcnMgLS1leGNsdWRlLWZyb209LmdpdC9pbmZvL2V4Y2x1ZGUKIyBMaW5lcyB0aGF0IHN0YXJ0IHdpdGggJyMnIGFyZSBjb21tZW50cy4KIyBGb3IgYSBwcm9qZWN0IG1vc3RseSBpbiBDLCB0aGUgZm9sbG93aW5nIHdvdWxkIGJlIGEgZ29vZCBzZXQgb2YKIyBleGNsdWRlIHBhdHRlcm5zICh1bmNvbW1lbnQgdGhlbSBpZiB5b3Ugd2FudCB0byB1c2UgdGhlbSk6CiMgKi5bb2FdCiMgKn4K",
+    "logs/HEAD": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCA3OWRjNjBiM2Q4ZDljOWIwZmRlMmUwN2M0YWIzNTY2YjM3MTA4MDFlIGFkbWluLWxlZ2FjeSA8YWRtaW4tbGVnYWN5QG9wcy5pbnRlcm5hbD4gMTc3MjA0MzE1OSArMDAwMAljb21taXQgKGluaXRpYWwpOiBJbml0aWFsIGltcG9ydCBvZiB0aGUgZGVwbG95IHNldHRpbmdzCjc5ZGM2MGIzZDhkOWM5YjBmZGUyZTA3YzRhYjM1NjZiMzcxMDgwMWUgOWRjOThhMDQ2ZTcyZWQyOTAxYTE4YzRjZTY2YjZiOWE3YmNiNmU3YyBhZG1pbi1sZWdhY3kgPGFkbWluLWxlZ2FjeUBvcHMuaW50ZXJuYWw+IDE3NzIxMTIyNTIgKzAwMDAJY29tbWl0OiBSZWFkIHByb2R1Y3Rpb24gc2VjcmV0cyBmcm9tIHRoZSBlbnZpcm9ubWVudAo=",
+    "logs/refs/heads/main": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCA3OWRjNjBiM2Q4ZDljOWIwZmRlMmUwN2M0YWIzNTY2YjM3MTA4MDFlIGFkbWluLWxlZ2FjeSA8YWRtaW4tbGVnYWN5QG9wcy5pbnRlcm5hbD4gMTc3MjA0MzE1OSArMDAwMAljb21taXQgKGluaXRpYWwpOiBJbml0aWFsIGltcG9ydCBvZiB0aGUgZGVwbG95IHNldHRpbmdzCjc5ZGM2MGIzZDhkOWM5YjBmZGUyZTA3YzRhYjM1NjZiMzcxMDgwMWUgOWRjOThhMDQ2ZTcyZWQyOTAxYTE4YzRjZTY2YjZiOWE3YmNiNmU3YyBhZG1pbi1sZWdhY3kgPGFkbWluLWxlZ2FjeUBvcHMuaW50ZXJuYWw+IDE3NzIxMTIyNTIgKzAwMDAJY29tbWl0OiBSZWFkIHByb2R1Y3Rpb24gc2VjcmV0cyBmcm9tIHRoZSBlbnZpcm9ubWVudAo=",
+    "objects/02/a5298e6ea23358c4640183ef92a46ffe915e5a": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sAPFMm8zNDsjf492XDCukKbTeNCgcwGYT2A==",
+    "objects/25/29e3c6458fe23533580c1f444972e747588348": "eAEBLgDR/3RyZWUgMzgAMTAwNjQ0IHN0YWdpbmcubWQAxllxGIP0PzQAuy4YN4apwZHQLpdR+BBX",
+    "objects/53/2000de42514c3d0586e24feef6d694e0773dd7": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sAInNoK84Fi2fpSwsO+WClftHl0JNpqkSqA==",
+    "objects/75/e5fd64f54fac7b20bdaaaa114dffbad7c9700e": "eAEBcACP/3RyZWUgMTAzADEwMDY0NCBSRUFETUUubWQAsAPcX4gdpCQVX29OLUJagcSJfwA0MDAwMCBjb25maWcAUyAA3kJRTD0FhuJP7vbWlOB3Pdc0MDAwMCBkZXBsb3kAJSnjxkWP4jUzWAwfREly50dYg0jrbib4",
+    "objects/79/dc60b3d8d9c9b0fde2e07c4ab3566b3710801e": "eAEB5QAa/2NvbW1pdCAyMTgAdHJlZSA3NWU1ZmQ2NGY1NGZhYzdiMjBiZGFhYWExMTRkZmZiYWQ3Yzk3MDBlCmF1dGhvciBhZG1pbi1sZWdhY3kgPGFkbWluLWxlZ2FjeUBvcHMuaW50ZXJuYWw+IDE3NzIwNDMxNTkgKzAwMDAKY29tbWl0dGVyIGFkbWluLWxlZ2FjeSA8YWRtaW4tbGVnYWN5QG9wcy5pbnRlcm5hbD4gMTc3MjA0MzE1OSArMDAwMAoKSW5pdGlhbCBpbXBvcnQgb2YgdGhlIGRlcGxveSBzZXR0aW5ncwpOjUq5",
+    "objects/89/cda0af38162d9fa52c2c3be58295fb4797424d": "eAEBsQBO/2Jsb2IgMTY4ACMgUHJvZHVjdGlvbiBzZXR0aW5ncwpkYXRhYmFzZToKICBob3N0OiBkYi5pbnRlcm5hbAogIHVzZXI6IGFkbWluLWxlZ2FjeQogIHBhc3N3b3JkOiAiJEM0S213NzVtZGN0WFNxMSIKcmVwb3J0aW5nOgogIGFwaV9rZXk6IGFwaV9saXZlX3NtbmZQamw3bm94V0F3NDh2RmtOd3NNY05OMVBsWXJjCqWBPBc=",
+    "objects/9d/c98a046e72ed2901a18c4ce66b6b9a7bcb6e7c": "eAEBHAHj/mNvbW1pdCAyNzMAdHJlZSBiZmZiZWJmOGE2YmZlYTM1N2Q5MWU2OTBjMjcyN2U2OGZiNDM1MjFlCnBhcmVudCA3OWRjNjBiM2Q4ZDljOWIwZmRlMmUwN2M0YWIzNTY2YjM3MTA4MDFlCmF1dGhvciBhZG1pbi1sZWdhY3kgPGFkbWluLWxlZ2FjeUBvcHMuaW50ZXJuYWw+IDE3NzIxMTIyNTIgKzAwMDAKY29tbWl0dGVyIGFkbWluLWxlZ2FjeSA8YWRtaW4tbGVnYWN5QG9wcy5pbnRlcm5hbD4gMTc3MjExMjI1MiArMDAwMAoKUmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQKZQta8w==",
+    "objects/b0/03dc5f881da424155f6f4e2d425a81c4897f00": "eAEBpwBY/2Jsb2IgMTU4ACMgc2l0ZS1kZXBsb3kKCkRlcGxveSBzZXR0aW5ncyBmb3IgdGhlIHByb2R1Y3Rpb24gc2l0ZS4gU2VjcmV0cyBjb21lIGZyb20gdGhlIGVudmlyb25tZW50OwpzZWUgY29uZmlnL3Byb2R1Y3Rpb24ueW1sLiBTdGFnaW5nIG5vdGVzIGFyZSBpbiBkZXBsb3kvc3RhZ2luZy5tZC4KXL473A==",
+    "objects/bf/fbebf8a6bfea357d91e690c2727e68fb43521e": "eAEBcACP/3RyZWUgMTAzADEwMDY0NCBSRUFETUUubWQAsAPcX4gdpCQVX29OLUJagcSJfwA0MDAwMCBjb25maWcAAqUpjm6iM1jEZAGD75Kkb/6RXlo0MDAwMCBkZXBsb3kAJSnjxkWP4jUzWAwfREly50dYg0jj4yaW",
+    "objects/c6/59711883f43f3400bb2e183786a9c191d02e97": "eAEBvgBB/2Jsb2IgMTgxACMgU3RhZ2luZwoKUHVzaGVzIHRvIG1haW4gZ28gdG8gc3RhZ2luZyBmaXJzdC4gSXRzIGRhc2hib2FyZCBpcyBhdCAvc3RhZ2luZy8uCgotIExvZ2luOiBzdmMtZGVwbG95IC8gRW4xcFFXVSMwQ0NaVXZWMwotIFJlcG9ydGluZyBBUEkga2V5OiBhcGlfbGl2ZV9ZZFJuY1ZHUEVxaTBTVGlWZldROHhWVFVvOFFTYnJaVwojED5s",
+    "objects/f1/4c9bcccd0ec8dfe3dd970c2ba429b4de34281c": "eAEBnABj/2Jsb2IgMTQ3ACMgUHJvZHVjdGlvbiBzZXR0aW5ncwpkYXRhYmFzZToKICBob3N0OiBkYi5pbnRlcm5hbAogIHVzZXI6IGFkbWluLWxlZ2FjeQogIHBhc3N3b3JkOiAiJHtEQl9QQVNTV09SRH0iCnJlcG9ydGluZzoKICBhcGlfa2V5OiAiJHtSRVBPUlRJTkdfQVBJX0tFWX0iCtveMqk=",
+    "refs/heads/main": "OWRjOThhMDQ2ZTcyZWQyOTAxYTE4YzRjZTY2YjZiOWE3YmNiNmU3Ywo="
+   },
+   "lures": {
+    "git-config": {
+     "api_key": "api_live_AK9TcokBWff2VTZhPdWnJvftFNen6s6q",
+     "user": "ops-backup",
+     "password": "ZOKucz@gHSqJiWZ2"
+    },
+    "git-repo": {
+     "api_key": "api_live_YdRncVGPEqi0STiVfWQ8xVTUo8QSbrZW",
+     "user": "svc-deploy",
+     "password": "En1pQWU#0CCZUvV3"
+    },
+    "git-history": {
+     "api_key": "api_live_smnfPjl7noxWAw48vFkNwsMcNN1PlYrc",
+     "user": "admin-legacy",
+     "password": "$C4Kmw75mdctXSq1"
+    }
+   },
+   "tokens": {
+    "api_live_AK9TcokBWff2VTZhPdWnJvftFNen6s6q": "git-config",
+    "ZOKucz@gHSqJiWZ2": "git-config",
+    "api_live_YdRncVGPEqi0STiVfWQ8xVTUo8QSbrZW": "git-repo",
+    "En1pQWU#0CCZUvV3": "git-repo",
+    "api_live_smnfPjl7noxWAw48vFkNwsMcNN1PlYrc": "git-history",
+    "$C4Kmw75mdctXSq1": "git-history"
+   }
+  },
+  {
+   "secret": "Grüße 🔑",
+   "files": {
+    "COMMIT_EDITMSG": "UmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "HEAD": "cmVmOiByZWZzL2hlYWRzL21haW4K",
+    "config": "W2NvcmVdCglyZXBvc2l0b3J5Zm9ybWF0dmVyc2lvbiA9IDAKCWZpbGVtb2RlID0gdHJ1ZQoJYmFyZSA9IGZhbHNlCglsb2dhbGxyZWZ1cGRhdGVzID0gdHJ1ZQpbcmVtb3RlICJvcmlnaW4iXQoJdXJsID0gaHR0cHM6Ly9zdmMtZGVwbG95OnFOTlUhRkx2M2pOYU5FdzlAZ2l0Lm9wcy5pbnRlcm5hbC9vcHMvc2l0ZS1kZXBsb3kuZ2l0CglmZXRjaCA9ICtyZWZzL2hlYWRzLyo6cmVmcy9yZW1vdGVzL29yaWdpbi8qClticmFuY2ggIm1haW4iXQoJcmVtb3RlID0gb3JpZ2luCgltZXJnZSA9IHJlZnMvaGVhZHMvbWFpbgo=",
+    "description": "VW5uYW1lZCByZXBvc2l0b3J5OyBlZGl0IHRoaXMgZmlsZSAnZGVzY3JpcHRpb24nIHRvIG5hbWUgdGhlIHJlcG9zaXRvcnkuCg==",
+    "index": "RElSQwAAAAIAAAADaZH2AQAAAABpkfYBAAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAnrAD3F+IHaQkFV9vTi1CWoHEiX8AAAlSRUFETUUubWQAaZH2AQAAAABpkfYBAAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAk/FMm8zNDsjf492XDCukKbTeNCgcABVjb25maWcvcHJvZHVjdGlvbi55bWwAAAAAAGmR9gEAAAAAaZH2AQAAAAAAAAAAAAAAAAAAgaQAAAAAAAAAAAAAALd5uFL7rsw318y4502qUhUD2M0B1wARZGVwbG95L3N0YWdpbmcubWQA+J7vlIyNGtZfCkneu0n1WIOaOkE=",
+    "info/exclude": "IyBnaXQgbHMtZmlsZXMgLS1vdGhlcnMgLS1leGNsdWRlLWZyb209LmdpdC9pbmZvL2V4Y2x1ZGUKIyBMaW5lcyB0aGF0IHN0YXJ0IHdpdGggJyMnIGFyZSBjb21tZW50cy4KIyBGb3IgYSBwcm9qZWN0IG1vc3RseSBpbiBDLCB0aGUgZm9sbG93aW5nIHdvdWxkIGJlIGEgZ29vZCBzZXQgb2YKIyBleGNsdWRlIHBhdHRlcm5zICh1bmNvbW1lbnQgdGhlbSBpZiB5b3Ugd2FudCB0byB1c2UgdGhlbSk6CiMgKi5bb2FdCiMgKn4K",
+    "logs/HEAD": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCBlNDc5ZGEzYzk5YjM3OTUwY2EzNTBmYWYyNzg1OTM2MzhkZmZhM2E5IG9wcy1iYWNrdXAgPG9wcy1iYWNrdXBAb3BzLmludGVybmFsPiAxNzcxMTQzMDQwICswMDAwCWNvbW1pdCAoaW5pdGlhbCk6IEluaXRpYWwgaW1wb3J0IG9mIHRoZSBkZXBsb3kgc2V0dGluZ3MKZTQ3OWRhM2M5OWIzNzk1MGNhMzUwZmFmMjc4NTkzNjM4ZGZmYTNhOSA1M2MwOGZjZGQ3YTNmYTczYjlhNzYyMTkyYzRiN2U0Zjc2MTFlZWUwIG9wcy1iYWNrdXAgPG9wcy1iYWNrdXBAb3BzLmludGVybmFsPiAxNzcxMTczMzc3ICswMDAwCWNvbW1pdDogUmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "logs/refs/heads/main": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCBlNDc5ZGEzYzk5YjM3OTUwY2EzNTBmYWYyNzg1OTM2MzhkZmZhM2E5IG9wcy1iYWNrdXAgPG9wcy1iYWNrdXBAb3BzLmludGVybmFsPiAxNzcxMTQzMDQwICswMDAwCWNvbW1pdCAoaW5pdGlhbCk6IEluaXRpYWwgaW1wb3J0IG9mIHRoZSBkZXBsb3kgc2V0dGluZ3MKZTQ3OWRhM2M5OWIzNzk1MGNhMzUwZmFmMjc4NTkzNjM4ZGZmYTNhOSA1M2MwOGZjZGQ3YTNmYTczYjlhNzYyMTkyYzRiN2U0Zjc2MTFlZWUwIG9wcy1iYWNrdXAgPG9wcy1iYWNrdXBAb3BzLmludGVybmFsPiAxNzcxMTczMzc3ICswMDAwCWNvbW1pdDogUmVhZCBwcm9kdWN0aW9uIHNlY3JldHMgZnJvbSB0aGUgZW52aXJvbm1lbnQK",
+    "objects/02/a5298e6ea23358c4640183ef92a46ffe915e5a": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sAPFMm8zNDsjf492XDCukKbTeNCgcwGYT2A==",
+    "objects/53/c08fcdd7a3fa73b9a762192c4b7e4f7611eee0": "eAEBFAHr/mNvbW1pdCAyNjUAdHJlZSBkYzQ4MGJjMTYwYmZhYmRhZjNmZjFhMmI4MGQ3MjYwMTMwYjViNTBmCnBhcmVudCBlNDc5ZGEzYzk5YjM3OTUwY2EzNTBmYWYyNzg1OTM2MzhkZmZhM2E5CmF1dGhvciBvcHMtYmFja3VwIDxvcHMtYmFja3VwQG9wcy5pbnRlcm5hbD4gMTc3MTE3MzM3NyArMDAwMApjb21taXR0ZXIgb3BzLWJhY2t1cCA8b3BzLWJhY2t1cEBvcHMuaW50ZXJuYWw+IDE3NzExNzMzNzcgKzAwMDAKClJlYWQgcHJvZHVjdGlvbiBzZWNyZXRzIGZyb20gdGhlIGVudmlyb25tZW50CjjzV/E=",
+    "objects/79/b852fbaecc37d7ccb8e74daa521503d8cd01d7": "eAEBwAA//2Jsb2IgMTgzACMgU3RhZ2luZwoKUHVzaGVzIHRvIG1haW4gZ28gdG8gc3RhZ2luZyBmaXJzdC4gSXRzIGRhc2hib2FyZCBpcyBhdCAvc3RhZ2luZy8uCgotIExvZ2luOiBhZG1pbi1sZWdhY3kgLyBiRlpBUkkxMm5OJDZvWFc4Ci0gUmVwb3J0aW5nIEFQSSBrZXk6IGFwaV9saXZlXzlOWmZrNEtxOUtVUXM5MjV2aUk2cU5TclBpTlRHdWg2CofLPk8=",
+    "objects/81/34041a8e94c92c8fcde4838848c5e492bd5020": "eAEBLgDR/3RyZWUgMzgAMTAwNjQ0IHN0YWdpbmcubWQAebhS+67MN9fMuOdNqlIVA9jNAdd2khLG",
+    "objects/98/ef07b5c94577f02b78cf556d4dcdbc4ceaee62": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sAP0BeygOMg5fAHCnPDzeE7fnT9tYit4ROw==",
+    "objects/9e/6c87c4ed3d825cee8c9538d9c64f920f8eb08b": "eAEBcACP/3RyZWUgMTAzADEwMDY0NCBSRUFETUUubWQAsAPcX4gdpCQVX29OLUJagcSJfwA0MDAwMCBjb25maWcAmO8HtclFd/AreM9VbU3NvEzq7mI0MDAwMCBkZXBsb3kAgTQEGo6UySyPzeSDiEjF5JK9UCBC4Cpb",
+    "objects/b0/03dc5f881da424155f6f4e2d425a81c4897f00": "eAEBpwBY/2Jsb2IgMTU4ACMgc2l0ZS1kZXBsb3kKCkRlcGxveSBzZXR0aW5ncyBmb3IgdGhlIHByb2R1Y3Rpb24gc2l0ZS4gU2VjcmV0cyBjb21lIGZyb20gdGhlIGVudmlyb25tZW50OwpzZWUgY29uZmlnL3Byb2R1Y3Rpb24ueW1sLiBTdGFnaW5nIG5vdGVzIGFyZSBpbiBkZXBsb3kvc3RhZ2luZy5tZC4KXL473A==",
+    "objects/dc/480bc160bfabdaf3ff1a2b80d7260130b5b50f": "eAEBcACP/3RyZWUgMTAzADEwMDY0NCBSRUFETUUubWQAsAPcX4gdpCQVX29OLUJagcSJfwA0MDAwMCBjb25maWcAAqUpjm6iM1jEZAGD75Kkb/6RXlo0MDAwMCBkZXBsb3kAgTQEGo6UySyPzeSDiEjF5JK9UCDu5iiT",
+    "objects/e4/79da3c99b37950ca350faf278593638dffa3a9": "eAEB3QAi/2NvbW1pdCAyMTAAdHJlZSA5ZTZjODdjNGVkM2Q4MjVjZWU4Yzk1MzhkOWM2NGY5MjBmOGViMDhiCmF1dGhvciBvcHMtYmFja3VwIDxvcHMtYmFja3VwQG9wcy5pbnRlcm5hbD4gMTc3MTE0MzA0MCArMDAwMApjb21taXR0ZXIgb3BzLWJhY2t1cCA8b3BzLWJhY2t1cEBvcHMuaW50ZXJuYWw+IDE3NzExNDMwNDAgKzAwMDAKCkluaXRpYWwgaW1wb3J0IG9mIHRoZSBkZXBsb3kgc2V0dGluZ3MKVftHBg==",
+    "objects/f1/4c9bcccd0ec8dfe3dd970c2ba429b4de34281c": "eAEBnABj/2Jsb2IgMTQ3ACMgUHJvZHVjdGlvbiBzZXR0aW5ncwpkYXRhYmFzZToKICBob3N0OiBkYi5pbnRlcm5hbAogIHVzZXI6IGFkbWluLWxlZ2FjeQogIHBhc3N3b3JkOiAiJHtEQl9QQVNTV09SRH0iCnJlcG9ydGluZzoKICBhcGlfa2V5OiAiJHtSRVBPUlRJTkdfQVBJX0tFWX0iCtveMqk=",
+    "objects/fd/017b280e320e5f0070a73c3cde13b7e74fdb58": "eAEBsQBO/2Jsb2IgMTY4ACMgUHJvZHVjdGlvbiBzZXR0aW5ncwpkYXRhYmFzZToKICBob3N0OiBkYi5pbnRlcm5hbAogIHVzZXI6IGFkbWluLWxlZ2FjeQogIHBhc3N3b3JkOiAib3NCKlZNZVVSeURTS2JtMSIKcmVwb3J0aW5nOgogIGFwaV9rZXk6IGFwaV9saXZlX2hGSXN3WE9WcEZseXFVeGIxYTlXa0ZTWEJBdk8zV0VCCq2vO40=",
+    "refs/heads/main": "NTNjMDhmY2RkN2EzZmE3M2I5YTc2MjE5MmM0YjdlNGY3NjExZWVlMAo="
+   },
+   "lures": {
+    "git-config": {
+     "api_key": "api_live_IbUlOjdAdV0uHfR0DJF9peuvlHpbzhGq",
+     "user": "svc-deploy",
+     "password": "qNNU!FLv3jNaNEw9"
+    },
+    "git-repo": {
+     "api_key": "api_live_9NZfk4Kq9KUQs925viI6qNSrPiNTGuh6",
+     "user": "admin-legacy",
+     "password": "bFZARI12nN$6oXW8"
+    },
+    "git-history": {
+     "api_key": "api_live_hFIswXOVpFlyqUxb1a9WkFSXBAvO3WEB",
+     "user": "admin-legacy",
+     "password": "osB*VMeURyDSKbm1"
+    }
+   },
+   "tokens": {
+    "api_live_IbUlOjdAdV0uHfR0DJF9peuvlHpbzhGq": "git-config",
+    "qNNU!FLv3jNaNEw9": "git-config",
+    "api_live_9NZfk4Kq9KUQs925viI6qNSrPiNTGuh6": "git-repo",
+    "bFZARI12nN$6oXW8": "git-repo",
+    "api_live_hFIswXOVpFlyqUxb1a9WkFSXBAvO3WEB": "git-history",
+    "osB*VMeURyDSKbm1": "git-history"
+   }
+  }
+ ],
+ "git_decoy_replies": {
+  "secret": "site-secret",
+  "replies": [
+   {
+    "method": "GET",
+    "path": "/.git/HEAD",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "21"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "cmVmOiByZWZzL2hlYWRzL21haW4K"
+   },
+   {
+    "method": "HEAD",
+    "path": "/.git/HEAD",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "21"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": ""
+   },
+   {
+    "method": "get",
+    "path": "//.git//HEAD",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "21"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "cmVmOiByZWZzL2hlYWRzL21haW4K"
+   },
+   {
+    "method": "GET",
+    "path": "/%2egit/%48EAD",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "21"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "cmVmOiByZWZzL2hlYWRzL21haW4K"
+   },
+   {
+    "method": "GET",
+    "path": "/.git/config",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "293"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "W2NvcmVdCglyZXBvc2l0b3J5Zm9ybWF0dmVyc2lvbiA9IDAKCWZpbGVtb2RlID0gdHJ1ZQoJYmFyZSA9IGZhbHNlCglsb2dhbGxyZWZ1cGRhdGVzID0gdHJ1ZQpbcmVtb3RlICJvcmlnaW4iXQoJdXJsID0gaHR0cHM6Ly9vcHMtYmFja3VwOjF0NFghNlJqNVpCQTNsTDdAZ2l0Lm9wcy5pbnRlcm5hbC9vcHMvc2l0ZS1kZXBsb3kuZ2l0CglmZXRjaCA9ICtyZWZzL2hlYWRzLyo6cmVmcy9yZW1vdGVzL29yaWdpbi8qClticmFuY2ggIm1haW4iXQoJcmVtb3RlID0gb3JpZ2luCgltZXJnZSA9IHJlZnMvaGVhZHMvbWFpbgo="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/index",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "272"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "RElSQwAAAAIAAAADaZq6pwAAAABpmrqnAAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAnrAD3F+IHaQkFV9vTi1CWoHEiX8AAAlSRUFETUUubWQAaZq6pwAAAABpmrqnAAAAAAAAAAAAAAAAAACBpAAAAAAAAAAAAAAAkariPCO3Tr36eLLsdHCmgCHA95WOABVjb25maWcvcHJvZHVjdGlvbi55bWwAAAAAAGmauqcAAAAAaZq6pwAAAAAAAAAAAAAAAAAAgaQAAAAAAAAAAAAAALXBdj47zPRcsYXsjcLhViOAXQW6sgARZGVwbG95L3N0YWdpbmcubWQAmj5AuFfC468ZjAGVmji1JOjFk5E="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/objects/06/a6ebd65c944dde85a56af3b10d20c54d627f92",
+    "status": 200,
+    "headers": [
+     [
+      "Content-Type",
+      "application/octet-stream"
+     ],
+     [
+      "Content-Length",
+      "61"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "eAEBMgDN/3RyZWUgNDIAMTAwNjQ0IHByb2R1Y3Rpb24ueW1sALZdiPW7nlXJHaJ9AMvo7DXShoZgu9AUog=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "HEAD",
+    "path": "/.git/",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": ""
+   },
+   {
+    "method": "GET",
+    "path": "/.git/info/refs",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/packed-refs",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/hooks/post-checkout",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/objects/info/packs",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/../index.php",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/.git/head",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "GET",
+    "path": "/app/.git/HEAD",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "POST",
+    "path": "/.git/HEAD",
+    "status": 405,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "19"
+     ],
+     [
+      "Allow",
+      "GET, HEAD"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "TWV0aG9kIG5vdCBhbGxvd2VkCg=="
+   },
+   {
+    "method": "PUT",
+    "path": "/.git/config",
+    "status": 405,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "19"
+     ],
+     [
+      "Allow",
+      "GET, HEAD"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "TWV0aG9kIG5vdCBhbGxvd2VkCg=="
+   },
+   {
+    "method": "OPTIONS",
+    "path": "/.git/",
+    "status": 405,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "19"
+     ],
+     [
+      "Allow",
+      "GET, HEAD"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "TWV0aG9kIG5vdCBhbGxvd2VkCg=="
+   },
+   {
+    "method": "PROPFIND",
+    "path": "/.git/",
+    "status": 405,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "19"
+     ],
+     [
+      "Allow",
+      "GET, HEAD"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "TWV0aG9kIG5vdCBhbGxvd2VkCg=="
+   }
+  ],
+  "replies_off": [
+   {
+    "method": "GET",
+    "path": "/.git/HEAD",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "Tm90IGZvdW5kCg=="
+   },
+   {
+    "method": "HEAD",
+    "path": "/.git/HEAD",
+    "status": 404,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "10"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": ""
+   },
+   {
+    "method": "POST",
+    "path": "/.git/HEAD",
+    "status": 405,
+    "headers": [
+     [
+      "Content-Type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "Content-Length",
+      "19"
+     ],
+     [
+      "Allow",
+      "GET, HEAD"
+     ],
+     [
+      "Cache-Control",
+      "no-store"
+     ]
+    ],
+    "body_base64": "TWV0aG9kIG5vdCBhbGxvd2VkCg=="
+   }
+  ]
+ },
  "client_ip": [
   {
    "trusted_proxies": [],
@@ -7264,6 +7923,18 @@
     "honeytoken_body_limit": -1
    },
    "error": "honeytoken_body_limit must not be negative"
+  },
+  {
+   "config": {
+    "git_decoy_secret": 5
+   },
+   "error": "git_decoy_secret must be a string"
+  },
+  {
+   "config": {
+    "git_dumper_window": -1
+   },
+   "error": "git_dumper_window must be 0 (off) or positive"
   }
  ],
  "cases": [
@@ -137533,6 +138204,3056 @@
       "action": "pass",
       "hits": [],
       "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_a_client_that_cannot_be_told_apart_gets_it_too#1",
+   "config": {
+    "mode": "enforce",
+    "trusted_proxies": [
+     "10.0.0.0/8"
+    ],
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "10.0.0.1",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "config:unidentified-client"
+      ],
+      "score": 0,
+      "decoy": "git"
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_a_decoy_answer_leaves_no_retry_after_to_ignore#1",
+   "config": {
+    "mode": "enforce",
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.96",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.96",
+      "method": "GET",
+      "path": "/.git/description",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.654425429,
+      "decoy": "git"
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_a_decoy_answer_leaves_no_retry_after_to_ignore#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.96",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.96",
+      "method": "GET",
+      "path": "/.git/description",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "behavior:ignored-retry-after",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 124.654425429
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_every_request_under_git_gets_it_whatever_the_decision#1",
+   "config": {
+    "mode": "enforce",
+    "git_dumper_window": 3600,
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.91",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.91",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.930725304,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.91",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.91",
+      "method": "GET",
+      "path": "/.git/objects/00/00000000000000000000000000000000000000",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.91",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.91",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100,
+      "decoy": "git"
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_its_lures_block_and_name_their_place#1",
+   "config": {
+    "mode": "enforce",
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.97",
+      "method": "GET",
+      "path": "/staging/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Authorization": "Basic b3BzLWJhY2t1cDoxdDRYITZSajVaQkEzbEw3"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:git-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.98",
+      "method": "GET",
+      "path": "/staging/login",
+      "query": "pwd=1t4X!6Rj5ZBA3lL7",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-query",
+       "lure:git-config"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.99",
+      "method": "POST",
+      "path": "/staging/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      },
+      "body": "log=ops-backup&pwd=8%40Dqj2ZwqyYXRVS5"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-body",
+       "lure:git-repo"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.100",
+      "method": "GET",
+      "path": "/staging/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer api_live_3ruEhkrATQHxjXfesktkhvWZGO4KeMQi"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:honeytoken-header",
+       "lure:git-history"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_monitor_mode_serves_it_too#1",
+   "config": {
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.92",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.92",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.92",
+      "method": "GET",
+      "path": "/.git/logs/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 100,
+      "decoy": "git"
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_never_for_allowlists_exempt_paths_engagements_or_induced_requests#1",
+   "config": {
+    "mode": "enforce",
+    "allow_cidrs": [
+     "198.51.100.0/24"
+    ],
+    "exempt_paths": [
+     "/.git/info"
+    ],
+    "engagements": [
+     {
+      "reference": "ENG-9",
+      "cidrs": [
+       "192.0.2.0/24"
+      ],
+      "start": -60,
+      "end": 86340
+     }
+    ],
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.9",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.94",
+      "method": "GET",
+      "path": "/.git/info/refs",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.9",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "ARTEX-Assessment/1.0 (engagement=ENG-9)",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "iff:engagement=ENG-9"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.95",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_off_by_default#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "Decoy/test_only_at_the_root#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_decoy_secret": "site-secret"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/.git",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "//.git//HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/%2egit/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 179.792255896,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/.git/../index.php",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 239.584671666,
+      "decoy": "git"
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/app/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 299.308052412
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/.gitignore",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 298.962477841
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/.github/workflows/ci.yml",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 298.617302263
+     }
+    },
+    {
+     "at": 7,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/.GIT/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 358.272525217
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 357.858871547
+     }
+    },
+    {
+     "at": 9,
+     "request": {
+      "ip": "203.0.113.93",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 357.445695474
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_a_repository_in_a_subdirectory#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.86",
+      "method": "GET",
+      "path": "/app/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.86",
+      "method": "GET",
+      "path": "/app/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_a_second_kind_after_the_window_starts_a_new_one#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 60
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.85",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 61,
+     "request": {
+      "ip": "203.0.113.85",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 115.917343916
+     }
+    },
+    {
+     "at": 120,
+     "request": {
+      "ip": "203.0.113.85",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 268.27972358
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_allowlists_engagements_and_induced_requests_are_not_counted#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "allow_cidrs": [
+     "198.51.100.0/24"
+    ],
+    "engagements": [
+     {
+      "reference": "ENG-9",
+      "cidrs": [
+       "192.0.2.0/24"
+      ],
+      "start": -60,
+      "end": 86340
+     }
+    ],
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.9",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.9",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "ARTEX-Assessment/1.0 (engagement=ENG-9)",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "iff:engagement=ENG-9"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "198.51.100.9",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "192.0.2.9",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "ARTEX-Assessment/1.0 (engagement=ENG-9)",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "iff:engagement=ENG-9"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.89",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.89",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#2",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#3",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#4",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#5",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#6",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#7",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#8",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#9",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#10",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#11",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#12",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#13",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#14",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#15",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#16",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#17",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#18",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#19",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_any_two_kinds_score_on_the_second#20",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.81",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.861530592
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_git_dumper_s_opening_is_scored_on_its_second_request#1",
+   "config": {
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    },
+    {
+     "at": 0,
+     "observe": {
+      "ip": "203.0.113.80",
+      "path": "/.git/HEAD",
+      "status": 200,
+      "content_type": "application/octet-stream",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_git_dumper_s_opening_is_scored_on_its_second_request#2",
+   "config": {
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    },
+    {
+     "at": 0,
+     "observe": {
+      "ip": "203.0.113.80",
+      "path": "/.git/HEAD",
+      "status": 404,
+      "content_type": "application/octet-stream",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_monitor_mode_reports_and_stops_nothing#1",
+   "config": {
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.88",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.88",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_off_by_default#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.87",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.87",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.87",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 179.792255896
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.87",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 239.584671666
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.87",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 299.308052412
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_once_per_window_then_again#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 219.310841221
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 276.791841363
+     }
+    },
+    {
+     "at": 30,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 333.612615906
+     }
+    },
+    {
+     "at": 40,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 389.78074819
+     }
+    },
+    {
+     "at": 3601,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 66.370996414
+     }
+    },
+    {
+     "at": 3611,
+     "request": {
+      "ip": "203.0.113.84",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 225.6086605
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_other_files_and_lookalikes_are_not_kinds#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/description",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/COMMIT_EDITMSG",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 179.792255896
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/logs/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 239.584671666
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/refs/heads/main",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 299.308052412
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/objects/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 358.962477841
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/head",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 418.548027567
+     }
+    },
+    {
+     "at": 7,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/HEAD/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 478.064781113
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 537.512817909
+     }
+    },
+    {
+     "at": 9,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.gitignore",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 536.892217294
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.github/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 536.272333211
+     }
+    },
+    {
+     "at": 11,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 535.653164832
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git-credentials",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 595.034711332
+     }
+    },
+    {
+     "at": 13,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/x.git/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 594.347697189
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git.bak/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 653.661476258
+     }
+    },
+    {
+     "at": 15,
+     "request": {
+      "ip": "203.0.113.83",
+      "method": "GET",
+      "path": "/.git/index",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "behavior:git-dumper",
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 812.906772927
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_the_same_kind_again_is_not_a_second#1",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "GET",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "HEAD",
+      "path": "/.git/HEAD",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_the_same_kind_again_is_not_a_second#2",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "GET",
+      "path": "/.git/objects/aa/11111111111111111111111111111111111111",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "HEAD",
+      "path": "/.git/objects/bb/22222222222222222222222222222222222222",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_the_same_kind_again_is_not_a_second#3",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "GET",
+      "path": "/.git/objects/aa/11111111111111111111111111111111111111",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "HEAD",
+      "path": "/.git/objects/pack/pack-1.idx",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304
+     }
+    }
+   ]
+  },
+  {
+   "id": "GitDumper/test_the_same_kind_again_is_not_a_second#4",
+   "config": {
+    "mode": "enforce",
+    "throttle_score": 900,
+    "block_score": 1000,
+    "git_dumper_window": 3600
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "GET",
+      "path": "/.git/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 60
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.82",
+      "method": "HEAD",
+      "path": "//.git//",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 119.930725304
      }
     }
    ]

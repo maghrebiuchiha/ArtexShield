@@ -124,6 +124,10 @@ final class Runner
         if ($full && $got->method !== $wantMethod) {
             $this->fail($where, "method {$got->method}, expected $wantMethod");
         }
+        // Who answers: the decoy .git/, or the site.
+        if ($got->decoy !== ($want['decoy'] ?? '')) {
+            $this->fail($where, 'decoy ' . json_encode($got->decoy) . ', expected ' . json_encode($want['decoy'] ?? ''));
+        }
     }
 
     private function step(string $where, array $step, mixed $expect, bool $full = true): void
@@ -252,6 +256,29 @@ check('canary and honeytoken derivations', function () use ($data) {
         if (isset($item['html'])) {
             same([$item['html'], $item['js'], $item['robots'], $item['config']],
                 [Decoys::lureHtml($lures), Decoys::lureJs($lures), Decoys::lureRobots($lures), Decoys::lureConfig($lures)]);
+        }
+    }
+});
+
+check('the decoy .git/, byte for byte, and its answers', function () use ($data) {
+    foreach ($data['git_decoys'] as $item) {
+        $decoy = Decoys::gitDecoy($item['secret']);
+        $files = array_map('base64_encode', $decoy['files']);
+        $want = $item['files'];
+        ksort($files, SORT_STRING);
+        ksort($want, SORT_STRING);
+        same($want, $files, $item['secret']);
+        $lures = array_map(static fn (array $l): array => ['api_key' => $l['api_key'], 'user' => $l['user'],
+            'password' => $l['password']], $decoy['lures']);
+        same([$item['lures'], $item['tokens']], [$lures, Decoys::lureTokens($decoy['lures'])]);
+    }
+    $replies = $data['git_decoy_replies'];
+    foreach ([[$replies['secret'], 'replies'], [null, 'replies_off']] as [$secret, $key]) {
+        $s = new Shield(['git_decoy_secret' => $secret]);
+        foreach ($replies[$key] as $item) {
+            $r = $s->decoyReply($item['method'], $item['path']);
+            same([$item['status'], $item['headers'], $item['body_base64']],
+                [$r['status'], $r['headers'], base64_encode($r['body'])], "{$item['method']} {$item['path']}");
         }
     }
 });

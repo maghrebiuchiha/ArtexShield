@@ -195,6 +195,29 @@ check('lures: off unless ARTEX_SHIELD_LURES is on; on, the fake config is served
     same('<html><body>page</body></html>', http($port, 'GET', '/config/production.yml')[2]);
 });
 
+check('git: the sensor and the decoy .git/ are off unless turned on; on, a dumper takes the decoy home', function () {
+    [$port] = server('git-off', ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'], true);
+    [$status, , $body] = http($port, 'GET', '/.git/HEAD', from('203.0.113.90'));
+    truthy($status !== 200 && !str_contains($body, 'refs/heads'), "off by default: $status");
+    [$port, $site, $errors] = server('git-on', ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32',
+        'GIT_DUMPER' => '1', 'GIT_DECOY' => '1'], true);
+    $decoy = ArtexShield\Decoys::gitDecoy(SECRET);
+    $object = array_keys($decoy['files'])[0];
+    foreach (['HEAD' => 200, '' => 404, 'config' => 200, 'index' => 200, $object => 200, 'info/refs' => 404] as $rel => $want) {
+        [$status, $headers, $body] = http($port, 'GET', "/.git/$rel", from('203.0.113.91'));
+        same([$want, $want === 200 ? $decoy['files'][$rel] : "Not found\n", false],
+            [$status, $body, isset($headers['retry-after'])], "/.git/$rel");
+    }
+    same(403, http($port, 'GET', '/', from('203.0.113.91'))[0], 'the dumper is blocked from the site');
+    same(0, served($site, '203.0.113.91'));
+    $lure = $decoy['lures']['git-config'];
+    same(403, http($port, 'POST', '/login.php', from('203.0.113.92', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded']),
+        http_build_query(['user' => $lure['user'], 'password' => $lure['password']]))[0]);
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    truthy(str_contains($log, '"behavior:git-dumper"') && str_contains($log, '"lure:git-config"'), 'both are named in the log');
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
@@ -227,7 +250,7 @@ check('decoys.php prints what to plant, from the same secret', function () use (
     }
     truthy(str_contains($out, " / {$tokens['passwords'][1]} ;"), 'the HTML comment with a password');
     truthy(str_contains($out, '<script src="/_artex/check.js" async></script>'), 'the client check tag');
-    truthy(!str_contains($out, 'Lures'), 'lures only when asked for');
+    truthy(!str_contains($out, 'Lures') && !str_contains($out, '.git/'), 'lures and the decoy .git/ only when asked for');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_LURES=1 '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     $lures = ArtexShield\Decoys::lures(SECRET);
@@ -235,6 +258,9 @@ check('decoys.php prints what to plant, from the same secret', function () use (
                  ArtexShield\Decoys::lureConfig($lures)] as $snippet) {
         truthy(str_contains($out, $snippet), $snippet);
     }
+    $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_GIT_DECOY=1 '
+        . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+    truthy(str_contains($out, 'lure:git-config, lure:git-repo and lure:git-history'), 'the decoy .git/ is mentioned');
 });
 
 foreach ($servers as $s) {

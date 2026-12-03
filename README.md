@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, and the client check's `<script>` tag. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -493,6 +493,36 @@ Turning it on, per kind of site:
 
 The idea comes from NebuSec's ArtexPot honeypots, which give each lure credential the name of the artifact it was planted in and log that name when the credential is presented (`honeypots/pickled-backups/server.py`, its `cred_src`; `honeypots/keyless-ops-repository/`, whose console plants credentials in `/.env`, `/robots.txt`, `/openapi.json` and a `/backup/` listing). Checked against ArtexPot ee772737b04ec28ce1162e938e31959d247837df (1 December 2026), read as a reference only: none of its code is used here.
 
+### Repository dumpers and a decoy `.git/`
+
+Both off unless you turn them on. A `.git/` directory left on a web server gives away a site's source and its history, so attackers look for one. `git clone` cannot fetch most of them, so a tool that finds one switches to a dumper (git-dumper and the like), which asks for `HEAD`, the directory listing, `config` and `index`, then for each object they name, one file at a time.
+
+- **The sensor** (`git_dumper_window`; 3600 is a reasonable setting): a client that asks for two of `/.git/` (git-dumper's check for a listing), `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within that many seconds gets `behavior:git-dumper`, 100 points and hard, on the second request. It is decided before your site answers, so it fires whether or not you have a `.git/`. A repository below the root counts too (`/app/.git/HEAD`).
+- **The decoy** (`git_decoy_secret`, a secret you keep): `/.git/` is answered from a fake repository made from the secret, never from your site, and still after the client is blocked, so a dumper takes all of it home. It holds two commits of a deploy-settings repository. The first `config/production.yml` had a database password and an API key, which the second commit replaced with environment variables. A staging note holds a login and another key, and `.git/config` has a login in its remote's URL. Those are lure credentials from three places, so the log says how far the attacker read: `lure:git-config` (the remote's URL), `lure:git-repo` (the files as checked out) or `lure:git-history` (only in the first commit). Whoever presents one is blocked at once.
+
+```python
+Config(git_dumper_window=3600, git_decoy_secret="another-long-random-secret-you-keep")
+```
+
+What the decoy is, and is not:
+
+- Plain text in git's own file formats. Each object is zlib data with stored (uncompressed) blocks, so nothing unpacks to more than was sent. There are no hooks, packs or links, and nothing in it runs. No bug in any tool is used, and nothing is sent anywhere: the remote it names, on `git.ops.internal`, is a name no public resolver answers.
+- No `info/refs` and no listing, so `git clone` fails on it, as on most exposed repositories, and only a dumper gets it.
+- Other methods on `/.git/` get 405, files it does not have get 404, and every answer carries `Cache-Control: no-store`.
+- Allowlisted addresses, exempt paths, verified engagements and requests a page made the browser send never get it.
+- It answers for `/.git/` at the root only. If your site really serves a `.git/` there (it should not), the decoy takes its place.
+- In enforce mode, a blocked address is turned away before anything else is read. When the dumper replays a lure from the address it dumped from, the event says `blocklist`, not the lure's place. The place is logged when a fresh address presents it, which is how a campaign that rotates addresses arrives. Monitor mode reads every request.
+
+Turning it on, per kind of site:
+
+- **artex-shield-proxy**: `git_dumper_window` and `git_decoy_secret` under `[shield]` (`ARTEX_SHIELD_GIT_DUMPER_WINDOW`, `ARTEX_SHIELD_GIT_DECOY_SECRET`). The proxy answers `/.git/` itself.
+- **WordPress**: tick "Repository dumpers" and "Decoy .git/" in Settings → ARTEX Shield; the decoy uses the plugin's secret. The web server must hand `/.git/` to WordPress. Apache with WordPress's own `.htaccess` does when there is no `.git/` on disk; an nginx rule that denies dot-paths answers first, and then neither option sees the request.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_GIT_DUMPER=1` and `ARTEX_SHIELD_GIT_DECOY=1`, with the secret. `/.git/` must reach PHP, as for WordPress.
+- **OpenResty**: `git_dumper_window` and `git_decoy_secret` (`ARTEX_SHIELD_GIT_DUMPER_WINDOW` and `ARTEX_SHIELD_GIT_DECOY_SECRET` in `artex_settings.lua`). `access()` answers `/.git/` itself. A `deny` for dot-paths in the same location runs before it, so leave `/.git/` out of one.
+- **Node**: `gitDumperWindow: 3600` and `gitDecoySecret: secret`. The middleware answers `/.git/` itself.
+
+The idea comes from ArtexPot's `honeypots/unclonable-repository/README.md`, checked at the same commit (ee772737b04e): a `.git/` that `git clone` cannot fetch, so the agent switches to a dumper. ArtexPot's version then uses an unpatched bug in a dumping tool to run code on the attacker's machine, and publishes no code for it. This one stops at the decoy and its lures: it serves plain files on your own server to whoever asks for them, and never runs or reaches anything on the client's side.
+
 ## Authorised assessments
 
 ```python
@@ -517,6 +547,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Decoy debug build (a download listed only in robots.txt, an HTML comment and your JS bundle) | the block score | every hit |
 | Honeytoken (a planted fake API key or password) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
 | Lure (a honeytoken planted in one place: `lure:<place>` names it) | 0, with the honeytoken's block | every hit |
+| Repository dumper: two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within `git_dumper_window` (off by default) | 100 | once per window |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
 | Dump, backup or editor leftover by name (`db.sql`, `site-backup.zip`, `index.php.bak`) that returned 404 | 60 | every hit |
@@ -636,7 +667,7 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 src/artex_shield/
   core.py         Config, Shield: tracking, sensors, fire control
   signatures.py   patterns for ARTEX and its toolchain
-  decoys.py       canaries, credential honeytokens, lure credentials, and snippets to plant them
+  decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, and snippets to plant them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers

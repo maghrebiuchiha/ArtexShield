@@ -7,6 +7,10 @@
 --   ARTEX_SHIELD_CANARY_SECRET      a long random string you keep: decides the canary paths
 --   ARTEX_SHIELD_HONEYTOKEN_SECRET  another one: decides the fake credentials
 --   ARTEX_SHIELD_LURE_SECRET        another, to turn on lure credentials (one set per place planted)
+--   ARTEX_SHIELD_GIT_DUMPER_WINDOW  seconds (3600 is reasonable): two of the .git/ files a dumper fetches
+--                                   first, within it, are a hard signal; unset or 0: off
+--   ARTEX_SHIELD_GIT_DECOY_SECRET   another secret, to answer /.git/ with an inert decoy repository
+--                                   holding lure credentials of its own (off unless set)
 --   ARTEX_SHIELD_CLIENT_CHECK       1 to turn on the client check
 --   ARTEX_SHIELD_ADMIN_TOKEN        16 characters or more: the admin location then asks for it
 
@@ -32,8 +36,13 @@ function _M.from_env()
         canary_secret = set("ARTEX_SHIELD_CANARY_SECRET"),
         honeytoken_secret = set("ARTEX_SHIELD_HONEYTOKEN_SECRET"),
         lure_secret = set("ARTEX_SHIELD_LURE_SECRET"),
+        git_decoy_secret = set("ARTEX_SHIELD_GIT_DECOY_SECRET"),
         admin_token = set("ARTEX_SHIELD_ADMIN_TOKEN"),
     }
+    local window = set("ARTEX_SHIELD_GIT_DUMPER_WINDOW")
+    if window then
+        settings.git_dumper_window = tonumber(window) or error("ARTEX_SHIELD_GIT_DUMPER_WINDOW: seconds, not " .. window, 0)
+    end
     local check = set("ARTEX_SHIELD_CLIENT_CHECK")
     if check == "1" or check == "true" or check == "yes" then
         settings.client_check = true

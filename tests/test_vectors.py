@@ -7,8 +7,8 @@ import os
 import unittest
 from datetime import datetime, timezone
 
-from artex_shield import (Config, Engagement, Shield, client_check, debug_build_html, debug_build_js, make_canaries,
-                          make_debug_build, make_honeytokens, robots_txt_block)
+from artex_shield import (Config, Engagement, Shield, client_check, debug_build_html, debug_build_js, lure_tokens,
+                          make_canaries, make_debug_build, make_git_decoy, make_honeytokens, robots_txt_block)
 
 SPEC_DIR = os.environ.get("ARTEX_SPEC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spec")
 SPEC = os.path.join(SPEC_DIR, "vectors.json")      # ARTEX_SPEC: another spec/ directory
@@ -78,6 +78,8 @@ class Runner:
         # The method observe() is to get: the request's own unless the file says otherwise.
         if full and got.method != want.get("method", method.upper()):
             self.fail(where, f"method {got.method!r}, expected {want.get('method', method.upper())!r}")
+        if got.decoy != want.get("decoy", ""):      # who answers: the decoy .git/, or the site
+            self.fail(where, f"decoy {got.decoy!r}, expected {want.get('decoy', '')!r}")
 
     def step(self, where, step, expect=None, full=True):
         s = self.shield
@@ -174,6 +176,18 @@ class Vectors(unittest.TestCase):
             path = make_debug_build(item["secret"])
             self.assertEqual((path, robots_txt_block([path]), debug_build_html(path), debug_build_js(path)),
                              (item["path"], item["robots"], item["html"], item["js"]))
+        for item in self.data["git_decoys"]:
+            decoy = make_git_decoy(item["secret"])
+            self.assertEqual({rel: base64.b64encode(data).decode() for rel, data in decoy.files.items()},
+                             item["files"])
+            self.assertEqual(lure_tokens(decoy.lures), item["tokens"])
+        replies = self.data["git_decoy_replies"]
+        for secret, key in ((replies["secret"], "replies"), (None, "replies_off")):
+            s = Shield(Config(git_decoy_secret=secret))
+            for item in replies[key]:
+                status, headers, body = s.decoy_reply(item["method"], item["path"])
+                self.assertEqual((status, [list(h) for h in headers], base64.b64encode(body).decode()),
+                                 (item["status"], item["headers"], item["body_base64"]), item["path"])
 
     def test_pattern_probes(self):
         from artex_shield import signatures as sig

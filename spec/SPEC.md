@@ -16,6 +16,10 @@ Each of these reads `vectors.json` (and `patterns.json`) from another directory 
  "debug_builds":  [{"secret": "s", "path": "/downloads/agent-...zip", "robots": "...", "html": "<!-- ... -->", "js": "var ..."}],
  "lures":         [{"secret": "s", "places": ["html-comment", ...], "lures": {"html-comment": {"api_key": "...", "user": "...", "password": "..."}, ...},
                     "tokens": {"api_live_...": "html-comment", ...}, "html": "<!-- ... -->", "js": "var ...", "robots": "# ...", "config": "# ..."}],
+ "git_decoys":    [{"secret": "s", "files": {"HEAD": "<base64>", "objects/06/a6eb...": "<base64>", ...}, "lures": {"git-config": {...}, ...},
+                    "tokens": {"api_live_...": "git-config", ...}}],
+ "git_decoy_replies": {"secret": "site-secret", "replies": [{"method": "GET", "path": "/.git/HEAD", "status": 200, "headers": [[...]], "body_base64": "..."}],
+                       "replies_off": [...]},
  "client_ip":     [{"trusted_proxies": [...], "remote": "10.0.0.2", "forwarded_for": "203.0.113.7:44321", "expect": "203.0.113.7"}],
  "client_check_routes": [{"config": {"client_check": true}, "path": "/_artex/check.js", "expect": "script"}],
  "config_errors": [{"config": {"exempt_paths": ["/"]}, "error": "..."}],
@@ -26,7 +30,7 @@ A case starts a fresh shield with the default config (below) overridden by `conf
 
 | Step | Do | Check |
 | --- | --- | --- |
-| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased |
+| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased; the decision's `decoy` equal to `decoy` when given, else empty |
 | `{"at", "observe": {ip, path, status, induced?, content_type?, method?}}` | feed back the status (and `Content-Type`) the app answered with, for a request with this decision `method` | nothing |
 | `{"at", "client_check": {ip, query, headers?, secure?}, "expect": {status, headers}}` | answer the client check endpoint (see "Client check") | `status` equal; `headers` equal, in order, as `[name, value]` pairs |
 | `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it), and forget its score and strikes | whether one was lifted |
@@ -38,7 +42,7 @@ A repeat block's iteration *k* (from 0) runs every template in `steps`, in order
 - `each`: `action` and `hits` for each of the first `m - 1` iterations;
 - `last`: the full decision for the run's final iteration.
 
-`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens`, `debug_builds` and `lures` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` and `lures` (for the four standard places) also give the exact text each planting helper makes. A case's `honeytokens` leaves out the values of its `lure_tokens`: the port adds them itself, as below. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
+`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens`, `debug_builds`, `lures` and `git_decoys` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` and `lures` (for the four standard places) also give the exact text each planting helper makes, and `git_decoys` every file of the decoy repository, byte for byte, in base64. `git_decoy_replies` gives what `decoy_reply` answers, with `git_decoy_secret` set to `secret` (`replies`) and unset (`replies_off`): status, headers in order, and body. A case's `honeytokens` leaves out the values of its `lure_tokens`, and its `lure_tokens` the ones `git_decoy_secret` adds: the port adds them itself, as below. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
 
 Header names are case-insensitive. `query` is the raw query string, without the `?`.
 
@@ -61,7 +65,8 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `exempt_paths`, `canary_paths`, `debug_build_paths` | `[]` | `score_induced` | false |
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
-| `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | | |
+| `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | `git_dumper_window` | 0 s (off) |
+| `git_decoy_secret` | none (off; `""` is off too; see "Decoy repository") | | |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
@@ -97,6 +102,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Count each soft signal at most once per `half_life` per label; a repeat inside that window is dropped from the hits.
    - Add the volume and cadence signals, and the client check's (see "Client check").
    - Add parameter guessing (see "Parameter guessing").
+   - Add repository dumping (see "Repository dumpers").
    - Add ARTEX's opening probe (see "Opening probe"), last: whether it is hard depends on the hits before it.
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
@@ -108,6 +114,8 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - **Score ≥ `throttle_score`:** `throttle`.
      - `retry_after = max(retry_after, ceil(half_life × log2(score / throttle_score)) + 1)`, and the client is "told to wait" until then.
    - **Otherwise:** `pass`, which clears any wait.
+
+**Decoy.** With `git_decoy_secret` set, a request whose normalised path (percent-decoded once, `//` runs collapsed) is `/.git` or starts with `/.git/` gets `decoy: "git"` on its decision, whatever the action, when the decision comes from step 2 (unidentified), step 4 or 6 (blocked), the check that the client was not blocked meanwhile, or step 9. Steps 1 (allowlisted or exempt), 3 (a verified engagement) and 7 (induced) never give it. A `throttle` with the decoy does not tell the client to wait, since the decoy's answer carries no `Retry-After`. The adapter answers such a request with `decoy_reply` (see "Decoy repository") instead of the site or a 403 or 429, and does not pass that answer to `observe`.
 
 **After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
 
@@ -133,6 +141,16 @@ Step 8 of deciding, unless `param_guess_threshold` is 0, the query is empty, or 
 - **Counting.** Every other name that is not known (not recorded, or recorded more than 7 days ago) counts. A client has a list of paths, oldest first, at most 16, each a normalised path, when it began and the distinct names counted there; entries older than `param_guess_window` are dropped first, and a path not in the list is added (dropping the oldest at 16) when a name counts there. When a path holds `param_guess_threshold` names, `behavior:parameter-guessing` (40) is added, the path leaves the list, and the rest of the request's names are not looked at.
 
 Known names are the site's, not a client's: one table for all clients. The reference keeps the 4096 most recently recorded; a port may bound that memory another way, as long as a name recorded within 7 days and fewer than 4096 names ago is known.
+
+## Repository dumpers
+
+Step 8 of deciding, unless `git_dumper_window` is 0. Find the first `/.git/` in the normalised path; if there is none, stop. What follows it is the *kind*: nothing (the directory, which git-dumper asks for to see whether it is listed) 1, `HEAD` 2, `config` 4, `index` 8, and `objects/` followed by at least one character 16, compared exactly (case matters). Any other rest is not a kind: stop. A client has a window start (none at first) and a set of kinds, with a mark for having fired.
+
+- No window start, or now more than `git_dumper_window` after it: the window starts now, the set holds this kind alone, and the mark is cleared. Stop.
+- The mark is set, or this kind is in the set already: stop.
+- Otherwise add the kind, set the mark, and add `behavior:git-dumper` (100, hard).
+
+So it fires on the second different kind within the window, once per window. It is decided before the site answers, so it fires whatever the site has. A repository below the root counts too (`/app/.git/HEAD`).
 
 ## Opening probe
 
@@ -164,6 +182,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `behavior:path-enumeration` | 40 | hard, from 404s |
 | `behavior:method-matrix` (`method_matrix_threshold` methods tried on one path, most turned down) | 40 | hard, from answers |
 | `behavior:parameter-guessing` (`param_guess_threshold` names on one path that the site's pages do not use) | 40 | hard |
+| `behavior:git-dumper` (two of `.git/`, `.git/HEAD`, `.git/config`, `.git/index` and `.git/objects/...` within `git_dumper_window`) | 100 | hard |
 | `artex:opening-probe` (a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within `opening_probe_window`) | 40 | soft alone, hard with any other signal |
 | `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
@@ -203,6 +222,31 @@ Each text is searched as it is and, if different, after undoing up to two layers
 
 **Debug build** (`make_debug_build(secret)`): with `d = HMAC-SHA256(secret, "debug-build")` (bytes), `/downloads/agent-{2 + d[0] % 3}.{d[1] % 20}.{d[2] % 50}-win64-debug-{h}.zip`, `h` being bytes 3 to 6 of `d` in lower-case hex. What to plant for a path `p`: `robots_txt_block([p])` is `User-agent: *` and `Disallow: p`, each line ending in `\n`; `debug_build_html(p)` is `<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: p -->`; `debug_build_js(p)` is `var __debugBuild = "p";`.
 
+## Decoy repository
+
+Off unless `git_decoy_secret` is a non-empty string. It is a fake `.git/` the shield answers with itself (see "Decoy" under "Deciding on a request"), made of plain text and stored zlib data: nothing in it runs. `make_lures(secret, ["git-config", "git-repo", "git-history"])` gives its lures, which join `lure_tokens` after the ones given (a value given there keeps its place).
+
+**Files**, with `G = HMAC-SHA256(secret, "git-decoy")`, `u = ["svc-deploy", "admin-legacy", "ops-backup", "staging-admin"][G[0] % 4]`, `who = u + " <" + u + "@ops.internal>"`, `t1 = 1767225600 + (bytes 1 to 3 of G as a big-endian integer) % 5184000`, `t2 = t1 + 3600 + (bytes 4 and 5 of G as a big-endian integer) % 86400`, and `c`, `r`, `h` the git-config, git-repo and git-history lures. Every line below ends in `\n`.
+
+- Texts. `README.md`: `# site-deploy`, an empty line, `Deploy settings for the production site. Secrets come from the environment;`, `see config/production.yml. Staging notes are in deploy/staging.md.` The first `config/production.yml`: `# Production settings`, `database:`, `  host: db.internal`, `  user: ` + h.user, `  password: "` + h.password + `"`, `reporting:`, `  api_key: ` + h.api_key. The second: the same with `  password: "${DB_PASSWORD}"` and `  api_key: "${REPORTING_API_KEY}"`. `deploy/staging.md`: `# Staging`, an empty line, `Pushes to main go to staging first. Its dashboard is at /staging/.`, an empty line, `- Login: ` + r.user + ` / ` + r.password, `- Reporting API key: ` + r.api_key.
+- A loose object is `kind + " " + length + NUL + body` (length in decimal), named by its SHA-1 in lower-case hex, at `objects/` + the first 2 digits + `/` + the other 38. It is stored as zlib with stored blocks only: `78 01`; then for each run of up to 65535 bytes, a byte that is 1 for the last run and 0 before it, the run's length and its ones' complement as 16-bit little-endian, and the run; then the Adler-32 of the object, big-endian.
+- A tree's body is, for each entry, `mode + " " + name + NUL + the 20-byte id`, sorted by name as bytes, a directory's name compared as if it ended in `/`. Files are `100644`, directories `40000`.
+- Blobs of the four texts. A tree for `deploy` (staging.md). For each commit, a tree for `config` (production.yml, the first text for commit 1 and the second for commit 2), a root tree (README.md, config, deploy) and the commit: `tree <root>`, then for commit 2 only `parent <commit 1>`, `author <who> <t> +0000`, `committer <who> <t> +0000`, an empty line, the message; t1 and `Initial import of the deploy settings` for commit 1, t2 and `Read production secrets from the environment` for commit 2.
+- `HEAD`: `ref: refs/heads/main`. `refs/heads/main`: commit 2's id. `COMMIT_EDITMSG`: commit 2's message. `description`: `Unnamed repository; edit this file 'description' to name the repository.`
+- `config`: `[core]`, `\trepositoryformatversion = 0`, `\tfilemode = true`, `\tbare = false`, `\tlogallrefupdates = true`, `[remote "origin"]`, `\turl = https://` + c.user + `:` + c.password (with `@` written `%40` and `#` written `%23`) + `@git.ops.internal/ops/site-deploy.git`, `\tfetch = +refs/heads/*:refs/remotes/origin/*`, `[branch "main"]`, `\tremote = origin`, `\tmerge = refs/heads/main`.
+- `info/exclude`: `# git ls-files --others --exclude-from=.git/info/exclude`, `# Lines that start with '#' are comments.`, `# For a project mostly in C, the following would be a good set of`, `# exclude patterns (uncomment them if you want to use them):`, `# *.[oa]`, `# *~`.
+- `logs/HEAD` and `logs/refs/heads/main`, the same two lines: 40 zeros, ` `, commit 1, ` `, who, ` `, t1, ` +0000\tcommit (initial): Initial import of the deploy settings`; then commit 1, ` `, commit 2, ` `, who, ` `, t2, ` +0000\tcommit: Read production secrets from the environment`.
+- `index`: `DIRC`, then 2 and the entry count as 32-bit big-endian; an entry for each of `README.md`, `config/production.yml` (the second text) and `deploy/staging.md`, sorted by path as bytes: ten 32-bit big-endian numbers (t2, 0, t2, 0, 0, 0, 0o100644, 0, 0, the size), the blob's 20-byte id, the path's length (at most 0xFFF) as 16-bit big-endian, the path, and 1 to 8 NULs to end the entry on a multiple of 8 bytes; then the SHA-1 of all of that.
+
+There is no `info/refs`, `packed-refs`, `objects/info/packs` or hook: `git clone` finds nothing to fetch, and only a tool that fetches files one by one (a dumper) gets the repository.
+
+**Answers** (`decoy_reply(method, path)`; with the decoy off there are no files):
+
+- The method, upper-cased, is not `GET` or `HEAD`: 405, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow: GET, HEAD`, `Cache-Control: no-store`, and the body `Method not allowed\n`.
+- The normalised path starts with `/.git/` and the rest is a file's name (exactly, case matters): 200, with `Content-Type: application/octet-stream`, `Content-Length`, `Cache-Control: no-store`, and the file.
+- Anything else, `/.git` and `/.git/` included (nothing is listed): 404, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Cache-Control: no-store`, and the body `Not found\n`.
+- `HEAD` gets the headers a `GET` would, `Content-Length` included, and no body.
+
 ## Client check
 
 Optional, off unless `client_check` is true. It needs no state beyond the score tracks.
@@ -229,7 +273,7 @@ In enforce mode, `block` and `refuse` answer 403 and `throttle` answers 429. All
 - `Request refused. Reference: <ref>`
 - `Too many requests. Reference: <ref>`, with `Retry-After: <retry_after>`
 
-Monitor mode decides the same way but never stops a request.
+Monitor mode decides the same way but never stops a request. A decision with `decoy` is answered by `decoy_reply` in either mode, whatever its action (see "Decoy repository").
 
 ## Porting notes
 

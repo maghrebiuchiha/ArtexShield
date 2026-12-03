@@ -40,7 +40,7 @@ http {
 - **Mode.** `configure()` starts in monitor mode: it logs what it would stop and stops nothing. Leave it there until a week of events shows no visitor you would have stopped, then set `mode = "enforce"`.
 - **Bad settings.** Anything the reference would refuse stops nginx from starting, with the reason in the error log.
 - **Which locations are covered.** Every location in the server inherits the two phase handlers. A location with its own `access_by_lua` must call `require("resty.artex_shield").access()` first, or the shield does not run there.
-- **Answers from the edge.** In enforce mode, a stopped request gets a 403, or a 429 with `Retry-After`. The plain-text body names a reference that is also logged. The client check's script and endpoint (`/_artex/check.js`, `/_artex/check`) are answered here too, never by the site.
+- **Answers from the edge.** In enforce mode, a stopped request gets a 403, or a 429 with `Retry-After`. The plain-text body names a reference that is also logged. The client check's script and endpoint (`/_artex/check.js`, `/_artex/check`) are answered here too, never by the site. So is `/.git/` when `git_decoy_secret` is set: the decoy repository answers it, in either mode and even for a blocked client (see "Repository dumpers" in the main README). nginx's `allow` and `deny` run before the access handler, so a `deny` for dot-paths in that location answers first.
 
 **Settings.** The settings are the reference's, under the same snake_case names (`throttle_score`, `exempt_paths`, `client_check`, ...; see `spec/SPEC.md`). These are added, as for `artex-shield-proxy`:
 
@@ -72,6 +72,7 @@ It prints:
 - a hidden link for your page template and a dead JS constant;
 - fake credentials for a JS bundle and an HTML comment;
 - with `lure_secret`, the lures: an HTML comment, a JS object, `robots.txt` comment lines and the fake config file;
+- with `git_decoy_secret`, a note that the decoy `.git/` needs nothing planted, and the places its lures are logged under;
 - the client check's `<script>` tag, when the check is on.
 
 To serve the fake config file, add a location; the access phase checks the request first, as for any other:

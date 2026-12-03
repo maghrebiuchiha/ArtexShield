@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .decoys import LURE_NAME
+from .decoys import GIT_DECOY_PLACES, LURE_NAME, GitDecoy, git_decoy_reply, lure_tokens, make_git_decoy, make_lures
 from .signatures import (ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA,
                          MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS,
                          RECON_PATHS, SEARCH_PARAMS,
@@ -39,6 +39,10 @@ _PARAM_TEACH = 16                    # names a request from the site's own pages
 _KNOWN_MEMORY = 4096                 # parameter names known to be the site's, most recently made known kept
 _KNOWN_TTL = 7 * 86400.0             # how long a name stays known after a page of the site last sent it
 _KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most once a day
+# What a repository dumper fetches first under a .git/: the directory itself (for
+# a listing), HEAD, config and index; anything under objects/ is 16.
+_GIT_KINDS = {"": 1, "HEAD": 2, "config": 4, "index": 8}
+_GIT_FIRED = 32                      # behavior:git-dumper has fired in this window
 
 
 def _push(times: "array", t: float, cap: int) -> None:
@@ -195,6 +199,22 @@ class Config:
     # honeytokens are, and join them; a request presenting one also gets
     # `lure:<place>` among its hits, so its event says where it was harvested.
     lure_tokens: Mapping[str, str] = field(default_factory=dict)
+    # git-dumper and the like: a client asking for two of /.git/ (git-dumper's
+    # second request, looking for a listing), /.git/HEAD, /.git/config,
+    # /.git/index and anything under /.git/objects/ within this many seconds
+    # scores 100, a hard signal, on the second request, whatever the site
+    # answers. A repository in a subdirectory counts too (/app/.git/HEAD).
+    # Once per window. 0 switches it off; 3600 is a reasonable setting.
+    git_dumper_window: float = 0.0
+    # An inert decoy .git/ (see make_git_decoy), off unless set. Requests for
+    # /.git and under it are answered from a fake repository derived from this
+    # secret instead of the site, whatever the decision: a client blocked for
+    # fetching it still gets the rest, and takes home lure credentials, which
+    # join lure_tokens under the places git-config, git-repo and git-history.
+    # Allowlisted addresses, exempt paths, verified engagements and requests a
+    # page induced are never given the decoy. Decision.decoy says when the
+    # adapter answers with decoy_reply().
+    git_decoy_secret: Optional[str] = None
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -213,6 +233,8 @@ class Config:
             raise ValueError("param_guess_threshold must be 0 (off) or from 2 to 64")
         if not self.opening_probe_window >= 0:
             raise ValueError("opening_probe_window must be 0 (off) or positive")
+        if not self.git_dumper_window >= 0:
+            raise ValueError("git_dumper_window must be 0 (off) or positive")
         if not self.strike_memory >= 0:
             raise ValueError("strike_memory must be 0 or more")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
@@ -228,6 +250,11 @@ class Config:
         if isinstance(self.lure_tokens, (str, bytes)) or not isinstance(self.lure_tokens, Mapping):
             raise ValueError("lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))")
         self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
+        if self.git_decoy_secret is not None and not isinstance(self.git_decoy_secret, str):
+            raise ValueError("git_decoy_secret must be a string")
+        if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
+            for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
+                self.lure_tokens.setdefault(token, place)
         for place in self.lure_tokens.values():
             if not LURE_NAME.match(place):
                 raise ValueError(f"lure place {place!r}: lower-case letters, digits and hyphens, up to 32")
@@ -273,6 +300,8 @@ class Decision:
     induced: bool = False            # a web page, not the person, made the browser send it; pass on to observe()
     method: str = ""                 # the method, as observe() wants it: "" for a CORS preflight and for methods
                                      # outside the method matrix; pass on to observe()
+    decoy: str = ""                  # "git": answer with Shield.decoy_reply(), not the site and not 403/429,
+                                     # and do not call observe()
 
     @property
     def stop(self) -> bool:
@@ -287,8 +316,8 @@ class _Track:
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "probe_at", "probe_seen", "soft", "strikes", "strikes_until",
-                 "throttled_until", "page_at", "checked_at", "automation_at")
+                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
+                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at")
 
     def __init__(self, now: float):
         self.hard = 0.0              # points from signals that repeat on every hit
@@ -310,6 +339,8 @@ class _Track:
         self.param_names: List[array] = []   # and the names not the site's sent there (hashes)
         self.probe_at = 0.0              # the page fetch that may open ARTEX's opening probe (0: none),
         self.probe_seen = 0              # and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
+        self.git_at = 0.0                # when the first .git/ file a dumper asks for came (0: none),
+        self.git_kinds = 0               # and which kinds since (_GIT_KINDS, 16 for objects/, _GIT_FIRED)
         self.soft: Dict[str, float] = {}
         self.strikes = 0                 # blocks so far, each doubling the next one's length,
         self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
@@ -368,6 +399,8 @@ class Shield:
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
         self._check_path = _prefixes([self.cfg.client_check_path], "client_check_path")[0]
         self._check_api = _prefixes(self.cfg.client_check_api_prefixes, "client_check_api_prefixes")
+        secret = self.cfg.git_decoy_secret
+        self._git: Optional[GitDecoy] = make_git_decoy(secret) if secret else None
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
         self._unidentified_warned: Optional[float] = None
 
@@ -458,6 +491,7 @@ class Shield:
         allowed = _in_nets(ip, self._allowed)
         exempt = not allowed and _under(path, self._exempt)
         induced = not cfg.score_induced and _induced(h)
+        decoy = "git" if self._git is not None and (npath == "/.git" or npath.startswith("/.git/")) else ""
         m = ASSESSMENT_UA.search(ua)
         hits: List[_Hit] = []
 
@@ -486,7 +520,7 @@ class Shield:
                 if self._unidentified_warned is None or now - self._unidentified_warned >= cfg.half_life:
                     self._unidentified_warned = now
                     self._emit("unidentified", ip, 0.0, labels, method, path, ua, ref, enforce)
-                return Decision("pass", enforce, 0.0, labels, ref, ip)
+                return Decision("pass", enforce, 0.0, labels, ref, ip, decoy=decoy)
 
             # IFF 2: self-declared ARTEX assessment. Verified -> friend. Unverified -> foe.
             if m:
@@ -502,7 +536,7 @@ class Shield:
             # Already blocked: no need to look further. (Monitor mode did not
             # stop the client, so there it keeps looking: see below.)
             if enforce and self._blocked(key, now):
-                return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip)
+                return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
 
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
@@ -520,7 +554,7 @@ class Shield:
         with self._state():
             if self._blocked(key, now):
                 if enforce:                         # blocked by another request in the meantime
-                    return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip)
+                    return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
                 # Monitor mode: enforce would be refusing this address, so its
                 # score stays frozen, but what it goes on to do is the evidence
                 # the operator needs. Report requests that carry a hard signal,
@@ -529,7 +563,7 @@ class Shield:
                 loud = any(not soft for _, _, soft in hits + seen)
                 if loud or self._soft_due(self._track(key, now), "blocked", now):
                     self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce)
-                return Decision("block", enforce, cfg.block_score, labels, ref, ip)
+                return Decision("block", enforce, cfg.block_score, labels, ref, ip, decoy=decoy)
 
             # A page made the browser send this, so it says nothing about the
             # visitor: no score, no track. If it carries a hard signal it is
@@ -553,6 +587,7 @@ class Shield:
             hits += self._radar(t, now, seen)
             hits += self._client_hits(t, now, checked)
             hits += self._param_hits(t, path, npath, query, h, now)
+            hits += self._git_hits(t, npath, now)
             hits += self._probe_hits(t, method, npath, hits, now)
             _push(t.times, now, self._history)
 
@@ -562,7 +597,7 @@ class Shield:
                 hits.append(("behavior:ignored-retry-after", cfg.ignored_throttle_points, False))
 
             self._add(t, hits)
-            return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce)
+            return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce, decoy)
 
     # ---- after the app answered -------------------------------------------
     def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "",
@@ -665,6 +700,35 @@ class Shield:
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce")
             else:
                 self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce")
+
+    # ---- repository dumpers ------------------------------------------------------
+    def _git_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:
+        """Two different kinds of what a dumper fetches first (the directory,
+        HEAD, config, index, objects/...) under a .git/ within git_dumper_window."""
+        window = self.cfg.git_dumper_window
+        at = npath.find("/.git/") if window else -1
+        if at < 0:
+            return []
+        rest = npath[at + 6:]
+        kind = _GIT_KINDS.get(rest) or (16 if rest.startswith("objects/") and len(rest) > 8 else 0)
+        if not kind:
+            return []
+        if not t.git_at or now - t.git_at > window:
+            t.git_at, t.git_kinds = now, kind
+            return []
+        if t.git_kinds & (_GIT_FIRED | kind):        # fired already in this window, or the same kind again
+            return []
+        t.git_kinds |= kind | _GIT_FIRED
+        return [("behavior:git-dumper", 100.0, False)]
+
+    def decoy_reply(self, method: str, path: str) -> Tuple[int, List[Tuple[str, str]], bytes]:
+        """The answer to a request check() gave Decision.decoy "git":
+        (status, headers, body). GET or HEAD of a file in the decoy .git/
+        gets it (200, application/octet-stream), anything else there 404, and
+        other methods 405. Call it instead of the site, and do not pass its
+        status to observe()."""
+        npath = _norm_path(path)
+        return git_decoy_reply(self._git, method, npath[6:] if npath.startswith("/.git/") else None)
 
     # ---- ARTEX's opening probe -------------------------------------------------
     def _probe_hits(self, t: _Track, method: str, npath: str, hits: List[_Hit], now: float) -> List[_Hit]:
@@ -996,25 +1060,26 @@ class Shield:
                 t.hard += points
 
     # ---- fire control ----------------------------------------------------
-    def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce) -> Decision:
+    def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce, decoy="") -> Decision:
         cfg = self.cfg
         score = t.score
         if score >= cfg.block_score:
             self._block(t, key, now)
             self._emit("block", ip, score, labels, method, path, ua, ref, enforce)
-            return Decision("block", enforce, score, labels, ref, ip)
+            return Decision("block", enforce, score, labels, ref, ip, decoy=decoy)
         if score >= cfg.throttle_score:
             # Tell the truth: wait at least as long as the score needs to decay.
             decay = cfg.half_life * math.log2(score / cfg.throttle_score)
             wait = max(cfg.retry_after, math.ceil(decay) + 1)
-            t.throttled_until = now + wait
+            if not decoy:                           # the decoy answers with no Retry-After: nothing to ignore
+                t.throttled_until = now + wait
             self.stats["throttled"] += 1
             self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce)
-            return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait)
+            return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait, decoy=decoy)
         t.throttled_until = 0.0
         if labels:
             self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce)
-        return Decision("pass", enforce, t.score, labels, ref, ip)
+        return Decision("pass", enforce, t.score, labels, ref, ip, decoy=decoy)
 
     def _block(self, t: _Track, key: str, now: float) -> None:
         if t.strikes_until <= now:                  # its last block ended more than strike_memory ago

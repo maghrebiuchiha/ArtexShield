@@ -39,7 +39,8 @@ local function configure(cfg, hold_replies)
         local d = check(self, addr, method, path, query, headers, body)
         record("asked", {addr, method, path, query, headers, body and ngx.encode_base64(body) or false})
         record("decision", {action = d.action, hits = d.hits, score = d.score, retry_after = d.retry_after,
-            stop = d.stop, enforced = d.enforced, induced = d.induced, method = d.method, watch = d.watch == true})
+            stop = d.stop, enforced = d.enforced, induced = d.induced, method = d.method, watch = d.watch == true,
+            decoy = d.decoy})
         return d
     end
     real_reply = s.client_check_reply
@@ -112,7 +113,7 @@ function _M.step()
         local d = s:check(r.ip, null(r.method) and "GET" or r.method, r.path, null(r.query) and "" or r.query,
             null(r.headers) and {} or r.headers, body)
         return answer({action = d.action, hits = d.hits, score = d.score, retry_after = d.retry_after,
-            method = d.method})
+            method = d.method, decoy = d.decoy})
     elseif not null(step.observe) then
         local o = step.observe
         s:observe(o.ip, o.path, o.status, o.induced == true, null(o.content_type) and "" or o.content_type,
@@ -126,6 +127,9 @@ function _M.step()
         return answer({unblocked = s:unblock(step.unblock)})
     elseif not null(step.route) then
         return answer({route = s:client_check_route(step.route) or cjson.null})
+    elseif not null(step.decoy_reply) then
+        local r = s:decoy_reply(step.decoy_reply.method, step.decoy_reply.path)
+        return answer({status = r.status, headers = r.headers, body_base64 = ngx.encode_base64(r.body)})
     end
     local networks = {}
     for network in pairs(s:blocklist()) do

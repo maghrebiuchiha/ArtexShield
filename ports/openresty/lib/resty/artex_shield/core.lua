@@ -17,6 +17,7 @@
 local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
 local crypto = require "resty.artex_shield.crypto"
+local decoys = require "resty.artex_shield.decoys"
 local ip = require "resty.artex_shield.ip"
 local py = require "resty.artex_shield.py"
 local signatures = require "resty.artex_shield.signatures"
@@ -39,6 +40,11 @@ local KNOWN_REFRESH = 86400               -- a known name's time is renewed at m
 local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
 local LOCK_TTL, LOCK_WAIT = 2, 1          -- seconds a lock lives, and the longest a call waits for one
 local BLOCK_GRACE = 3600                  -- an expired block's entry is kept this long for pruning to find
+-- What a repository dumper fetches first, under a .git/: the directory
+-- (git-dumper's listing check), HEAD, config, index; 16 is anything under
+-- objects/. GIT_FIRED: behavior:git-dumper has fired in this window.
+local GIT_KINDS = {[""] = 1, HEAD = 2, config = 4, index = 8}
+local GIT_FIRED = 32
 
 local _M = {}
 local Shield = {}
@@ -145,6 +151,8 @@ function _M.new(options, opts)
         self.check_key = self.bdict:get("ck") or crypto.random(32)
     end
     self.check_path = util.prefixes({cfg.client_check_path}, "client_check_path")[1]
+    -- The decoy .git/ is on; its files are made when first asked for (decoy_reply).
+    self.git_on = cfg.git_decoy_secret ~= nil and cfg.git_decoy_secret ~= ""
     self.history = max(cfg.rate_limit, cfg.cadence_samples)
     self.track_ttl = max(7 * 86400, 2 * cfg.max_block_ttl, 2 * cfg.client_check_ttl)
     self.stats = {requests = 0, throttled = 0, blocked = 0, friendly = 0, unidentified = 0, refused = 0}
@@ -499,7 +507,7 @@ end
 
 local function decision(action, enforced, score, hits, ref, addr, extra)
     local d = {action = action, enforced = enforced, score = score, hits = hits, ref = ref, ip = addr,
-        retry_after = 0, friendly = false, induced = false}
+        retry_after = 0, friendly = false, induced = false, decoy = ""}
     if extra then
         for k, v in pairs(extra) do
             d[k] = v
@@ -766,26 +774,28 @@ local function client_hits(self, t, now, checked)
 end
 
 -- ---- fire control --------------------------------------------------------------------------------
-local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce)
+local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce, decoy)
     local cfg = self.cfg
     local score = score_of(t)
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
         emit(self, "block", addr, score, labels, method, path, ua, ref, enforce)
-        return decision("block", enforce, score, labels, ref, addr)
+        return decision("block", enforce, score, labels, ref, addr, {decoy = decoy})
     end
     if score >= cfg.throttle_score then
         local wait = max(cfg.retry_after, ceil(cfg.half_life * log(score / cfg.throttle_score, 2)) + 1)
-        t.throttled_until = now + wait
+        if decoy == "" then                     -- the decoy answers with no Retry-After: nothing to ignore
+            t.throttled_until = now + wait
+        end
         self.stats.throttled = self.stats.throttled + 1
         emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce)
-        return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait})
+        return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait, decoy = decoy})
     end
     t.throttled_until = 0
     if labels[1] then
         emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce)
     end
-    return decision("pass", enforce, score_of(t), labels, ref, addr)
+    return decision("pass", enforce, score_of(t), labels, ref, addr, {decoy = decoy})
 end
 
 -- ---- the method matrix ------------------------------------------------------------------------
@@ -842,6 +852,31 @@ local function ones(n)
         count = count + 1
     end
     return count
+end
+
+-- ---- repository dumpers ----------------------------------------------------------------------
+-- Two different kinds of what a dumper fetches first (the directory, HEAD,
+-- config, index, objects/...) under a .git/ within git_dumper_window.
+local function git_hits(self, t, npath, now)
+    local window = self.cfg.git_dumper_window
+    local at = window ~= 0 and find(npath, "/.git/", 1, true)
+    if not at then
+        return {}
+    end
+    local rest = sub(npath, at + 6)
+    local kind = GIT_KINDS[rest] or (sub(rest, 1, 8) == "objects/" and #rest > 8 and 16 or 0)
+    if kind == 0 then
+        return {}
+    end
+    if t.git_at == 0 or now - t.git_at > window then
+        t.git_at, t.git_kinds = now, kind
+        return {}
+    end
+    if band(t.git_kinds, bor(GIT_FIRED, kind)) ~= 0 then  -- fired already in this window, or the same kind again
+        return {}
+    end
+    t.git_kinds = bor(t.git_kinds, kind, GIT_FIRED)
+    return {{"behavior:git-dumper", 100, false}}
 end
 
 -- ---- ARTEX's opening probe --------------------------------------------------------------------
@@ -1006,6 +1041,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local allowed = ip.in_nets(addr, self.allowed)
     local exempt = not allowed and util.under(path, cfg.exempt_paths)
     local induced = not cfg.score_induced and util.induced(h)
+    local decoy = self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
     local eref = signatures.capture(sig.assessment_ua, ua)
     local hits = {}
 
@@ -1029,7 +1065,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             self.tdict:set("unidentified", now, ceil(cfg.half_life) + 60)
             emit(self, "unidentified", addr, 0, labels, method, path, ua, ref, enforce)
         end
-        return decision("pass", enforce, 0, labels, ref, addr)
+        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy})
     end
     if eref then
         for _, e in ipairs(cfg.engagements) do
@@ -1046,7 +1082,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         hits[#hits + 1] = {"artex:unverified-assessment-label", 100, false}
     end
     if enforce and blocked(self, cx, key, now) then
-        return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr)
+        return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
@@ -1069,7 +1105,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         if loud or soft_due(self, track(self, cx, key, now), "blocked", now) then
             emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce)
         end
-        return decision("block", enforce, cfg.block_score, labels, ref, addr)
+        return decision("block", enforce, cfg.block_score, labels, ref, addr, {decoy = decoy})
     end
     if induced then
         local labels = labels_of(concat_lists(hits, seen), true)
@@ -1096,14 +1132,14 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         end
     end
     hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
-    hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now))
+    hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now), git_hits(self, t, npath, now))
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     push(t.times, now, self.history)
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end
     add(self, t, hits)
-    local d = engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce)
+    local d = engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce, decoy)
     d.watch = watch
     return d
 end
@@ -1112,8 +1148,9 @@ end
 -- percent-decoded once; query: as sent, without "?"; headers: see
 -- header_map; body: the start of the body, read only for honeytokens.
 -- Returns a decision: {action, enforced, stop, score, hits, ref, ip,
--- retry_after, friendly, induced, method}; pass induced and method on to
--- observe().
+-- retry_after, friendly, induced, method, decoy}; pass induced and method on
+-- to observe(). decoy "git": answer with decoy_reply(), not the site and not
+-- 403/429, and do not call observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
     local verb = self:observe_method(method, headers)
@@ -1121,6 +1158,19 @@ function Shield:check(addr, method, path, query, headers, body)
         py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb)
     d.method = verb
     return d
+end
+
+-- The answer to a request check() gave decision.decoy "git": {status = 200,
+-- headers = {{name, value}, ...}, body = "..."}. GET or HEAD of a file in the
+-- decoy .git/ gets it (200, application/octet-stream), anything else there
+-- 404, and other methods 405. Send it instead of the site, and do not pass its
+-- status to observe().
+function Shield:decoy_reply(method, path)
+    if self.git_on and not self.git then
+        self.git = decoys.git_decoy(self.cfg.git_decoy_secret)
+    end
+    local npath = util.norm_path(py.utf8(path or "/"))
+    return decoys.git_decoy_reply(self.git, py.utf8(method or "GET"), sub(npath, 1, 6) == "/.git/" and sub(npath, 7) or nil)
 end
 
 -- ---- after the site answered ------------------------------------------------------------------

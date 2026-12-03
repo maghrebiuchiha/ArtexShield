@@ -3,7 +3,8 @@ four workers in enforce mode in front of an origin that counts what reaches
 it. What the vector harness cannot show: blocks shared by every worker, the
 statuses fed back after the response (in a timer) building a block, internal
 redirects decided on once, bodies read from memory and from a temporary file,
-the fake config lure, the client check's endpoints and the admin location.
+the fake config lure, a repository dumper and the decoy .git/, the client
+check's endpoints and the admin location.
 
     python3 ports/openresty/tests/smoke.py [http://127.0.0.1:8499]
 
@@ -206,6 +207,29 @@ seen = [e for e in events() if e.get("ip") == "203.0.113.71"]
 expect(f"its password, presented, is blocked ({status})", status == 403)
 expect("and the event says where it was harvested", seen and seen[0]["hits"] == ["decoy:honeytoken-body",
                                                                                     "lure:fake-config"], seen)
+
+# ---- a repository dumper, and the decoy .git/ answered by the edge ---------------------------------
+answers = [fetch(path, "203.0.113.80") for path in ("/.git/HEAD", "/.git/", "/.git/config", "/.git/index")]
+codes = [a[0] for a in answers]
+expect(f"git-dumper's first requests get the decoy .git/, from any worker ({codes})", codes == [200, 404, 200, 200]
+       and answers[0][2] == b"ref: refs/heads/main\n" and answers[1][2] == b"Not found\n"
+       and answers[2][2].startswith(b"[core]\n") and answers[3][2].startswith(b"DIRC"), answers)
+expect("as plain bytes, never cached, with no Retry-After",
+       all(a[1].get("cache-control") == "no-store" and "retry-after" not in a[1] for a in answers)
+       and answers[0][1].get("content-type") == "application/octet-stream", [a[1] for a in answers])
+expect("none of it from the origin", origin_saw("203.0.113.80") == 0)
+status = fetch("/", "203.0.113.80")[0]
+expect(f"the dumper is blocked from the site ({status})", status == 403)
+seen = [e for e in events() if e.get("ip") == "203.0.113.80"]
+expect("and its event names git-dumper", any("behavior:git-dumper" in e["hits"] for e in seen), seen)
+found = re.search(rb"https://[^:/]+:([^@]+)@git\.ops\.internal/", answers[2][2])
+login = urllib.parse.urlencode({"user": "ops", "password": urllib.parse.unquote(found.group(1).decode())
+                                if found else ""}).encode()
+status, _, _ = fetch("/login", "203.0.113.81", form, "POST", login)
+seen = [e for e in events() if e.get("ip") == "203.0.113.81"]
+expect(f"the password in its .git/config, presented, is blocked ({status})", status == 403)
+expect("and the event says where it was harvested", seen and seen[0]["hits"] == ["decoy:honeytoken-body",
+                                                                                    "lure:git-config"], seen)
 
 # ---- the client check, answered by the edge ---------------------------------------------------------
 status, headers, body = fetch("/_artex/check.js", "198.51.100.60")

@@ -39,6 +39,7 @@ import tempfile
 import time
 import urllib.parse
 from collections import deque
+from http import HTTPStatus
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, Mapping, Optional, Tuple
@@ -755,6 +756,10 @@ class Proxy:
             upload = _chain(chunks, None if ended else upload)
         d = shield.check(ip, method, path, query, h, prefix)
 
+        if d.decoy:                                # the decoy .git/ answers, whatever the decision
+            code, hdrs, payload = shield.decoy_reply(method, path)
+            return await self._local(writer, method, code, hdrs, payload, keep and not has_body, peer, ip, target, d,
+                                     started)
         if d.stop:
             _, status, hdrs, body = _reply(d)
             keep = keep and not has_body           # an unread body would be taken for the next request
@@ -859,10 +864,15 @@ class Proxy:
         else:
             proto = h.get("x-forwarded-proto", "").split(",")[0].strip().lower()
             code, hdrs, payload = shield.client_check_reply(ip, query, h, secure=trusted and proto == "https")
+        return await self._local(writer, method, code, hdrs, payload, keep, peer, ip, target, d, started)
+
+    async def _local(self, writer, method, code, hdrs, payload, keep, peer, ip, target, d, started) -> bool:
+        """An answer the proxy gives itself (the client check, the decoy .git/),
+        not the site."""
         if not keep:
             self.linger.add(writer)                        # a body came with it, unread
         out = "".join(f"{k}: {v}\r\n" for k, v in hdrs)
-        writer.write(f"HTTP/1.1 {code} {'OK' if code == 200 else 'No Content'}\r\n{out}"
+        writer.write(f"HTTP/1.1 {code} {HTTPStatus(code).phrase}\r\n{out}"
                      f"Connection: {'keep-alive' if keep else 'close'}\r\n\r\n".encode()
                      + (b"" if method == "HEAD" else payload))
         await writer.drain()
@@ -1056,10 +1066,13 @@ def decoys(settings: Settings) -> str:
                 "# /config/production.yml, never under a dot-directory (lure:fake-config)", lure_config(lures)]
     if cfg.client_check:
         out += ["# HTML: the client check, on every page", client_check_tag(cfg.client_check_path.rstrip("/")), ""]
+    if cfg.git_decoy_secret:
+        out += ["# The decoy .git/ (git_decoy_secret) is answered by the proxy at /.git/: nothing to plant. Its lures",
+                "# are named lure:git-config, lure:git-repo and lure:git-history in the log.", ""]
     if not out:
-        return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret or client_check "
-                "(ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, ARTEX_SHIELD_LURE_SECRET, "
-                "ARTEX_SHIELD_CLIENT_CHECK).")
+        return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret or "
+                "client_check (ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, ARTEX_SHIELD_LURE_SECRET, "
+                "ARTEX_SHIELD_GIT_DECOY_SECRET, ARTEX_SHIELD_CLIENT_CHECK).")
     return "\n".join(out).rstrip()
 
 

@@ -24,6 +24,10 @@ final class Shield
     private const PARAM_TEACH = 16;              // names a request from the site's own pages makes known
     private const KNOWN_TTL = 7 * 86400.0;       // how long a name stays known after a page of the site last sent it
     private const KNOWN_REFRESH = 86400.0;       // a known name's time is renewed at most once a day
+    // What a repository dumper fetches first, under a .git/: the directory (git-dumper's listing check), HEAD,
+    // config, index; 16 is anything under objects/. GIT_FIRED: behavior:git-dumper has fired in this window.
+    private const GIT_KINDS = ['' => 1, 'HEAD' => 2, 'config' => 4, 'index' => 8];
+    private const GIT_FIRED = 32;
 
     public array $cfg;
     public array $stats = ['requests' => 0, 'throttled' => 0, 'blocked' => 0, 'friendly' => 0, 'unidentified' => 0, 'refused' => 0];
@@ -35,6 +39,8 @@ final class Shield
     private array $canaries = [];
     private array $builds = [];              // decoy debug builds (normalised paths)
     private array $tokens = [];              // honeytokens in the order they are looked for
+    private bool $gitOn;                     // the decoy .git/ is on (git_decoy_secret),
+    private ?array $git = null;              // and its files, made when first asked for (Decoys::gitDecoy)
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
     private array $matrixBits = [];          // method -> its bit in a method-matrix record
@@ -84,6 +90,7 @@ final class Shield
             $this->matrixBits[$m] = 1 << $i;
         }
         $this->engagements = array_map(static fn (array $e): array => $e + ['nets' => $nets($e['cidrs'])], $this->cfg['engagements']);
+        $this->gitOn = $this->cfg['git_decoy_secret'] !== null && $this->cfg['git_decoy_secret'] !== '';
         $secret = $this->cfg['client_check_secret'];
         $this->checkKey = ($secret !== null && $secret !== '') ? (string) $secret : random_bytes(32);
         $this->checkPath = Util::prefixes([$this->cfg['client_check_path']], 'client_check_path')[0];
@@ -150,7 +157,7 @@ final class Shield
         try {
             $d = $this->decide($ip, $key, $method, $path, $query, $headers, $body, $verb);
             return new Decision($d->action, $d->enforced, $d->score, $d->hits, $d->ref, $d->ip, $d->retryAfter,
-                $d->friendly, $d->induced, $verb);
+                $d->friendly, $d->induced, $verb, $d->decoy);
         } finally {
             $this->flush();
             $this->store->unlock("t:$key");
@@ -173,6 +180,7 @@ final class Shield
         $allowed = Ip::inNets($ip, $this->allowed);
         $exempt = !$allowed && Util::under($path, $cfg['exempt_paths']);
         $induced = !$cfg['score_induced'] && Util::induced($h);
+        $decoy = $this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : '';
         $sig = Signatures::get();
         $m = null;
         $assessment = Signatures::search($sig['assessment_ua'], $ua, $m);
@@ -198,7 +206,7 @@ final class Shield
                 $this->store->set('unidentified', $now, (int) ceil($cfg['half_life']) + 60);
                 $this->emit('unidentified', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce);
             }
-            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip);
+            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy);
         }
         if ($assessment) {
             $eref = $m[1] ?? '';
@@ -215,7 +223,7 @@ final class Shield
             $hits[] = ['artex:unverified-assessment-label', 100.0, false];
         }
         if ($enforce && $this->blocked($key, $now)) {
-            return new Decision('block', $enforce, $cfg['block_score'], ['blocklist'], $ref, $ip);
+            return new Decision('block', $enforce, $cfg['block_score'], ['blocklist'], $ref, $ip, decoy: $decoy);
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
@@ -239,7 +247,7 @@ final class Shield
             if ($loud || $this->softDue($this->track($key, $now), 'blocked', $now)) {
                 $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce);
             }
-            return new Decision('block', $enforce, $cfg['block_score'], $labels, $ref, $ip);
+            return new Decision('block', $enforce, $cfg['block_score'], $labels, $ref, $ip, decoy: $decoy);
         }
         if ($induced) {
             $labels = array_column(array_filter(array_merge($hits, $seen), static fn (array $x): bool => !$x[2]), 0);
@@ -260,13 +268,14 @@ final class Shield
         }
         $hits = array_merge($hits, $this->radar($t, $now, $seen), $this->clientHits($t, $now, $checked));
         $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
+        $hits = array_merge($hits, $this->gitHits($t, $npath, $now));
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
         Track::push($t->times, $now, $this->history);
         if ($enforce && $t->throttledUntil > $now) {
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
         }
         $this->add($t, $hits);
-        return $this->engage($t, $key, $ip, $now, array_column($hits, 0), $method, $path, $ua, $ref, $enforce);
+        return $this->engage($t, $key, $ip, $now, array_column($hits, 0), $method, $path, $ua, $ref, $enforce, $decoy);
     }
 
     // ---- after the site answered -----------------------------------------------------
@@ -402,6 +411,48 @@ final class Shield
         } else {
             $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce');
         }
+    }
+
+    // ---- repository dumpers --------------------------------------------------------------
+    /** Two different kinds of what a dumper fetches first (the directory, HEAD, config, index, objects/...) under a
+     * .git/ within git_dumper_window. */
+    private function gitHits(Track $t, string $npath, float $now): array
+    {
+        $window = $this->cfg['git_dumper_window'];
+        $at = $window ? strpos($npath, '/.git/') : false;
+        if ($at === false) {
+            return [];
+        }
+        $rest = substr($npath, $at + 6);
+        $kind = self::GIT_KINDS[$rest] ?? (str_starts_with($rest, 'objects/') && strlen($rest) > 8 ? 16 : 0);
+        if (!$kind) {
+            return [];
+        }
+        if (!$t->gitAt || $now - $t->gitAt > $window) {
+            $t->gitAt = $now;
+            $t->gitKinds = $kind;
+            return [];
+        }
+        if ($t->gitKinds & (self::GIT_FIRED | $kind)) {     // fired already in this window, or the same kind again
+            return [];
+        }
+        $t->gitKinds |= $kind | self::GIT_FIRED;
+        return [['behavior:git-dumper', 100.0, false]];
+    }
+
+    /**
+     * The answer to a request check() gave Decision::$decoy "git": ['status' => 200, 'headers' => [[name, value]],
+     * 'body' => '...']. GET or HEAD of a file in the decoy .git/ gets it (200, application/octet-stream), anything
+     * else there 404, and other methods 405. Send it instead of running the site, and do not pass its status to
+     * observe().
+     */
+    public function decoyReply(string $method, string $path): array
+    {
+        if ($this->gitOn && $this->git === null) {
+            $this->git = Decoys::gitDecoy((string) $this->cfg['git_decoy_secret']);
+        }
+        $npath = Util::normPath($path);
+        return Decoys::gitDecoyReply($this->git, $method, str_starts_with($npath, '/.git/') ? substr($npath, 6) : null);
     }
 
     // ---- ARTEX's opening probe --------------------------------------------------------
@@ -885,28 +936,30 @@ final class Shield
 
     // ---- fire control ----------------------------------------------------------------------
     private function engage(Track $t, string $key, string $ip, float $now, array $labels, string $method, string $path,
-                            string $ua, string $ref, bool $enforce): Decision
+                            string $ua, string $ref, bool $enforce, string $decoy = ''): Decision
     {
         $cfg = $this->cfg;
         $score = $t->score();
         if ($score >= $cfg['block_score']) {
             $this->block($t, $key, $now);
             $this->emit('block', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce);
-            return new Decision('block', $enforce, $score, $labels, $ref, $ip);
+            return new Decision('block', $enforce, $score, $labels, $ref, $ip, decoy: $decoy);
         }
         if ($score >= $cfg['throttle_score']) {
             $decay = $cfg['half_life'] * log($score / $cfg['throttle_score'], 2);
             $wait = (int) max($cfg['retry_after'], ceil($decay) + 1);
-            $t->throttledUntil = $now + $wait;
+            if ($decoy === '') {                    // the decoy answers with no Retry-After: nothing to ignore
+                $t->throttledUntil = $now + $wait;
+            }
             $this->stats['throttled']++;
             $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce);
-            return new Decision('throttle', $enforce, $score, $labels, $ref, $ip, retryAfter: $wait);
+            return new Decision('throttle', $enforce, $score, $labels, $ref, $ip, retryAfter: $wait, decoy: $decoy);
         }
         $t->throttledUntil = 0.0;
         if ($labels) {
             $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce);
         }
-        return new Decision('pass', $enforce, $t->score(), $labels, $ref, $ip);
+        return new Decision('pass', $enforce, $t->score(), $labels, $ref, $ip, decoy: $decoy);
     }
 
     private function block(Track $t, string $key, float $now): void

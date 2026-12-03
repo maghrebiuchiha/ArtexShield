@@ -23,6 +23,9 @@ def _content_type(hdrs) -> str:
     return ""
 
 
+_STATUS = {200: "200 OK", 204: "204 No Content", 404: "404 Not Found", 405: "405 Method Not Allowed"}
+
+
 def _reply(d: Decision) -> Tuple[int, str, List[Tuple[str, str]], bytes]:
     if d.action in ("block", "refuse"):
         word = "blocked" if d.action == "block" else "refused"
@@ -132,6 +135,10 @@ class ShieldWSGI:
         path = environ.get("PATH_INFO", "/")
         body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.cfg.honeytokens else None
         d = s.check(ip, environ.get("REQUEST_METHOD", "GET"), path, environ.get("QUERY_STRING", ""), headers, body)
+        if d.decoy:                                 # the decoy .git/ answers, whatever the decision
+            code, hdrs, body = s.decoy_reply(environ.get("REQUEST_METHOD", "GET"), path)
+            start_response(_STATUS[code], hdrs)
+            return [body]
         if d.stop:
             _, status, hdrs, body = _reply(d)
             start_response(status, hdrs)
@@ -143,7 +150,7 @@ class ShieldWSGI:
                                 s.client_check_reply(ip, environ.get("QUERY_STRING", ""), lower,
                                                      _https(s, environ.get("wsgi.url_scheme", ""),
                                                             environ.get("REMOTE_ADDR", ""), lower)))
-            start_response({200: "200 OK", 204: "204 No Content"}[code], hdrs)
+            start_response(_STATUS[code], hdrs)
             return [body]
 
         def watching(status, hdrs, exc_info=None):
@@ -204,10 +211,15 @@ class ShieldASGI:
         if kind == "websocket":
             # The handshake is a GET like any other, checked before the socket
             # opens. Closing before accepting makes the server answer it 403.
-            if d.stop:
+            if d.stop or d.decoy:
                 await receive()                     # websocket.connect
                 return await send({"type": "websocket.close", "code": 1008})
             return await self.app(scope, receive, send)     # no status code to observe afterwards
+        if d.decoy:                                 # the decoy .git/ answers, whatever the decision
+            code, hdrs, body = s.decoy_reply(scope.get("method", "GET"), path)
+            await send({"type": "http.response.start", "status": code,
+                        "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs]})
+            return await send({"type": "http.response.body", "body": body})
         if d.stop:
             code, _, hdrs, body = _reply(d)
             await send({"type": "http.response.start", "status": code,

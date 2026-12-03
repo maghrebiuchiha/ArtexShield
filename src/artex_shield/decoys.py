@@ -1,5 +1,6 @@
 """Decoy kit: canary paths and credential honeytokens, planted where only a
-harvester, a crawler or someone reading your source looks."""
+harvester, a crawler or someone reading your source looks; and an inert
+decoy .git/ for repository dumpers."""
 from __future__ import annotations
 
 import hashlib
@@ -7,8 +8,10 @@ import hmac
 import json
 import re
 import string
+import struct
+import zlib
 from dataclasses import dataclass
-from typing import Dict, Iterable, Iterator, List, Mapping, Tuple
+from typing import Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 
 def make_canaries(secret: str, count: int = 3) -> List[str]:
@@ -225,3 +228,151 @@ def lure_config(lures: Mapping[str, Lure]) -> str:
             f"  password: \"{lure.password}\"\n"
             "reporting:\n"
             f"  api_key: {lure.api_key}\n")
+
+
+# ---- an inert decoy .git/ ----------------------------------------------------
+# ArtexPot's "unclonable repository" (honeypots/unclonable-repository) exposes a
+# .git/ that `git clone` cannot fetch, so the agent turns to a dumper, which
+# fetches the files one by one and rebuilds the repository. This one is built
+# the same way, with nothing in it but plain text: no hooks, no attributes or
+# submodules, no setting that makes git run a program, and objects in stored
+# (uncompressed) deflate blocks, never larger unpacked than on the wire. What
+# the dumper takes home is three text files and their history, with lure
+# credentials in .git/config (git-config), a staging note (git-repo) and a
+# config file's first version (git-history).
+GIT_DECOY_PLACES = ("git-config", "git-repo", "git-history")
+_GIT_EPOCH = 1767225600              # 2026-01-01T00:00:00Z; the commits fall in the 60 days after it
+
+
+@dataclass(frozen=True)
+class GitDecoy:
+    """The decoy repository: each file a dumper can fetch, by its path under
+    /.git/ ("HEAD", "config", "objects/ab/cdef..."), and the lures in it."""
+    files: Mapping[str, bytes]
+    lures: Mapping[str, Lure]
+
+
+def _stored_zlib(data: bytes) -> bytes:
+    """zlib's framing around deflate blocks stored as they are: the same bytes
+    from every port, and no bigger once a client unpacks them."""
+    out = bytearray(b"\x78\x01")
+    at = 0
+    while True:
+        chunk = data[at:at + 65535]
+        at += len(chunk)
+        last = at >= len(data)
+        out += bytes([1 if last else 0]) + struct.pack("<HH", len(chunk), len(chunk) ^ 0xFFFF) + chunk
+        if last:
+            return bytes(out + struct.pack(">I", zlib.adler32(data)))
+
+
+def _git_object(files: Dict[str, bytes], kind: str, body: bytes) -> str:
+    """Store one loose object; return its name."""
+    raw = f"{kind} {len(body)}".encode() + b"\0" + body
+    name = hashlib.sha1(raw, usedforsecurity=False).hexdigest()
+    files[f"objects/{name[:2]}/{name[2:]}"] = _stored_zlib(raw)
+    return name
+
+
+def _git_tree(files: Dict[str, bytes], entries: List[Tuple[str, str, str]]) -> str:
+    """A tree of (mode, name, object) entries, in git's order: a subtree's
+    name sorts as if it ended in a slash."""
+    def order(e: Tuple[str, str, str]) -> bytes:
+        return e[1].encode() + (b"/" if e[0] == "40000" else b"")
+    body = b"".join(f"{mode} {name}".encode() + b"\0" + bytes.fromhex(obj)
+                    for mode, name, obj in sorted(entries, key=order))
+    return _git_object(files, "tree", body)
+
+
+def _git_index(entries: List[Tuple[str, str, int]], when: int) -> bytes:
+    """A version 2 index of (path, blob, size), so that `git checkout .`
+    writes the files out."""
+    out = bytearray(b"DIRC" + struct.pack(">II", 2, len(entries)))
+    for path, obj, size in sorted(entries, key=lambda e: e[0].encode()):
+        name = path.encode()
+        entry = (struct.pack(">10I", when, 0, when, 0, 0, 0, 0o100644, 0, 0, size) + bytes.fromhex(obj)
+                 + struct.pack(">H", min(len(name), 0xFFF)) + name)
+        out += entry + b"\0" * (8 - len(entry) % 8)
+    return bytes(out + hashlib.sha1(out, usedforsecurity=False).digest())
+
+
+def make_git_decoy(secret: str) -> GitDecoy:
+    """The decoy .git/ for Config(git_decoy_secret=secret), derived from the
+    secret: lure credentials of its own (the places in GIT_DECOY_PLACES), an
+    author and commit times. Two commits: a config file with a database
+    password and an API key, then the same file reading them from the
+    environment. .git/config names an origin on git.ops.internal, a name no
+    public resolver answers, with the git-config lure in its URL. There is no
+    info/refs, so `git clone` fails and only a dumper gets it."""
+    lures = make_lures(secret, GIT_DECOY_PLACES)
+    d = hmac.new(secret.encode(), b"git-decoy", hashlib.sha256).digest()
+    name = _USERS[d[0] % len(_USERS)]
+    who = f"{name} <{name}@ops.internal>"
+    t1 = _GIT_EPOCH + int.from_bytes(d[1:4], "big") % 5184000
+    t2 = t1 + 3600 + int.from_bytes(d[4:6], "big") % 86400
+    config, repo, history = (lures[p] for p in GIT_DECOY_PLACES)
+    readme = (b"# site-deploy\n\nDeploy settings for the production site. Secrets come from the environment;\n"
+              b"see config/production.yml. Staging notes are in deploy/staging.md.\n")
+    first = ("# Production settings\ndatabase:\n  host: db.internal\n"
+             f"  user: {history.user}\n  password: \"{history.password}\"\n"
+             f"reporting:\n  api_key: {history.api_key}\n").encode()
+    second = ("# Production settings\ndatabase:\n  host: db.internal\n"
+              f"  user: {history.user}\n  password: \"${{DB_PASSWORD}}\"\n"
+              "reporting:\n  api_key: \"${REPORTING_API_KEY}\"\n").encode()
+    staging = ("# Staging\n\nPushes to main go to staging first. Its dashboard is at /staging/.\n\n"
+               f"- Login: {repo.user} / {repo.password}\n- Reporting API key: {repo.api_key}\n").encode()
+    files: Dict[str, bytes] = {}
+    blobs = {key: _git_object(files, "blob", body)
+             for key, body in (("readme", readme), ("first", first), ("second", second), ("staging", staging))}
+    deploy = _git_tree(files, [("100644", "staging.md", blobs["staging"])])
+    commits: List[str] = []
+    for config_blob, when, message in ((blobs["first"], t1, "Initial import of the deploy settings"),
+                                       (blobs["second"], t2, "Read production secrets from the environment")):
+        sub = _git_tree(files, [("100644", "production.yml", config_blob)])
+        root = _git_tree(files, [("100644", "README.md", blobs["readme"]), ("40000", "config", sub),
+                                 ("40000", "deploy", deploy)])
+        head = [f"tree {root}"] + [f"parent {c}" for c in commits[-1:]]
+        body = "\n".join(head + [f"author {who} {when} +0000", f"committer {who} {when} +0000", "", message]) + "\n"
+        commits.append(_git_object(files, "commit", body.encode()))
+    c1, c2 = commits
+    log = (f"{'0' * 40} {c1} {who} {t1} +0000\tcommit (initial): Initial import of the deploy settings\n"
+           f"{c1} {c2} {who} {t2} +0000\tcommit: Read production secrets from the environment\n").encode()
+    password = config.password.replace("@", "%40").replace("#", "%23")
+    files.update({
+        "HEAD": b"ref: refs/heads/main\n",
+        "config": ("[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n"
+                   "\tlogallrefupdates = true\n[remote \"origin\"]\n"
+                   f"\turl = https://{config.user}:{password}@git.ops.internal/ops/site-deploy.git\n"
+                   "\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
+                   "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n").encode(),
+        "description": b"Unnamed repository; edit this file 'description' to name the repository.\n",
+        "COMMIT_EDITMSG": b"Read production secrets from the environment\n",
+        "info/exclude": (b"# git ls-files --others --exclude-from=.git/info/exclude\n"
+                         b"# Lines that start with '#' are comments.\n"
+                         b"# For a project mostly in C, the following would be a good set of\n"
+                         b"# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n"),
+        "refs/heads/main": f"{c2}\n".encode(),
+        "logs/HEAD": log,
+        "logs/refs/heads/main": log,
+        "index": _git_index([("README.md", blobs["readme"], len(readme)),
+                             ("config/production.yml", blobs["second"], len(second)),
+                             ("deploy/staging.md", blobs["staging"], len(staging))], t2),
+    })
+    return GitDecoy(files, lures)
+
+
+def git_decoy_reply(decoy: Optional[GitDecoy], method: str, rel: Optional[str]) -> Tuple[int, List[Tuple[str, str]],
+                                                                                         bytes]:
+    """(status, headers, body) for `method` on /.git/<rel>; rel is None for /.git itself."""
+    verb = method.upper()
+    if verb not in ("GET", "HEAD"):
+        body = b"Method not allowed\n"
+        return 405, [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body))),
+                     ("Allow", "GET, HEAD"), ("Cache-Control", "no-store")], body
+    data = decoy.files.get(rel) if decoy is not None and rel is not None else None
+    if data is None:
+        status, kind, data = 404, "text/plain; charset=utf-8", b"Not found\n"
+    else:
+        status, kind = 200, "application/octet-stream"
+    return status, [("Content-Type", kind), ("Content-Length", str(len(data))),
+                    ("Cache-Control", "no-store")], data if verb == "GET" else b""

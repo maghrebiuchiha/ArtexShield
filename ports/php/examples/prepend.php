@@ -35,6 +35,9 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         'allow_cidrs' => $list('ALLOW_CIDRS'),
         'exempt_paths' => $list('EXEMPT_PATHS'),           // e.g. /healthz
         'client_check' => $on('CLIENT_CHECK'),
+        // Repository dumpers, off unless ARTEX_SHIELD_GIT_DUMPER is on: two of the
+        // .git/ files a dumper fetches first, within an hour, are a hard signal.
+        'git_dumper_window' => $on('GIT_DUMPER') ? 3600.0 : 0.0,
         // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them.
         'on_event' => static fn (array $event) => error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES)),
     ];
@@ -43,6 +46,12 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         $settings['debug_build_paths'] = [ArtexShield\Decoys::debugBuild($secret)];
         $settings['honeytokens'] = ArtexShield\Decoys::honeytokens($secret);
         $settings['client_check_secret'] = hash_hmac('sha256', 'client-check', $secret);
+        // The decoy .git/, off unless ARTEX_SHIELD_GIT_DECOY is on: /.git/ is answered
+        // from a fake repository of plain text files with lure credentials in it.
+        // The web server must hand /.git/ to PHP (to the front controller) for it.
+        if ($on('GIT_DECOY')) {
+            $settings['git_decoy_secret'] = $secret;
+        }
     }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and

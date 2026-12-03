@@ -6,6 +6,7 @@
  *   ARTEX_SHIELD_SECRET='...' php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_CLIENT_CHECK=1 php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_LURES=1 php examples/decoys.php
+ *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_GIT_DECOY=1 php examples/decoys.php
  */
 declare(strict_types=1);
 
@@ -38,6 +39,10 @@ if (in_array((string) getenv('ARTEX_SHIELD_LURES'), ['1', 'true', 'yes', 'on'], 
         "# robots.txt: add these comment lines (lure:robots-txt)\n", Decoys::lureRobots($lures), "\n",
         "# The fake config file (lure:fake-config): prepend.php serves it at /config/production.yml\n",
         "# (ARTEX_SHIELD_LURE_CONFIG_PATH), where missing paths reach PHP\n", Decoys::lureConfig($lures);
+}
+if (in_array((string) getenv('ARTEX_SHIELD_GIT_DECOY'), ['1', 'true', 'yes', 'on'], true)) {
+    echo "\n# The decoy .git/ (ARTEX_SHIELD_GIT_DECOY) is answered by prepend.php at /.git/: nothing to plant. Its lures\n",
+        "# are named lure:git-config, lure:git-repo and lure:git-history in the log.\n";
 }
 if (in_array((string) getenv('ARTEX_SHIELD_CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true)) {
     echo "\n# HTML: the client check, on every page\n", ClientCheck::tag('/_artex/check'), "\n";

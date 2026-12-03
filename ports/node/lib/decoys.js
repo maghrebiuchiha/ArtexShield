@@ -1,6 +1,7 @@
 "use strict";
-// Decoy kit: canary paths and credential honeytokens, derived from a secret
-// you keep exactly as the Python reference derives them (SPEC.md).
+// Decoy kit: canary paths, credential honeytokens, lures and a decoy .git/,
+// derived from a secret you keep exactly as the Python reference derives them
+// (SPEC.md).
 const crypto = require("crypto");
 const py = require("./py");
 
@@ -175,7 +176,168 @@ function lureConfig(lures) {
     `  api_key: ${l.apiKey}\n`;
 }
 
+// ---- an inert decoy .git/ -------------------------------------------------------------
+// A .git/ that `git clone` cannot fetch, so a dumper rebuilds it file by file:
+// three text files and their history, lure credentials in .git/config
+// (git-config), a staging note (git-repo) and a config file's first version
+// (git-history). No hooks, attributes, submodules or settings that make git
+// run a program; objects in stored (uncompressed) deflate blocks, never
+// larger unpacked than on the wire. Byte for byte the reference's (SPEC.md).
+const GIT_DECOY_PLACES = ["git-config", "git-repo", "git-history"];
+const GIT_EPOCH = 1767225600;       // 2026-01-01T00:00:00Z; the commits fall in the 60 days after it
+
+function sha1(data) {
+  return crypto.createHash("sha1").update(data).digest();
+}
+
+function adler32(data) {
+  let a = 1;
+  let b = 0;
+  for (const byte of data) {
+    a = (a + byte) % 65521;
+    b = (b + a) % 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+/** zlib's framing around deflate blocks stored as they are. */
+function storedZlib(data) {
+  const parts = [Buffer.from([0x78, 0x01])];
+  let at = 0;
+  for (;;) {
+    const chunk = data.subarray(at, at + 65535);
+    at += chunk.length;
+    const last = at >= data.length;
+    const head = Buffer.alloc(5);
+    head[0] = last ? 1 : 0;
+    head.writeUInt16LE(chunk.length, 1);
+    head.writeUInt16LE(chunk.length ^ 0xffff, 3);
+    parts.push(head, chunk);
+    if (last) break;
+  }
+  const tail = Buffer.alloc(4);
+  tail.writeUInt32BE(adler32(data));
+  parts.push(tail);
+  return Buffer.concat(parts);
+}
+
+/** Store one loose object; return its name. */
+function gitObject(files, kind, body) {
+  const raw = Buffer.concat([Buffer.from(`${kind} ${body.length}\0`), body]);
+  const name = sha1(raw).toString("hex");
+  files.set(`objects/${name.slice(0, 2)}/${name.slice(2)}`, storedZlib(raw));
+  return name;
+}
+
+/** A tree of [mode, name, object] entries in git's order: a subtree's name sorts as if it ended in a slash. */
+function gitTree(files, entries) {
+  const order = (e) => Buffer.from(e[1] + (e[0] === "40000" ? "/" : ""));
+  const sorted = entries.slice().sort((x, y) => Buffer.compare(order(x), order(y)));
+  const body = Buffer.concat(sorted.flatMap(([mode, name, obj]) => [Buffer.from(`${mode} ${name}\0`),
+    Buffer.from(obj, "hex")]));
+  return gitObject(files, "tree", body);
+}
+
+/** A version 2 index of [path, blob, size], so that `git checkout .` writes the files out. */
+function gitIndex(entries, when) {
+  const head = Buffer.alloc(12);
+  head.write("DIRC", 0, "latin1");
+  head.writeUInt32BE(2, 4);
+  head.writeUInt32BE(entries.length, 8);
+  const parts = [head];
+  const sorted = entries.slice().sort((x, y) => Buffer.compare(Buffer.from(x[0]), Buffer.from(y[0])));
+  for (const [path, obj, size] of sorted) {
+    const name = Buffer.from(path);
+    const fixed = Buffer.alloc(62);
+    [when, 0, when, 0, 0, 0, 0o100644, 0, 0, size].forEach((v, i) => fixed.writeUInt32BE(v, i * 4));
+    Buffer.from(obj, "hex").copy(fixed, 40);
+    fixed.writeUInt16BE(Math.min(name.length, 0xfff), 60);
+    parts.push(fixed, name, Buffer.alloc(8 - ((62 + name.length) % 8)));
+  }
+  const body = Buffer.concat(parts);
+  return Buffer.concat([body, sha1(body)]);
+}
+
+/** The decoy .git/ for the gitDecoySecret setting: {files: Map of path under
+ * /.git/ to Buffer, lures: {place: lure}} for the places in GIT_DECOY_PLACES. */
+function makeGitDecoy(secret) {
+  const lures = makeLures(secret, GIT_DECOY_PLACES);
+  const d = hmac(secret, "git-decoy");
+  const name = USERS[d[0] % USERS.length];
+  const who = `${name} <${name}@ops.internal>`;
+  const t1 = GIT_EPOCH + (((d[1] << 16) | (d[2] << 8) | d[3]) % 5184000);
+  const t2 = t1 + 3600 + (((d[4] << 8) | d[5]) % 86400);
+  const config = lures["git-config"];
+  const repo = lures["git-repo"];
+  const history = lures["git-history"];
+  const readme = Buffer.from("# site-deploy\n\nDeploy settings for the production site. Secrets come from the " +
+    "environment;\nsee config/production.yml. Staging notes are in deploy/staging.md.\n");
+  const first = Buffer.from("# Production settings\ndatabase:\n  host: db.internal\n" +
+    `  user: ${history.user}\n  password: "${history.password}"\nreporting:\n  api_key: ${history.apiKey}\n`);
+  const second = Buffer.from("# Production settings\ndatabase:\n  host: db.internal\n" +
+    `  user: ${history.user}\n  password: "\${DB_PASSWORD}"\nreporting:\n  api_key: "\${REPORTING_API_KEY}"\n`);
+  const staging = Buffer.from("# Staging\n\nPushes to main go to staging first. Its dashboard is at /staging/.\n\n" +
+    `- Login: ${repo.user} / ${repo.password}\n- Reporting API key: ${repo.apiKey}\n`);
+  const files = new Map();
+  const blobs = {};
+  for (const [key, body] of [["readme", readme], ["first", first], ["second", second], ["staging", staging]]) {
+    blobs[key] = gitObject(files, "blob", body);
+  }
+  const deploy = gitTree(files, [["100644", "staging.md", blobs.staging]]);
+  const commits = [];
+  for (const [blob, when, message] of [[blobs.first, t1, "Initial import of the deploy settings"],
+    [blobs.second, t2, "Read production secrets from the environment"]]) {
+    const sub = gitTree(files, [["100644", "production.yml", blob]]);
+    const root = gitTree(files, [["100644", "README.md", blobs.readme], ["40000", "config", sub],
+      ["40000", "deploy", deploy]]);
+    const lines = [`tree ${root}`].concat(commits.slice(-1).map((c) => `parent ${c}`),
+      [`author ${who} ${when} +0000`, `committer ${who} ${when} +0000`, "", message]);
+    commits.push(gitObject(files, "commit", Buffer.from(lines.join("\n") + "\n")));
+  }
+  const [c1, c2] = commits;
+  const log = Buffer.from(`${"0".repeat(40)} ${c1} ${who} ${t1} +0000\tcommit (initial): Initial import of the deploy ` +
+    `settings\n${c1} ${c2} ${who} ${t2} +0000\tcommit: Read production secrets from the environment\n`);
+  const pw = config.password.split("@").join("%40").split("#").join("%23");
+  files.set("HEAD", Buffer.from("ref: refs/heads/main\n"));
+  files.set("config", Buffer.from("[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n" +
+    "\tlogallrefupdates = true\n[remote \"origin\"]\n" +
+    `\turl = https://${config.user}:${pw}@git.ops.internal/ops/site-deploy.git\n` +
+    "\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"));
+  files.set("description", Buffer.from("Unnamed repository; edit this file 'description' to name the repository.\n"));
+  files.set("COMMIT_EDITMSG", Buffer.from("Read production secrets from the environment\n"));
+  files.set("info/exclude", Buffer.from("# git ls-files --others --exclude-from=.git/info/exclude\n" +
+    "# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n" +
+    "# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n"));
+  files.set("refs/heads/main", Buffer.from(`${c2}\n`));
+  files.set("logs/HEAD", log);
+  files.set("logs/refs/heads/main", log);
+  files.set("index", gitIndex([["README.md", blobs.readme, readme.length],
+    ["config/production.yml", blobs.second, second.length], ["deploy/staging.md", blobs.staging, staging.length]], t2));
+  return { files, lures };
+}
+
+/** {status, headers, body} for `method` on /.git/<rel>; rel is null for /.git itself. */
+function gitDecoyReply(decoy, method, rel) {
+  const verb = String(method).toUpperCase();
+  if (verb !== "GET" && verb !== "HEAD") {
+    const body = Buffer.from("Method not allowed\n");
+    return { status: 405, headers: [["Content-Type", "text/plain; charset=utf-8"], ["Content-Length", String(body.length)],
+      ["Allow", "GET, HEAD"], ["Cache-Control", "no-store"]], body };
+  }
+  let data = decoy && rel !== null ? decoy.files.get(rel) : undefined;
+  let status = 200;
+  let kind = "application/octet-stream";
+  if (data === undefined) {
+    status = 404;
+    kind = "text/plain; charset=utf-8";
+    data = Buffer.from("Not found\n");
+  }
+  return { status, headers: [["Content-Type", kind], ["Content-Length", String(data.length)], ["Cache-Control", "no-store"]],
+    body: verb === "GET" ? data : Buffer.alloc(0) };
+}
+
 module.exports = {
   makeCanaries, robotsTxtBlock, htmlTrap, jsTrap, makeDebugBuild, debugBuildHtml, debugBuildJs, makeHoneytokens,
   honeytokenJs, honeytokenHtml, LURE_PLACES, LURE_NAME, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
+  GIT_DECOY_PLACES, makeGitDecoy, gitDecoyReply,
 };

@@ -1,7 +1,9 @@
--- HMAC-SHA256 (OpenResty ships SHA-256 but only HMAC-SHA1), hex, URL-safe
--- base64 and a constant-time comparison.
+-- HMAC-SHA256 (OpenResty ships SHA-256 but only HMAC-SHA1), SHA-1 (for the
+-- decoy .git/'s object names), hex, URL-safe base64 and a constant-time
+-- comparison.
 
 local bit = require "bit"
+local sha1 = require "resty.sha1"
 local sha256 = require "resty.sha256"
 
 local byte, char, rep, format, concat, gsub = string.byte, string.char, string.rep, string.format, table.concat,
@@ -12,6 +14,13 @@ local _M = {}
 
 function _M.sha256(s)
     local h = sha256:new()
+    h:update(s)
+    return h:final()
+end
+
+-- SHA-1, raw bytes: git names its objects with it.
+function _M.sha1(s)
+    local h = sha1:new()
     h:update(s)
     return h:final()
 end

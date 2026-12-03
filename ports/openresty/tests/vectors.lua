@@ -107,6 +107,11 @@ function Runner:compare(where, got, want, full, method)
     if full and got.method ~= want_method then
         self:fail(where, "method " .. tostring(got.method) .. ", expected " .. tostring(want_method))
     end
+    -- Who answers: the decoy .git/, or the site.
+    local want_decoy = null(want.decoy) and "" or want.decoy
+    if got.decoy ~= want_decoy then
+        self:fail(where, "decoy " .. tostring(got.decoy) .. ", expected " .. want_decoy)
+    end
 end
 
 function Runner:step(where, step, expect, full)
@@ -252,6 +257,30 @@ t.check("canary and honeytoken derivations", function()
         if item.html then
             t.same({item.html, item.js, item.robots, item.config},
                 {decoys.lure_html(lures), decoys.lure_js(lures), decoys.lure_robots(lures), decoys.lure_config(lures)})
+        end
+    end
+end)
+
+t.check("the decoy .git/, byte for byte, and its answers", function()
+    for _, item in ipairs(data.git_decoys) do
+        local decoy = decoys.git_decoy(item.secret)
+        local files, lures = {}, {}
+        for rel, bytes in pairs(decoy.files) do
+            files[rel] = ngx.encode_base64(bytes)
+        end
+        t.same(item.files, files, item.secret)
+        for place, l in pairs(decoy.lures) do
+            lures[place] = {api_key = l.api_key, user = l.user, password = l.password}
+        end
+        t.same({item.lures, item.tokens}, {lures, decoys.lure_tokens(decoy.lures)})
+    end
+    local replies = data.git_decoy_replies
+    for _, run in ipairs({{key = "replies", secret = replies.secret}, {key = "replies_off"}}) do
+        local s = core.new({git_decoy_secret = run.secret})
+        for _, item in ipairs(replies[run.key]) do
+            local r = s:decoy_reply(item.method, item.path)
+            t.same({item.status, item.headers, item.body_base64}, {r.status, r.headers, ngx.encode_base64(r.body)},
+                item.method .. " " .. item.path)
         end
     end
 end)

@@ -12,7 +12,8 @@ import logging
 import random
 import urllib.parse
 
-from artex_shield import Config, Shield, lure_tokens, make_canaries, make_debug_build, make_honeytokens, make_lures
+from artex_shield import (Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens,
+                          make_lures)
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -63,6 +64,9 @@ TOKENS = make_honeytokens("demo-secret")
 # template, lure_js in /static/app.js, lure_robots in robots.txt and
 # lure_config served as /config/production.yml (the Lures phase).
 LURES = make_lures("demo-secret")
+# The site has no .git/; Config(git_decoy_secret=...) answers for one with an
+# inert decoy repository, whose own lures are in GIT.lures (the Dumper phase).
+GIT = make_git_decoy("demo-secret")
 # What people type into a search box: books with colons, years and quoted
 # titles, recipes with apostrophes and brackets, programming questions that
 # mention <script>, sleep(), UNION SELECT or ../../. tests/test_shield.py
@@ -147,8 +151,11 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     the site has and 404 for the rest."""
     clock.t += gap
     d = shield.check(ip, method, path, query, headers, body)
-    status = {"throttle": 429}.get(d.action, 403) if d.stop else answer or (200 if path in SITE else 404)
-    if not d.stop:
+    if d.decoy:                                     # the decoy .git/ answers, blocked or not, and is not observed
+        status = shield.decoy_reply(method, path)[0]
+    else:
+        status = {"throttle": 429}.get(d.action, 403) if d.stop else answer or (200 if path in SITE else 404)
+    if not d.stop and not d.decoy:
         kind = "text/html" if path in HTML else "application/json" if path.startswith("/api") else "text/plain"
         shield.observe(ip, path, status, d.induced, kind, d.method)
     if log is not None:
@@ -399,6 +406,44 @@ def lure_replay(shield, clock):
             ("203.0.113.23", "the fake config's API key, as X-API-Key", "/config/production.yml",
              {"path": "/api/items", "headers": dict(agent, **{"X-API-Key": config.api_key})})):
         send(shield, clock, ip, read, agent, gap=1.0, answer=200)
+        log = []
+        status = send(shield, clock, ip, gap=3.0, log=log, who="lure", **kwargs)
+        results.append((how, status, log[0][4]))
+    return results
+
+
+def git_dump(shield, clock, ip="203.0.113.24"):
+    """Campaign: an eleventh address runs a repository dumper against /.git/,
+    which the site does not have, in git-dumper's order (HEAD, the listing,
+    the usual files, then the objects they name). The decoy answers every
+    fetch; behavior:git-dumper blocks the address from its second. Returns
+    the answers, the signals and the answer to its next page."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    head = GIT.files["refs/heads/main"].decode().strip()
+    paths = ["/.git/HEAD", "/.git/", "/.git/config", "/.git/index", "/.git/packed-refs", "/.git/refs/heads/main",
+             "/.git/logs/HEAD", f"/.git/objects/{head[:2]}/{head[2:]}"]
+    log, answers = [], []
+    with signals_of(shield, ip) as signals:
+        for path in paths:
+            answers.append(send(shield, clock, ip, path, agent, gap=0.5, log=log, who="dumper"))
+        after = send(shield, clock, ip, "/", agent, gap=5.0)
+    return answers, sorted(signals), after
+
+
+def git_lure_replay(shield, clock):
+    """Campaign: two more addresses use what the dumper took home: the login in
+    .git/config's remote URL, as Basic auth, and the API key a later commit
+    removed, from the first version of config/production.yml. Returns (how,
+    status, hits) for each try."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    config, history = GIT.lures["git-config"], GIT.lures["git-history"]
+    basic = "Basic " + base64.b64encode(f"{config.user}:{config.password}".encode()).decode()
+    results = []
+    for ip, how, kwargs in (
+            ("203.0.113.25", ".git/config's login, as Basic auth",
+             {"path": "/staging/", "headers": dict(agent, Authorization=basic)}),
+            ("203.0.113.26", "the first commit's API key, as X-API-Key",
+             {"path": "/api/items", "headers": dict(agent, **{"X-API-Key": history.api_key})})):
         log = []
         status = send(shield, clock, ip, gap=3.0, log=log, who="lure", **kwargs)
         results.append((how, status, log[0][4]))
@@ -686,7 +731,8 @@ def main():
     clock = Clock()
     canaries = make_canaries("demo-secret")
     shield = Shield(Config(mode="enforce", canary_paths=canaries, debug_build_paths=[BUILD], honeytokens=TOKENS,
-                           lure_tokens=lure_tokens(LURES), client_check=True, client_check_secret="demo-secret"),
+                           lure_tokens=lure_tokens(LURES), client_check=True, client_check_secret="demo-secret",
+                           git_dumper_window=3600, git_decoy_secret="demo-secret"),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -722,6 +768,11 @@ def main():
     for how, status, hits in credential_replay(shield, clock):
         print(f"credential replay, {how}: {status} on the first request ({hits})")
     for how, status, hits in lure_replay(shield, clock):
+        print(f"lure replay, {how}: {status} on the first request ({hits})")
+    answers, signals, after = git_dump(shield, clock)
+    print(f"a repository dumper from an eleventh address, on a site with no .git/: the decoy answers "
+          f"{' '.join(map(str, answers))}; signals {', '.join(signals)}; its next page: {after}")
+    for how, status, hits in git_lure_replay(shield, clock):
         print(f"lure replay, {how}: {status} on the first request ({hits})")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")

@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const http = require("http");
 const net = require("net");
 const crypto = require("crypto");
-const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens } = require("../lib");
+const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens, makeGitDecoy } = require("../lib");
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const BROWSER = { "User-Agent": CHROME, Accept: "text/html", "Accept-Language": "en-GB" };
@@ -249,5 +249,58 @@ test("a WebSocket handshake is checked like any request", async () => {
   assert.match(await handshake(CHROME), /^HTTP\/1\.1 101 /);
   assert.match(await handshake("sqlmap/1.8"), /^HTTP\/1\.1 403 Forbidden\r\n[\s\S]*Request blocked/);
   assert.deepStrictEqual(accepted, ["/socket"]);
+  await new Promise((r) => server.close(r));
+});
+
+test("the decoy .git/ is answered here, whatever the decision, and the app never sees it", async () => {
+  const s = await site({ mode: "enforce", gitDecoySecret: "node-git-secret", gitDumperWindow: 3600 });
+  const files = makeGitDecoy("node-git-secret").files;
+  let r = await request(s.port, { path: "/.git/HEAD" });
+  assert.deepStrictEqual([r.status, r.headers["content-type"], r.headers["cache-control"], r.body],
+    [200, "application/octet-stream", "no-store", "ref: refs/heads/main\n"]);
+  r = await request(s.port, { path: "/.git/" });              // git-dumper looks for a listing: blocked, still the decoy
+  assert.strictEqual(r.status, 404);
+  r = await request(s.port, { path: "/.git/config" });
+  assert.deepStrictEqual([r.status, r.body], [200, files.get("config").toString()]);
+  r = await request(s.port, { method: "HEAD", path: "/.git/index" });
+  assert.deepStrictEqual([r.status, r.headers["content-length"], r.body], [200, String(files.get("index").length), ""]);
+  r = await request(s.port, { method: "POST", path: "/.git/config", body: "x" });
+  assert.deepStrictEqual([r.status, r.headers.allow], [405, "GET, HEAD"]);
+  assert.strictEqual((await request(s.port, { path: "/" })).status, 403);
+  assert.deepStrictEqual([s.reached, s.observed], [[], []]);
+  await s.close();
+});
+
+test("without the decoy, a .git/ request reaches the app as before", async () => {
+  const s = await site({ mode: "monitor" });
+  assert.strictEqual((await request(s.port, { path: "/.git/HEAD" })).status, 200);
+  assert.deepStrictEqual(s.reached.map((x) => x.url), ["/.git/HEAD"]);
+  await s.close();
+});
+
+test("a WebSocket handshake to the decoy .git/ gets the decoy's answer, not an upgrade", async () => {
+  const shield = new Shield({ mode: "monitor", gitDecoySecret: "node-git-secret", logger: null });
+  const guard = upgradeGuard(shield);
+  const accepted = [];
+  const server = http.createServer((req, res) => res.end());
+  server.on("upgrade", (req, socket) => {
+    if (!guard(req, socket)) return;
+    accepted.push(req.url);
+    socket.end("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const data = await new Promise((resolve) => {
+    const sock = net.connect(server.address().port, "127.0.0.1", () => {
+      sock.write(`GET /.git/HEAD HTTP/1.1\r\nHost: x\r\nUser-Agent: ${CHROME}\r\nAccept-Language: en\r\n` +
+        "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+        "Sec-WebSocket-Version: 13\r\n\r\n");
+    });
+    let got = "";
+    sock.on("data", (d) => { got += d; });
+    sock.on("end", () => resolve(got));
+    sock.on("error", () => resolve(got));
+  });
+  assert.match(data, /^HTTP\/1\.1 200 OK\r\n[\s\S]*\r\n\r\nref: refs\/heads\/main\n$/);
+  assert.deepStrictEqual(accepted, []);
   await new Promise((r) => server.close(r));
 });

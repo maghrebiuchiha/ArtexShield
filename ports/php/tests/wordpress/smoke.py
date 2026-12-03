@@ -3,6 +3,7 @@
     python3 smoke.py admin http://localhost:8090 PASSWORD     # monitor mode, the settings page, switch to enforce
     python3 smoke.py visitor http://localhost:8090            # in enforce mode: pages, decoys, a scanner
     python3 smoke.py replay http://wordpress HONEYTOKEN       # from another address: a planted password
+    python3 smoke.py dumper http://wordpress                  # from another address: git-dumper and the decoy .git/
 
 Each part prints what it checks and exits 1 on the first failure. Standard library only.
 """
@@ -73,7 +74,8 @@ if PART == "admin":
     expect(f"the settings page opens ({status})", status == 200 and "ARTEX Shield" in page, page[:500])
     no_php_errors(page, "the settings page")
     expect("it shows the mode, the secret and the allowlists",
-           all(f'name="artex_shield_settings[{f}]"' in page for f in ("mode", "secret", "trusted_proxies", "allow_cidrs", "exempt_paths")))
+           all(f'name="artex_shield_settings[{f}]"' in page for f in ("mode", "secret", "trusted_proxies", "allow_cidrs", "exempt_paths",
+                                                                        "git_dumper", "git_decoy")))
     expect("it lists the scanner's event", "tool:sqlmap" in page)
     settings_form = page.split('action="options.php"', 1)[-1].split("</form>", 1)[0]     # not the unblock forms below it
     form = dict(re.findall(r"""<input type=["']hidden["'] (?:id=["'][^"']*["'] )?name=["']([^"']+)["'] value=["']([^"']*)["']""",
@@ -82,6 +84,7 @@ if PART == "admin":
     secret = re.search(r'name="artex_shield_settings\[secret\]" value="([^"]+)"', page).group(1)
     form.update({"artex_shield_settings[mode]": "enforce", "artex_shield_settings[secret]": secret,
                  "artex_shield_settings[decoys]": "1", "artex_shield_settings[honeytokens]": "1",
+                 "artex_shield_settings[git_dumper]": "1", "artex_shield_settings[git_decoy]": "1",
                  "artex_shield_settings[trusted_proxies]": "not-a-network", "artex_shield_settings[allow_cidrs]": "",
                  "artex_shield_settings[exempt_paths]": "/healthz", "artex_shield_settings[store]": "auto"})
     status, headers, page = fetch("/wp-admin/options.php", form)
@@ -112,5 +115,18 @@ elif PART == "replay":
     expect(f"a login with the planted password is blocked ({status})", status == 403 and body.startswith("Request blocked."), body[:300])
     status, _, _ = fetch("/")
     expect(f"its address stays blocked ({status})", status == 403)
+
+elif PART == "dumper":
+    # git-dumper's first requests. Apache hands /.git/ to WordPress, where the decoy answers, never the site.
+    status, headers, body = fetch("/.git/HEAD")
+    expect(f"/.git/HEAD comes from the decoy ({status})", status == 200 and body == "ref: refs/heads/main\n"
+           and headers.get("Content-Type") == "application/octet-stream", (headers, body[:300]))
+    status, _, body = fetch("/.git/")
+    expect(f"the listing check gets the decoy's 404 ({status})", status == 404 and body == "Not found\n", body[:300])
+    status, _, body = fetch("/.git/config")
+    expect(f"a blocked dumper still gets the decoy's config ({status})",
+           status == 200 and body.startswith("[core]\n") and "@git.ops.internal/ops/site-deploy.git" in body, body[:300])
+    status, _, _ = fetch("/")
+    expect(f"and is blocked from the site ({status})", status == 403)
 
 print("all good")

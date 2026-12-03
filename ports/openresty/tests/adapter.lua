@@ -43,6 +43,27 @@ t.check("lure_secret makes lure tokens, off unless set; lure_tokens given are ke
         "a string for lure_tokens is refused")
 end)
 
+t.check("git_decoy_secret: the decoy repository's lures join lure_tokens, off unless set", function()
+    fresh()
+    local s = edge.configure({on_event = function() end})
+    t.same({false, 404}, {s.git_on, s:decoy_reply("GET", "/.git/HEAD").status})
+    t.truthy(not edge.decoys():find(".git/", 1, true), "nothing about the decoy .git/")
+    local mine = {["api_live_my_own_lure_value"] = "pricing-page"}
+    s = edge.configure({git_decoy_secret = "g-secret", git_dumper_window = 3600, lure_tokens = mine,
+        on_event = function() end})
+    local want = decoys.lure_tokens(decoys.lures("g-secret", decoys.GIT_DECOY_PLACES))
+    want["api_live_my_own_lure_value"] = "pricing-page"
+    t.same(want, s.cfg.lure_tokens)
+    local decoy = decoys.git_decoy("g-secret")
+    local r = s:decoy_reply("GET", "/.git/config")
+    t.same({200, decoy.files.config}, {r.status, r.body})
+    t.truthy(edge.decoys():find("lure:git-config, lure:git-repo and lure:git-history", 1, true), edge.decoys())
+    for _, bad in ipairs({{git_decoy_secret = 5}, {git_dumper_window = -1}, {git_dumper_window = "3600"}}) do
+        t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))
+    end
+    edge.configure({on_event = function() end})
+end)
+
 t.check("canary_paths given outright win over canary_secret", function()
     fresh()
     local s = edge.configure({canary_secret = "c-secret", canary_paths = {"/mine"}, on_event = function() end})

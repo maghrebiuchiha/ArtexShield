@@ -1,7 +1,7 @@
 """Write spec/vectors.json from the Python test suite.
 
-Runs the detection tests (tests/test_shield.py, test_client_check.py and
-test_honeytokens.py) with Shield instrumented, and records every decision they
+Runs the detection tests (tests/test_shield.py, test_client_check.py,
+test_honeytokens.py and test_git_decoy.py) with Shield instrumented, and records every decision they
 make: each test's shield becomes one case (its config, then every request,
 status fed back, client check call, unblock and blocklist check, in order,
 with the outcome). The canary and honeytoken derivations and the client check
@@ -36,9 +36,9 @@ from typing import Any, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tests")]
 
-from artex_shield import (LURE_PLACES, Config, Shield, debug_build_html, debug_build_js,  # noqa: E402
-                          lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
-                          make_debug_build, make_honeytokens, make_lures, robots_txt_block)
+from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, debug_build_html,  # noqa: E402
+                          debug_build_js, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
+                          make_debug_build, make_git_decoy, make_honeytokens, make_lures, robots_txt_block)
 from artex_shield import client_check, signatures  # noqa: E402
 
 T0 = 1_800_000_000.0
@@ -47,7 +47,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
-MODULES = ("test_shield", "test_client_check", "test_honeytokens")
+MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -83,12 +83,22 @@ def _config(cfg: Config) -> Dict[str, Any]:
             base = []
         if f.name == "honeytokens":                 # lure values join them in Config; a port does that itself
             value = _plain_honeytokens(value, cfg.lure_tokens)
+        if f.name == "lure_tokens":                 # and the decoy repository's lures join these
+            value = _given_lures(value, cfg.git_decoy_secret)
         if isinstance(value, (tuple, set, frozenset)):
             value = sorted(value) if isinstance(value, (set, frozenset)) else list(value)
             base = list(base) if isinstance(base, (tuple, list)) else base
         if value != base:
             out[f.name] = value
     return out
+
+
+def _given_lures(lures: Any, git_secret: Any) -> Any:
+    """lure_tokens without the ones Config added from git_decoy_secret."""
+    if isinstance(lures, dict) and git_secret and isinstance(git_secret, str):
+        derived = lure_tokens(make_lures(git_secret, GIT_DECOY_PLACES))
+        return {k: v for k, v in lures.items() if derived.get(k) != v}
+    return lures
 
 
 def _plain_honeytokens(tokens: Any, lures: Any) -> Any:
@@ -101,6 +111,8 @@ def _decision(d) -> Dict[str, Any]:
     out = {"action": d.action, "hits": sorted(d.hits), "score": _number(d.score)}
     if d.action == "throttle":
         out["retry_after"] = d.retry_after
+    if d.decoy:
+        out["decoy"] = d.decoy
     return out
 
 
@@ -225,6 +237,7 @@ def _post_init(self):
             fields = {f.name: getattr(self, f.name) for f in dataclasses.fields(Config)}
             default = {f.name: getattr(Config(), f.name) for f in dataclasses.fields(Config)}
             fields["honeytokens"] = _plain_honeytokens(fields["honeytokens"], fields["lure_tokens"])
+            fields["lure_tokens"] = _given_lures(fields["lure_tokens"], fields["git_decoy_secret"])
             given = {k: (list(v) if isinstance(v, tuple) else v) for k, v in fields.items()
                      if k not in NOT_SPEC and v != default[k] and not (k == "soft_cap" and v is None)}
             entry = {"config": given, "error": str(e)}
@@ -328,7 +341,8 @@ def _fold(steps: List[Dict[str, Any]], min_run: int = 12, widths=(1, 2, 3, 4)) -
                      "expect": []}
             for g in groups:
                 full = [st.get("expect") for st in g]
-                outcome = [None if e is None else {"action": e["action"], "hits": e["hits"]} for e in full]
+                outcome = [None if e is None else {"action": e["action"], "hits": e["hits"],
+                                                   **({"decoy": e["decoy"]} if "decoy" in e else {})} for e in full]
                 if block["expect"] and block["expect"][-1]["each"] == outcome:
                     block["expect"][-1]["times"] += 1
                     block["expect"][-1]["last"] = full
@@ -478,7 +492,39 @@ def derivations() -> Dict[str, Any]:
         if tuple(places) == LURE_PLACES:
             entry.update(html=lure_html(made), js=lure_js(made), robots=lure_robots(made), config=lure_config(made))
         lures.append(entry)
-    return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds, "lures": lures}
+    # The decoy .git/: every file, byte for byte, and its lures.
+    git_decoys = []
+    for secret in ("site-secret", "s", "Grüße 🔑"):
+        decoy = make_git_decoy(secret)
+        git_decoys.append({"secret": secret,
+                           "files": {rel: base64.b64encode(data).decode() for rel, data in sorted(decoy.files.items())},
+                           "lures": {p: {"api_key": l.api_key, "user": l.user, "password": l.password}
+                                     for p, l in decoy.lures.items()},
+                           "tokens": lure_tokens(decoy.lures)})
+    return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds, "lures": lures,
+            "git_decoys": git_decoys, "git_decoy_replies": git_decoy_replies()}
+
+
+def git_decoy_replies() -> Dict[str, Any]:
+    """What Shield.decoy_reply answers, for one secret, and with the decoy off."""
+    out: Dict[str, Any] = {"secret": "site-secret", "replies": []}
+    decoy = make_git_decoy("site-secret")
+    first = sorted(rel for rel in decoy.files if rel.startswith("objects/"))[0]
+    asks = [("GET", "/.git/HEAD"), ("HEAD", "/.git/HEAD"), ("get", "//.git//HEAD"), ("GET", "/%2egit/%48EAD"),
+            ("GET", "/.git/config"), ("GET", "/.git/index"), ("GET", "/.git/" + first), ("GET", "/.git"),
+            ("GET", "/.git/"), ("HEAD", "/.git/"), ("GET", "/.git/info/refs"), ("GET", "/.git/packed-refs"),
+            ("GET", "/.git/hooks/post-checkout"), ("GET", "/.git/objects/info/packs"), ("GET", "/.git/../index.php"),
+            ("GET", "/.git/head"), ("GET", "/app/.git/HEAD"), ("POST", "/.git/HEAD"), ("PUT", "/.git/config"),
+            ("OPTIONS", "/.git/"), ("PROPFIND", "/.git/")]
+    for secret, key in (("site-secret", "replies"), (None, "replies_off")):
+        shield = Shield(Config(git_decoy_secret=secret))
+        out[key] = []
+        for method, path in (asks if secret else [("GET", "/.git/HEAD"), ("HEAD", "/.git/HEAD"),
+                                                   ("POST", "/.git/HEAD")]):
+            status, headers, body = shield.decoy_reply(method, path)
+            out[key].append({"method": method, "path": path, "status": status, "headers": [list(h) for h in headers],
+                             "body_base64": base64.b64encode(body).decode()})
+    return out
 
 
 def record() -> Dict[str, Any]:

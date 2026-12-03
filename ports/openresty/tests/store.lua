@@ -57,6 +57,7 @@ t.check("a track comes back from its text exactly", function()
         {"ffeeddccbbaa9988", T0 + 3.9, {}}}
     tr.probe_at, tr.probe_seen = T0 + 3.95, 11
     tr.strikes_until = T0 + 7 * 86400 + 0.1
+    tr.git_at, tr.git_kinds = T0 + 3.97, 37
     tr.soft = {["ua:http-library"] = T0 + 3, ["odd|label;with=sep,and%"] = T0 + 4}
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
@@ -64,6 +65,9 @@ t.check("a track comes back from its text exactly", function()
     t.same(nil, track.decode("2|0|0"))
     -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.git_at, tr.git_kinds = 0, 0
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.strikes_until = math.huge                       -- saved before it: the strikes kept until the next block
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")

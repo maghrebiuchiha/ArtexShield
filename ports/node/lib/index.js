@@ -29,5 +29,6 @@ module.exports = {
   makeHoneytokens: decoys.makeHoneytokens, honeytokenJs: decoys.honeytokenJs, honeytokenHtml: decoys.honeytokenHtml,
   LURE_PLACES: decoys.LURE_PLACES, makeLures: decoys.makeLures, lureTokens: decoys.lureTokens, lureHtml: decoys.lureHtml,
   lureJs: decoys.lureJs, lureRobots: decoys.lureRobots, lureConfig: decoys.lureConfig,
+  GIT_DECOY_PLACES: decoys.GIT_DECOY_PLACES, makeGitDecoy: decoys.makeGitDecoy,
   clientCheckTag, clientCheckScript: clientCheck.script,
 };

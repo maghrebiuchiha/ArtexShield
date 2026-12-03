@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const {
   Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript, makeDebugBuild, debugBuildHtml, debugBuildJs,
-  robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
+  robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig, makeGitDecoy,
 } = require("../lib");
 const ip = require("../lib/ip");
 
@@ -65,6 +65,8 @@ class Runner {
     // The method observe() is to get: the request's own unless the file says otherwise.
     const wantMethod = "method" in want ? want.method : method.toUpperCase();
     if (full && got.method !== wantMethod) this.fail(where, `method ${got.method}, expected ${wantMethod}`);
+    // Who answers: the decoy .git/, or the site.
+    if (got.decoy !== (want.decoy || "")) this.fail(where, `decoy ${JSON.stringify(got.decoy)}, expected ${want.decoy || ""}`);
   }
 
   step(where, step, expect, full = true) {
@@ -200,6 +202,24 @@ test("canary and honeytoken derivations", () => {
     if ("html" in item) {
       assert.deepStrictEqual([lureHtml(lures), lureJs(lures), lureRobots(lures), lureConfig(lures)],
         [item.html, item.js, item.robots, item.config]);
+    }
+  }
+});
+
+test("the decoy .git/, byte for byte, and its answers", () => {
+  for (const item of data.git_decoys) {
+    const decoy = makeGitDecoy(item.secret);
+    const files = Object.fromEntries([...decoy.files.entries()].map(([k, v]) => [k, v.toString("base64")]));
+    assert.deepStrictEqual(files, item.files, item.secret);
+    assert.deepStrictEqual(lureTokens(decoy.lures), item.tokens);
+  }
+  const replies = data.git_decoy_replies;
+  for (const [secret, key] of [[replies.secret, "replies"], [null, "replies_off"]]) {
+    const s = new Shield({ gitDecoySecret: secret, logger: null });
+    for (const item of replies[key]) {
+      const r = s.decoyReply(item.method, item.path);
+      assert.deepStrictEqual([r.status, r.headers, r.body.toString("base64")],
+        [item.status, item.headers, item.body_base64], `${item.method} ${item.path}`);
     }
   }
 });

@@ -163,6 +163,9 @@ class EdgeRunner:
         # The method observe() is to get: the request's own unless the file says otherwise.
         if full and got["method"] != want.get("method", method.upper()):
             self.fail(where, f"method {got['method']!r}, expected {want.get('method', method.upper())!r}")
+        # Who answers: the decoy .git/, or the site.
+        if got.get("decoy", "") != want.get("decoy", ""):
+            self.fail(where, f"decoy {got.get('decoy', '')!r}, expected {want.get('decoy', '')!r}")
 
     def direct(self, where, step, expect, full, now):
         self.stats.direct += 1
@@ -215,7 +218,7 @@ class EdgeRunner:
         if payload is not None:
             head.append(f"Content-Length: {len(payload)}")
         raw = ("\r\n".join(head) + "\r\n\r\n").encode("latin-1") + (payload or b"")
-        code, headers, _ = self.conn.exchange(raw, method)
+        code, headers, answer = self.conn.exchange(raw, method)
         report = self.conn.control("/__test/report")
         d, asked = report["decision"], report["asked"]
         if d is None:
@@ -232,12 +235,21 @@ class EdgeRunner:
             route = None
             if self.cfg.get("client_check"):
                 route = self.conn.control("/__test/step", {"now": t, "step": {"route": r["path"]}})["route"]
-            forwarded = not d["stop"] and not route
-            want = ((403 if d["action"] in ("block", "refuse") else 429) if d["stop"] else
+            # The decoy .git/ answers whatever the decision: what decoy_reply() makes, never the site.
+            decoy = self.conn.control("/__test/step", {"now": t, "step": {"decoy_reply": {
+                "method": method, "path": r["path"]}}}) if d.get("decoy") else None
+            forwarded = not d["stop"] and not route and not decoy
+            want = (decoy["status"] if decoy else
+                    (403 if d["action"] in ("block", "refuse") else 429) if d["stop"] else
                     {"script": 200, "check": 204}[route] if route else status)
             if code != want:
                 self.fail(where, f"HTTP {code}, expected {want} for {d['action']} (enforced {d['enforced']})")
-            if d["stop"] and d["action"] == "throttle" and headers.get("retry-after") != str(d["retry_after"]):
+            if decoy and ([answer, headers.get("content-type"), headers.get("cache-control"), "retry-after" in headers]
+                          != [base64.b64decode(decoy["body_base64"]), dict(decoy["headers"])["Content-Type"],
+                              "no-store", False]):
+                self.fail(where, f"the decoy answered {headers} {answer[:100]!r}, expected {decoy}")
+            if (d["stop"] and not decoy and d["action"] == "throttle"
+                    and headers.get("retry-after") != str(d["retry_after"])):
                 self.fail(where, f"Retry-After {headers.get('retry-after')}, expected {d['retry_after']}")
             # Only what observe() can act on is passed on: a 404, a 2xx page with the client check on,
             # and for the method matrix a 405 or 501, or any answer on a path whose methods are watched.
@@ -262,8 +274,8 @@ class EdgeRunner:
         if payload is not None:
             headers["content-length"] = str(len(payload))
         limit = self.cfg.get("honeytoken_body_limit", 65536)
-        prefix = payload[:limit] if payload and (self.cfg.get("honeytokens") or self.cfg.get("lure_tokens")) and limit \
-            else None
+        watched = self.cfg.get("honeytokens") or self.cfg.get("lure_tokens") or self.cfg.get("git_decoy_secret")
+        prefix = payload[:limit] if payload and watched and limit else None
         got_headers = dict((k, v) for k, v in asked[4])
         want = [r["ip"], r.get("method", "GET"), r["path"], query, headers,
                 base64.b64encode(prefix).decode() if prefix is not None else False]
@@ -399,7 +411,7 @@ def main(argv):
           f"skipped: {skipped}")
     for f in failures[:25]:
         print("FAIL ", f)
-    ok = not failures and len(skipped) <= 2 and stats.proxied > 0.9 * total
+    ok = not failures and len(skipped) <= 3 and stats.proxied > 0.9 * total
     print("all good" if ok else f"{len(failures)} failures")
     return 0 if ok else 1
 

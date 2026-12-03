@@ -5,7 +5,7 @@
 const ip = require("./ip");
 const py = require("./py");
 const { prefixes } = require("./util");
-const { LURE_NAME } = require("./decoys");
+const { GIT_DECOY_PLACES, LURE_NAME, lureTokens, makeLures } = require("./decoys");
 
 const DEFAULTS = {
   mode: "monitor",
@@ -66,6 +66,16 @@ const DEFAULTS = {
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
   lureTokens: {},
+  // git-dumper and the like: two of /.git/ (git-dumper's listing check),
+  // /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
+  // within this many seconds score 100, a hard signal, on the second request.
+  // 0 is off; 3600 is a reasonable setting.
+  gitDumperWindow: 0,
+  // An inert decoy .git/ (makeGitDecoy), off unless set: requests for /.git and
+  // under it are answered from a fake repository derived from this secret,
+  // whatever the decision (Decision.decoy, Shield#decoyReply). Its lures join
+  // lureTokens as git-config, git-repo and git-history.
+  gitDecoySecret: null,
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -105,6 +115,7 @@ function makeConfig(options = {}) {
     throw new Error("paramGuessThreshold must be 0 (off) or from 2 to 64");
   }
   if (!(c.openingProbeWindow >= 0)) throw new Error("openingProbeWindow must be 0 (off) or positive");
+  if (!(c.gitDumperWindow >= 0)) throw new Error("gitDumperWindow must be 0 (off) or positive");
   if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
     "methodMatrixWindow", "paramGuessWindow"]) {
@@ -116,6 +127,12 @@ function makeConfig(options = {}) {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");
   }
   c.lureTokens = lureMap(c.lureTokens);
+  if (c.gitDecoySecret != null && typeof c.gitDecoySecret !== "string") throw new Error("gitDecoySecret must be a string");
+  if (c.gitDecoySecret) {                  // the decoy repository's lures, unless the same value is given
+    for (const [token, place] of Object.entries(lureTokens(makeLures(c.gitDecoySecret, GIT_DECOY_PLACES)))) {
+      if (!c.lureTokens.has(token)) c.lureTokens.set(token, place);
+    }
+  }
   c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {
     if (py.cpLength(token) < 12 || py.hasSpace(token)) {
@@ -149,7 +166,6 @@ function makeConfig(options = {}) {
   return Object.freeze(c);
 }
 
-/** Networks from CIDR text; throws on anything that is not one. */
 /** lureTokens as a Map of token to place: an object or a Map, nothing else. */
 function lureMap(value) {
   const plain = value && typeof value === "object" && !Array.isArray(value) &&
@@ -167,6 +183,7 @@ function lureMap(value) {
   return out;
 }
 
+/** Networks from CIDR text; throws on anything that is not one. */
 function nets(cidrs) {
   return cidrs.map((c) => ip.network(c));
 }

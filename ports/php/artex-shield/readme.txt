@@ -14,6 +14,7 @@ ARTEX is a self-hosted, AI-driven penetration-testing platform. This plugin scor
 
 * **Monitor mode by default.** It logs what it would stop and stops nothing until you switch to enforce.
 * **Decoys, planted for you:** canary paths in robots.txt and the page, a decoy debug build that only robots.txt, an HTML comment and a script mention, and optional fake credentials (honeytokens) that block whoever presents them. Lure credentials, off unless you turn them on, plant a different fake login in each place, so the log also says where the one presented was found.
+* **Repository dumpers, optional:** block a client that fetches the files a .git/ dumper asks for first, and answer /.git/ with a decoy repository of plain text files whose fake credentials block whoever tries them. Both are off unless you turn them on, and need your web server to hand /.git/ to WordPress.
 * **An optional client-side check** that notices driven browsers, as soft evidence only. Visitors without JavaScript are never affected.
 * **Requests a page made a visitor's browser send** are never held against the visitor.
 * **Blocks expire,** and repeat offences double the time.

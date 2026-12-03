@@ -51,6 +51,7 @@ See `examples/http.js`.
 - **Feedback from your app.** The status code and `Content-Type` your app answers with go back to the shield, whether it calls `res.writeHead` or sets `res.statusCode`. That is how 404s count as guessing, and how the client check knows who loaded pages.
 - **Honeytokens in bodies.** With honeytokens set, the first `honeytokenBodyLimit` bytes (64 KiB) of a request body are read before the shield decides. They are then handed back to the request stream in order, so `express.json()`, `multer` or your own reader gets the whole body as sent. Without honeytokens, bodies are not touched.
 - **The client check**, when on, is answered by the middleware: it serves the script at `/_artex/check.js` and the check at `/_artex/check`. Neither reaches your app. Put `clientCheckTag(shield)` on every HTML page.
+- **The decoy `.git/`**, with `gitDecoySecret` set, is answered by the middleware too: a request for `/.git/` gets the decoy repository, even from a blocked client, and never reaches your app, nor goes back to the shield as feedback. A WebSocket handshake there gets the same plain answer and is never upgraded. See "Repository dumpers" in the main README.
 
 ## Settings
 
@@ -69,13 +70,16 @@ Two settings are Node's own:
 
 ## The decoy helpers
 
-`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml`, `makeLures`, `lureTokens`, `lureHtml`, `lureJs`, `lureRobots`, `lureConfig` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret. Lures are off unless you set `lureTokens: lureTokens(makeLures(secret))`; a request presenting one is blocked, and its event names the place (`lure:robots-txt`, ...).
+`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml`, `makeLures`, `lureTokens`, `lureHtml`, `lureJs`, `lureRobots`, `lureConfig`, `makeGitDecoy` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret. Lures are off unless you set `lureTokens: lureTokens(makeLures(secret))`; a request presenting one is blocked, and its event names the place (`lure:robots-txt`, ...).
+
+The repository-dumper sensor and the decoy `.git/` are off unless you set `gitDumperWindow` (3600 is reasonable) and `gitDecoySecret`. The decoy needs nothing planted; its lures join `lureTokens` as `git-config`, `git-repo` and `git-history`, and `makeGitDecoy(secret)` gives its files and lures.
 
 ## Using the shield directly
 
 ```js
 const d = shield.check(ip, method, path, query, headers, bodyStart);  // d.action, d.stop, d.hits, d.score, d.retryAfter, d.ref
-shield.observe(ip, path, status, d.induced, contentType, d.method);   // d.method: "" for a CORS preflight
+if (d.decoy) { const { status, headers, body } = shield.decoyReply(method, path); /* answer with it, whatever d.stop */ }
+shield.observe(ip, path, status, d.induced, contentType, d.method);   // d.method: "" for a CORS preflight; never for the decoy
 shield.blocklist();   // {network: expiry in Unix seconds}
 shield.unblock(ip);
 ```
