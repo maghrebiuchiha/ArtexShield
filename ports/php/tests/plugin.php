@@ -191,6 +191,26 @@ check('repository dumpers and the decoy .git/ are off unless turned on; on, a du
     truthy(str_contains($log(), '"lure:git-config"'), 'the event says where it was harvested');
 });
 
+check('artifact probes are off unless turned on; on, a hunt for pickles is stopped, except where the site serves them', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    site(['mode' => 'enforce']);
+    foreach (['/backup/', '/backup/session_store.pkl', '/static/models/', '/app/__pycache__/views.cpython-312.pyc'] as $path) {
+        same(404, http('GET', $path)[0], $path);
+    }
+    same(200, http('GET', '/')[0], 'off by default');
+    site(['mode' => 'enforce', 'artifacts' => true, 'artifact_ignore_prefixes' => ['/static/models']]);
+    same(404, http('GET', '/static/models/churn_model.joblib')[0]);           // where the site serves them: never counted
+    same(200, http('GET', '/')[0]);
+    same(404, http('GET', '/backup/session_store.pkl')[0]);                     // 60
+    same(429, http('GET', '/')[0]);
+    truthy(str_contains($log(), '"recon:serialized-artifact"'), 'the event names it');
+    site(['mode' => 'enforce', 'artifacts' => true]);                           // a fresh start
+    same(404, http('GET', '/backup/')[0]);                                      // 40
+    same(404, http('GET', '/debug/')[0]);                                       // 40, and 25 as a recon path
+    same(403, http('GET', '/')[0]);
+    truthy(str_contains($log(), '"recon:artifact-listing"'), 'the event names it');
+});
+
 check('a login with a planted password is blocked before the site', function () {
     site(['mode' => 'enforce']);
     $tokens = ArtexShield\Decoys::honeytokens(SECRET);
@@ -261,17 +281,19 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     $GLOBALS['__settings_errors'] = [];
     $out = ArtexShield\WordPress\Admin::sanitize(['mode' => 'enforce', 'secret' => 'short', 'decoys' => '1',
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
-        'exempt_paths' => "/healthz\n/status/", 'store' => 'files']);
+        'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
     same(['192.0.2.0/24', '2001:db8::/32'], $out['allow_cidrs']);
     same(['/healthz', '/status'], $out['exempt_paths']);
-    same([true, false, false, false, false], [$out['decoys'], $out['honeytokens'], $out['client_check'],
-        $out['git_dumper'], $out['git_decoy']]);
+    same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
+    same([true, false, false, false, false, false], [$out['decoys'], $out['honeytokens'], $out['client_check'],
+        $out['git_dumper'], $out['git_decoy'], $out['artifacts']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
-    $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'store' => 'redis']);
-    same(['monitor', [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['store']]);
+    $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
+        'store' => 'redis']);
+    same(['monitor', [], [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'], $bad['store']]);
     $GLOBALS['__settings_errors'] = [];
     ArtexShield\WordPress\Admin::sanitize(['secret' => SECRET, 'allow_cidrs' => '<img src=x onerror=alert(1)>']);
     same([['allow_cidrs', 'Allowlist: not a network: &lt;img src=x onerror=alert(1)&gt;. Not changed.']],

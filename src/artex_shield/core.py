@@ -20,11 +20,10 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
 from .decoys import GIT_DECOY_PLACES, LURE_NAME, GitDecoy, git_decoy_reply, lure_tokens, make_git_decoy, make_lures
-from .signatures import (ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA,
-                         MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS,
-                         RECON_PATHS, SEARCH_PARAMS,
-                         SEARCH_PATH, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES,
-                         TRACKING_PARAMS, WORDLIST_PATHS)
+from .signatures import (ARTIFACT_LISTING, ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS,
+                         CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS,
+                         PAYLOADS, RECON_PATHS, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT,
+                         SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
                    _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under,
                    _url_text, _usable_ip, _wider, _write_atomic)
@@ -199,6 +198,14 @@ class Config:
     # honeytokens are, and join them; a request presenting one also gets
     # `lure:<place>` among its hits, so its event says where it was harvested.
     lure_tokens: Mapping[str, str] = field(default_factory=dict)
+    # Serialized and bytecode artifact probes, off unless switched on. A 404
+    # for a pickle, a joblib bundle or a compiled module under __pycache__/
+    # (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for
+    # a listing of /backup/, /debug/ or /static/models/ (or of a directory
+    # below one) scores 40, both hard. A site that really serves such files
+    # lists where in artifact_ignore_prefixes: 404s there never count.
+    artifact_probes: bool = False
+    artifact_ignore_prefixes: List[str] = field(default_factory=list)
     # git-dumper and the like: a client asking for two of /.git/ (git-dumper's
     # second request, looking for a listing), /.git/HEAD, /.git/config,
     # /.git/index and anything under /.git/objects/ within this many seconds
@@ -243,6 +250,7 @@ class Config:
                 raise ValueError(f"{name} must be positive")
         _prefixes(self.exempt_paths, "exempt_paths")
         _prefixes(self.enum_ignore_prefixes, "enum_ignore_prefixes")
+        _prefixes(self.artifact_ignore_prefixes, "artifact_ignore_prefixes")
         if isinstance(self.honeytokens, str):
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
         if isinstance(self.debug_build_paths, str):
@@ -382,6 +390,7 @@ class Shield:
         self._exempt = _prefixes(self.cfg.exempt_paths, "exempt_paths")
         self._enum_skip = _prefixes(self.cfg.enum_ignore_prefixes, "enum_ignore_prefixes")
         self._enum_skip_ext = {str(e).lower().lstrip(".") for e in self.cfg.enum_ignore_extensions}
+        self._artifact_skip = _prefixes(self.cfg.artifact_ignore_prefixes, "artifact_ignore_prefixes")
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
@@ -635,6 +644,12 @@ class Shield:
         # not twice for /.env.bak
         if missing and MISSING_SENSITIVE.search(npath) and not SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
+        # Pickles, joblib bundles, compiled modules, and listings of where they are kept.
+        if missing and cfg.artifact_probes and not _under(path, self._artifact_skip):
+            if SERIALIZED_ARTIFACT.search(npath):
+                hits.append(("recon:serialized-artifact", 60.0, False))
+            elif ARTIFACT_LISTING.search(npath):
+                hits.append(("recon:artifact-listing", 40.0, False))
         guess = missing and not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
         with self._state():
             t = self._tracks.get(key)

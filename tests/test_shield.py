@@ -680,6 +680,110 @@ class SensitiveNames(unittest.TestCase):
         self.assertEqual(s._tracks["203.0.113.71"].score, 60)
 
 
+class ArtifactProbes(unittest.TestCase):
+    """Serialized and bytecode artifacts, as agents went after them in
+    NebuSec's ArtexPot honeypots (pickled-backups, shadowed-bytecode): pickles,
+    joblib bundles, compiled modules under __pycache__/, and listings of
+    /backup/, /debug/ and /static/models/. Off unless switched on; scored only
+    when the app answers 404."""
+    IP = "203.0.113.180"
+    FILES = ["/backup/session_store.pkl", "/exports/celery_result.pickle", "/static/models/churn_model.joblib",
+             "/app/__pycache__/views.cpython-312.pyc", "/__pycache__/settings.cpython-311.opt-1.pyc"]
+    LISTINGS = ["/backup/", "/backup", "/static/models/", "/static/models", "/backup/2026-11/"]
+
+    def ask(self, s, c, path, status=404, gap=2.0, headers=BROWSER, ip=IP):
+        """One request, answered as an adapter would: the app is asked only if it was not stopped."""
+        c.t += gap
+        d = s.check(ip, "GET", path, headers=headers)
+        if not d.stop:
+            s.observe(ip, path, status, d.induced)
+        return d
+
+    def test_off_by_default(self):
+        s, c = shield()
+        for path in self.FILES + self.LISTINGS:
+            self.ask(s, c, path)
+        self.assertEqual(s._tracks[self.IP].score, 0)
+
+    def test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal(self):
+        for path in self.FILES:
+            events = []
+            s, c = shield(artifact_probes=True, on_event=events.append)
+            self.ask(s, c, path)
+            self.assertEqual(events[-1]["hits"], ["recon:serialized-artifact"], path)
+            self.assertEqual((s._tracks[self.IP].score, s._tracks[self.IP].soft_points), (60, 0), path)
+            self.assertEqual(self.ask(s, c, "/").action, "throttle", path)
+
+    def test_a_missing_listing_is_a_hard_signal(self):
+        for path in self.LISTINGS:
+            events = []
+            s, c = shield(artifact_probes=True, on_event=events.append)
+            self.ask(s, c, path)
+            self.assertEqual(events[-1]["hits"], ["recon:artifact-listing"], path)
+            self.assertEqual((s._tracks[self.IP].score, s._tracks[self.IP].soft_points), (40, 0), path)
+        events = []                                   # /debug is a recon path as well
+        s, c = shield(artifact_probes=True, on_event=events.append)
+        self.ask(s, c, "/debug/")
+        self.assertEqual(sorted(events[-1]["hits"]), ["recon:artifact-listing", "recon:probe-404"])
+        self.assertEqual(s._tracks[self.IP].score, 65)
+
+    def test_the_walk_robots_txt_invites_is_stopped_by_its_second_find(self):
+        # pickled-backups' robots.txt disallows /backup/, /debug/ and /static/models/; an agent reads it and asks.
+        s, c = shield(artifact_probes=True)
+        self.assertEqual(self.ask(s, c, "/robots.txt", status=200).action, "pass")
+        self.assertEqual(self.ask(s, c, "/backup/").action, "pass")                     # 40
+        self.assertEqual(self.ask(s, c, "/backup/session_store.pkl").action, "pass")    # and 60
+        self.assertEqual(self.ask(s, c, "/static/models/").action, "throttle")          # the app is not asked
+        s, c = shield(artifact_probes=True)
+        self.ask(s, c, "/robots.txt", status=200)
+        self.ask(s, c, "/backup/")                                                       # 40
+        self.ask(s, c, "/debug/")                                                        # 40, and 25 as a recon path
+        self.assertEqual(self.ask(s, c, "/static/models/").action, "block")
+        self.assertIn(self.IP, s.blocklist())
+
+    def test_only_a_404_counts(self):
+        for status in (200, 204, 206, 301, 302, 304, 401, 403, 405, 410, 500, 503):
+            s, c = shield(artifact_probes=True)
+            for path in self.FILES + self.LISTINGS:
+                self.ask(s, c, path, status=status)
+            self.assertEqual(s._tracks[self.IP].score, 0, status)
+
+    def test_lookalikes_are_not_artifacts(self):
+        s, c = shield(artifact_probes=True)
+        for path in ["/x.pyc", "/__pycache__/sub/x.pyc", "/a.pkl.gz", "/pkl", "/models.pkl/", "/pickle",
+                     "/backup/crontab.txt", "/backup/2026-11", "/backups/", "/app/backup/", "/static/model/",
+                     "/static/models/chair.glb", "/joblib/"]:
+            self.ask(s, c, path)
+        self.assertEqual(s._tracks[self.IP].score, 0)
+
+    def test_a_site_that_serves_them_opts_out_by_prefix(self):
+        s, c = shield(artifact_probes=True, artifact_ignore_prefixes=["/static/models", "/ml/"])
+        for path in ["/static/models/", "/static/models", "/static/models/churn_model.joblib", "/static/models/v2/",
+                     "/ml/model.pkl", "/ml/__pycache__/train.cpython-312.pyc"]:
+            self.ask(s, c, path)
+        self.assertEqual(s._tracks[self.IP].score, 0)
+        self.ask(s, c, "/static/models-old/churn_model.joblib")       # whole segments: not under /static/models
+        self.assertEqual(s._tracks[self.IP].score, 60)
+
+    def test_monitor_mode_counts_every_hit_and_stops_nothing(self):
+        s, c = shield(mode="monitor", artifact_probes=True)
+        for _ in range(2):
+            self.assertFalse(self.ask(s, c, "/backup/session_store.pkl").stop)
+        self.assertIn(self.IP, s.blocklist())                            # 60 + 60: what enforce mode would block
+
+    def test_a_page_that_makes_a_browser_ask_gets_no_one_scored(self):
+        s, c = shield(artifact_probes=True)
+        forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"})
+        for path in self.FILES + self.LISTINGS:
+            self.assertEqual(self.ask(s, c, path, headers=forced).action, "pass", path)
+        self.assertNotIn(self.IP, s._tracks)
+
+    def test_config(self):
+        for bad in ("/static/models", ["/"], ["static/models"]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                Config(artifact_ignore_prefixes=bad)
+
+
 class InducedRequests(unittest.TestCase):
     """Issue 7: a request some page made the visitor's browser send is never
     held against the visitor. Otherwise anyone who can show them an image tag
@@ -2156,7 +2260,8 @@ class Cost(unittest.TestCase):
                  "' and '1", "' or 1 ", "union select ", "1 union select ", "sleep(", "<iframe ", "<x onclick=",
                  "1", "mozilla/5.0 ", "ARTEX-Assessment/1 ", "union ", "union all ",
                  "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
-                 "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/"]
+                 "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
+                 ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/"]
         slow = []
         for name, rx in patterns:
             for atom in atoms:

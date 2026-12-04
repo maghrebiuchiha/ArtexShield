@@ -297,7 +297,8 @@ t.check("every pattern reads the probe texts as Python does", function()
     for _, r in ipairs(sig.payloads) do tbl["payloads:" .. r[2]] = r[1] end
     for _, r in ipairs(sig.oob) do tbl["oob:" .. r[2]] = r[1] end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
-                           "recon_paths", "cache_buster_name", "search_path"}) do
+                           "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
+                           "artifact_listing"}) do
         tbl[name] = sig[name]
     end
     local wrong, texts = {}, data.pattern_probes.texts

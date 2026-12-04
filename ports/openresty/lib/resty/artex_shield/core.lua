@@ -1235,6 +1235,14 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     if missing and search(sig.missing_sensitive, npath) and not search(sig.sensitive_paths, npath) then
         hits[#hits + 1] = {"decoy:sensitive-file-probe", 60, false}
     end
+    -- Pickles, joblib bundles, compiled modules, and listings of where they are kept.
+    if missing and cfg.artifact_probes and not util.under(path, cfg.artifact_ignore_prefixes) then
+        if search(sig.serialized_artifact, npath) then
+            hits[#hits + 1] = {"recon:serialized-artifact", 60, false}
+        elseif search(sig.artifact_listing, npath) then
+            hits[#hits + 1] = {"recon:artifact-listing", 40, false}
+        end
+    end
     local guess = missing and not util.under(path, cfg.enum_ignore_prefixes)
         and not self.enum_skip_ext[util.extension(npath)]
     local t = existing(self, cx, key)

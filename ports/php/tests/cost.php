@@ -45,7 +45,7 @@ check('every pattern scans in linear time, and none fails', function () {
         $patterns[$label] = $rx;
     }
     foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
-                 'cache_buster_name', 'search_path'] as $name) {
+                 'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing'] as $name) {
         $patterns[$name] = $sig[$name];
     }
     truthy(count($patterns) >= 26, 'patterns');
@@ -54,7 +54,8 @@ check('every pattern scans in linear time, and none fails', function () {
         "' and '1", "' or 1 ", 'union select ', '1 union select ', 'sleep(', '<iframe ', '<x onclick=',
         '1', 'mozilla/5.0 ', 'ARTEX-Assessment/1 ', 'union ', 'union all ',
         "' ", "' or ", 'sleep ( ', '; ', '| cat ', '{{1 ', '${ ', '<%= 1', 'on', 'onload ', '<svg',
-        'backup.', '/wp-config.php.a', '/swagger/', '/admin/', 'x.oast', '-.', 'curl/', 'é', 'ı', "\u{2028}"];
+        'backup.', '/wp-config.php.a', '/swagger/', '/admin/', 'x.oast', '-.', 'curl/',
+        '.pkl', '/__pycache__/a.pyc', 'backup/', '/static/models/', 'é', 'ı', "\u{2028}"];
     $slow = [];
     foreach ($patterns as $name => $rx) {
         foreach ($atoms as $atom) {

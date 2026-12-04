@@ -133,37 +133,59 @@
    "/search\n",
    "/results",
    "/ſearch",
-   "/find.aspx"
+   "/find.aspx",
+   "/x.pkl",
+   "/x.pkl\n",
+   "/x.pkl\n\n",
+   "/x.pKl",
+   "/m.JOBLIB",
+   "/m.joblib\r",
+   "/app/__pycache__/v.cpython-312.pyc",
+   "/__pycache__/a/b.pyc",
+   "/__pycache__/.pyc",
+   "/__pycache__/x.pyc\n",
+   "/x.pyc",
+   "/backup",
+   "/backup/\n",
+   "/backup/x\n",
+   "/backup\n\n",
+   "/bacKup/",
+   "/ſtatic/models/",
+   "/static/models/a/",
+   "/DEBUG/pprof/",
+   "/backup/x.pkl.gz"
   ],
   "matches": {
-   "hard_ua:artex:api-recon-harvester": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:artex:update-check": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:sqlmap": "00000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:ffuf": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:nmap-nse": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:nuclei": "00000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:dalfox": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:katana": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:projectdiscovery": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:scanner": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "soft_ua:ua:headless-browser": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000",
-   "soft_ua:ua:http-library": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110101100000000000000000000000000",
-   "assessment_ua": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000",
-   "browser_ua": "00000000000000000000000000000000001101100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "crawler_ua": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000",
-   "sensitive_paths": "11000100000000001010001111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "missing_sensitive": "00000010100000000000000000110010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "recon_paths": "00000000011111110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "cache_buster_name": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000011111000000000",
-   "search_path": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011101111",
-   "payloads:payload:sqli": "00000000000000000000000000000000000000011111111001111100000000000000000000000000000000000000000000000000000001110000000000000000",
-   "payloads:payload:xss": "00000000000000000000000000000000000000000000000000000000111100100110000000000000000000000000000000000000000000001000000000000000",
-   "payloads:payload:traversal": "00000000000000000000000000000000000000000000000000000000000000000001110110000000000000000000000000000000000000000000000000000000",
-   "payloads:payload:cmdi": "00000000000000000000000000000000000000000000000000000000000000000000000010111110000000000000000000000000000000000000000000000000",
-   "payloads:payload:ssti": "00000000000000000000000000000000000000000000000000000000000000000000000000000001111010000000000000000000000000000000000000000000",
-   "payloads:payload:ssrf-metadata": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000",
-   "oob:payload:jndi": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000011100000000000000000000000000000000000000",
-   "oob:payload:oob-callback": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010001000000000000000000000000000000000"
+   "hard_ua:artex:api-recon-harvester": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:artex:update-check": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:sqlmap": "0000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:ffuf": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:nmap-nse": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:nuclei": "0000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:dalfox": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:katana": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:projectdiscovery": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:scanner": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "soft_ua:ua:headless-browser": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000",
+   "soft_ua:ua:http-library": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011010110000000000000000000000000000000000000000000000",
+   "assessment_ua": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000",
+   "browser_ua": "0000000000000000000000000000000000110110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "crawler_ua": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000",
+   "sensitive_paths": "1100010000000000101000111100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "missing_sensitive": "0000001010000000000000000011001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "recon_paths": "0000000001111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010",
+   "cache_buster_name": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000001111100000000000000000000000000000",
+   "search_path": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001110111100000000000000000000",
+   "serialized_artifact": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011011010010000000000",
+   "artifact_listing": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110011110",
+   "payloads:payload:sqli": "0000000000000000000000000000000000000001111111100111110000000000000000000000000000000000000000000000000000000111000000000000000000000000000000000000",
+   "payloads:payload:xss": "0000000000000000000000000000000000000000000000000000000011110010011000000000000000000000000000000000000000000000100000000000000000000000000000000000",
+   "payloads:payload:traversal": "0000000000000000000000000000000000000000000000000000000000000000000111011000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:cmdi": "0000000000000000000000000000000000000000000000000000000000000000000000001011111000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:ssti": "0000000000000000000000000000000000000000000000000000000000000000000000000000000111101000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:ssrf-metadata": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000",
+   "oob:payload:jndi": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000001110000000000000000000000000000000000000000000000000000000000",
+   "oob:payload:oob-callback": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000100000000000000000000000000000000000000000000000000000"
   }
  },
  "canaries": [
@@ -7634,6 +7656,28 @@
     "wordlist_window": 0
    },
    "error": "wordlist_window must be positive"
+  },
+  {
+   "config": {
+    "artifact_ignore_prefixes": "/static/models"
+   },
+   "error": "artifact_ignore_prefixes must be a list of paths, not one string"
+  },
+  {
+   "config": {
+    "artifact_ignore_prefixes": [
+     "/"
+    ]
+   },
+   "error": "artifact_ignore_prefixes: '/' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
+    "artifact_ignore_prefixes": [
+     "static/models"
+    ]
+   },
+   "error": "artifact_ignore_prefixes: 'static/models' must start with '/' and name a path below it"
   },
   {
    "config": {
@@ -15143,6 +15187,5119 @@
       "hits": [],
       "score": 0
      }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_listing_is_a_hard_signal#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_listing_is_a_hard_signal#2",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_listing_is_a_hard_signal#3",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_listing_is_a_hard_signal#4",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_listing_is_a_hard_signal#5",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_listing_is_a_hard_signal#6",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/debug/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/debug/",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 59.861530592,
+      "retry_after": 157
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal#2",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 59.861530592,
+      "retry_after": 157
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal#3",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 59.861530592,
+      "retry_after": 157
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal#4",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 59.861530592,
+      "retry_after": 157
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal#5",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 59.861530592,
+      "retry_after": 157
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_page_that_makes_a_browser_ask_gets_no_one_scored#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 404,
+      "induced": true
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 404,
+      "induced": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_a_site_that_serves_them_opts_out_by_prefix#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true,
+    "artifact_ignore_prefixes": [
+     "/static/models",
+     "/ml/"
+    ]
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 404
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 404
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/v2/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/v2/",
+      "status": 404
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/ml/model.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/ml/model.pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/ml/__pycache__/train.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/ml/__pycache__/train.cpython-312.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models-old/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models-old/churn_model.joblib",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_lookalikes_are_not_artifacts#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/x.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/x.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/sub/x.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/sub/x.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/a.pkl.gz",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/a.pkl.gz",
+      "status": 404
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/models.pkl/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/models.pkl/",
+      "status": 404
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/pickle",
+      "status": 404
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/crontab.txt",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/crontab.txt",
+      "status": 404
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11",
+      "status": 404
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backups/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backups/",
+      "status": 404
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/backup/",
+      "status": 404
+     }
+    },
+    {
+     "at": 22,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/model/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 22,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/model/",
+      "status": 404
+     }
+    },
+    {
+     "at": 24,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/chair.glb",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 24,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/chair.glb",
+      "status": 404
+     }
+    },
+    {
+     "at": 26,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/joblib/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 26,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/joblib/",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_monitor_mode_counts_every_hit_and_stops_nothing#1",
+   "config": {
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 59.861530592,
+      "retry_after": 157
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "expect_blocklist": [
+      "203.0.113.180"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_off_by_default#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 404
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 404
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 404
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 404
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 404
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 404
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 404
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 200
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 200
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 200
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 200
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 200
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 200
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 200
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 200
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 200
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#2",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 204
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 204
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 204
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 204
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 204
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 204
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 204
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 204
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 204
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 204
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#3",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 206
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 206
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 206
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 206
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 206
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 206
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 206
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 206
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 206
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 206
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#4",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 301
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 301
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 301
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 301
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 301
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 301
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 301
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 301
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 301
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 301
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#5",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 302
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 302
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 302
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 302
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 302
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 302
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 302
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 302
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 302
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 302
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#6",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 304
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 304
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 304
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 304
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 304
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 304
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 304
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 304
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 304
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 304
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#7",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 401
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 401
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 401
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 401
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 401
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 401
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 401
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 401
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 401
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 401
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#8",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 403
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 403
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 403
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 403
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 403
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 403
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 403
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 403
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 403
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 403
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#9",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 405
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 405
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 405
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 405
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 405
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 405
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 405
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 405
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 405
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 405
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#10",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 410
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 410
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 410
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 410
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 410
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 410
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 410
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 410
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 410
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 410
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#11",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 500
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 500
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 500
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 500
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 500
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 500
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 500
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 500
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 500
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 500
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_only_a_404_counts#12",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 503
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/exports/celery_result.pickle",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/exports/celery_result.pickle",
+      "status": 503
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/churn_model.joblib",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/churn_model.joblib",
+      "status": 503
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/app/__pycache__/views.cpython-312.pyc",
+      "status": 503
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/__pycache__/settings.cpython-311.opt-1.pyc",
+      "status": 503
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 503
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup",
+      "status": 503
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models/",
+      "status": 503
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/static/models",
+      "status": 503
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/2026-11/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/2026-11/",
+      "status": 503
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_the_walk_robots_txt_invites_is_stopped_by_its_second_find#1",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/robots.txt",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/robots.txt",
+      "status": 200
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 404
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/session_store.pkl",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 39.907687061
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/session_store.pkl",
+      "status": 404
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 99.677117756,
+      "retry_after": 599
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArtifactProbes/test_the_walk_robots_txt_invites_is_stopped_by_its_second_find#2",
+   "config": {
+    "mode": "enforce",
+    "artifact_probes": true
+   },
+   "steps": [
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/robots.txt",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/robots.txt",
+      "status": 200
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/backup/",
+      "status": 404
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/debug/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 39.907687061
+     }
+    },
+    {
+     "at": 6,
+     "observe": {
+      "ip": "203.0.113.180",
+      "path": "/debug/",
+      "status": 404
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.180",
+      "method": "GET",
+      "path": "/static/models/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 8,
+     "expect_blocklist": [
+      "203.0.113.180"
+     ]
     }
    ]
   },

@@ -15,6 +15,8 @@ module.exports = {
   SENSITIVE_PATHS: compile(P.sensitive_paths),
   MISSING_SENSITIVE: compile(P.missing_sensitive),
   RECON_PATHS: compile(P.recon_paths),
+  SERIALIZED_ARTIFACT: compile(P.serialized_artifact),
+  ARTIFACT_LISTING: compile(P.artifact_listing),
   PAYLOADS: P.payloads.map(([src, label]) => [compile(src), label]),
   OOB: P.oob.map(([src, label]) => [compile(src), label]),
   ODD_METHODS: new Set(P.odd_methods),

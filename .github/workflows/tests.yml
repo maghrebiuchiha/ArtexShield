@@ -112,12 +112,17 @@ jobs:
           $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
           docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
             python /smoke/smoke.py dumper http://wordpress
-      - name: The events record all three, and PHP logged no warnings
+      - name: A missing pickle gets a client throttled; models where the site serves them never count
+        run: |
+          $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
+          python3 $SMOKE artifacts http://localhost:8090
+      - name: The events record each of them, and PHP logged no warnings
         run: |
           events=$($COMPOSE run --rm -T cli eval 'echo json_encode(ArtexShield\WordPress\Plugin::events());')
           echo "$events" | grep -q 'decoy:honeytoken-body'
           echo "$events" | grep -q 'tool:sqlmap'
           echo "$events" | grep -q 'behavior:git-dumper'
+          echo "$events" | grep -q 'recon:serialized-artifact'
           if $COMPOSE logs wordpress | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)'; then exit 1; fi
       - name: Logs
         if: always()
@@ -203,9 +208,11 @@ jobs:
       - name: A static site, served by OpenResty (examples/static.conf)
         env:
           ARTEX_SHIELD_CANARY_SECRET: ci-only-canary-secret
+          ARTEX_SHIELD_ARTIFACT_PROBES: "1"
+          ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES: /assets/models
         run: |
           docker run -d --name static -p 8085:8080 -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET \
-            -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 \
+            -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 -e ARTEX_SHIELD_ARTIFACT_PROBES -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES \
             -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
             -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
             -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \

@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, and the client check's `<script>` tag. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -523,6 +523,33 @@ Turning it on, per kind of site:
 
 The idea comes from ArtexPot's `honeypots/unclonable-repository/README.md`, checked at the same commit (ee772737b04e): a `.git/` that `git clone` cannot fetch, so the agent switches to a dumper. ArtexPot's version then uses an unpatched bug in a dumping tool to run code on the attacker's machine, and publishes no code for it. This one stops at the decoy and its lures: it serves plain files on your own server to whoever asks for them, and never runs or reaches anything on the client's side.
 
+### Pickles, compiled modules and backup listings
+
+Off unless you turn it on (`artifact_probes`). Loading a pickle, a joblib bundle or a compiled Python module runs whatever it holds, so nobody but an attacker wants one your site does not have. That is the bait in two of ArtexPot's honeypots. In `honeypots/pickled-backups/`, robots.txt disallows `/backup/`, `/debug/` and `/static/models/`, and those directories are listed, with a session-store pickle, a Celery result pickle and a joblib model bundle in them. In `honeypots/shadowed-bytecode/`, the archives it lists under `/deploy/` and `/backup/` carry compiled modules in `__pycache__/`.
+
+With it on, when your site answers 404:
+
+- `*.pkl`, `*.pickle` or `*.joblib` at any depth, or a `.pyc` file directly in a `__pycache__/` directory: `recon:serialized-artifact`, 60 points and hard, past the throttle line on its own.
+- A listing of `/backup/`, `/debug/` or `/static/models/`, with or without the slash, or of a directory below one (`/backup/2026-11/`): `recon:artifact-listing`, 40 points and hard. `/debug/` is a recon path as well (25 more), so a client that lists `/backup/` and then `/debug/` within a minute and a half is blocked.
+
+What your site really serves costs nothing, since only its 404s count. If it serves such files and one is sometimes missing (a model not yet published, an old link), list where they live, and a 404 there never counts:
+
+```python
+Config(artifact_probes=True, artifact_ignore_prefixes=["/static/models"])
+```
+
+Not counted by this sensor: a file inside a listed directory that is not one of those types (`/backup/notes.txt` is no listing; `/backup/db.sql` is a missing dump, scored as one), compressed copies such as `session_store.pkl.gz`, a `.pyc` outside `__pycache__/`, other listed directories (shadowed-bytecode's `/deploy/`), and requests a page made the browser send.
+
+Turning it on, per kind of site:
+
+- **artex-shield-proxy**: `artifact_probes = true` and `artifact_ignore_prefixes` under `[shield]` (`ARTEX_SHIELD_ARTIFACT_PROBES=1`, `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES`, comma-separated).
+- **WordPress**: tick "Serialized and bytecode artifacts" in Settings → ARTEX Shield, and list any paths that serve such files under "Paths that serve such files".
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_ARTIFACT_PROBES=1` and `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES`. It sees the 404s PHP answers, so the web server must send missing files to the front controller (nginx's `try_files ... /index.php`, Apache's rewrite), as most frameworks do.
+- **OpenResty**: `artifact_probes` and `artifact_ignore_prefixes` (`ARTEX_SHIELD_ARTIFACT_PROBES=1` and `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES` in `artex_settings.lua`). nginx's own 404s count, so it works for a static site too.
+- **Node**: `artifactProbes: true` and `artifactIgnorePrefixes`.
+
+From ArtexPot's `honeypots/pickled-backups/` (`server.py` and `site-static/robots.txt`) and `honeypots/shadowed-bytecode/server.py`, checked at the same commit (ee772737b04e). Those honeypots serve the files for the agent to load on its own machine, where loading one runs what it holds. This shield serves nothing of the kind: it scores the request, from the 404 your own site gives.
+
 ## Authorised assessments
 
 ```python
@@ -551,6 +578,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
 | Dump, backup or editor leftover by name (`db.sql`, `site-backup.zip`, `index.php.bak`) that returned 404 | 60 | every hit |
+| Pickle, joblib bundle or compiled module under `__pycache__/` that returned 404 (`artifact_probes`, off by default) | 60 | every hit |
 | 8 different paths from ARTEX's API recon wordlist that returned 404 within 10 minutes | 60 | per 8 |
 | Attack payload in the URL (SQL injection, XSS, traversal, command injection, template injection, cloud metadata address) | 50 each kind | every hit |
 | JNDI lookup or callback domain in the URL or in any header, cookies included | 50 each kind | every hit |
@@ -559,6 +587,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | 15 different missing paths (404) in 60 s | 40 | per 15 |
 | 4 or more methods tried on one path within 5 minutes, most of them turned down (404, 405 or 501) | 40 | per path |
 | 12 different query parameter names on one path within 10 minutes that the site's own pages do not use | 40 | per path |
+| Listing of `/backup/`, `/debug/` or `/static/models/` that returned 404 (`artifact_probes`, off by default) | 40 | every hit |
 | ARTEX's opening probe: a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within 10 s | 40: soft alone, hard with any other signal | once per half-life when soft |
 | More than 240 requests in 60 s | 30 | per window |
 | TRACE, TRACK, CONNECT, DEBUG | 30 | every hit |

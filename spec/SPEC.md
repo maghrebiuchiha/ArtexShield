@@ -66,7 +66,8 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
 | `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | `git_dumper_window` | 0 s (off) |
-| `git_decoy_secret` | none (off; `""` is off too; see "Decoy repository") | | |
+| `git_decoy_secret` | none (off; `""` is off too; see "Decoy repository") | `artifact_probes` | false |
+| `artifact_ignore_prefixes` | `[]` (see "After the app answers") | | |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
@@ -120,6 +121,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 **After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
 
 - `recon:probe-404` (25) and the missing dump or backup names (`decoy:sensitive-file-probe`, 60) score on every hit.
+- With `artifact_probes` on, a path not under `artifact_ignore_prefixes` (whole segments, as for `exempt_paths`) scores on every hit: `recon:serialized-artifact` (60) when the normalised path matches `serialized_artifact` in `patterns.json` (a name ending in `.pkl`, `.pickle` or `.joblib`, or a `.pyc` file directly in a `__pycache__/` directory), otherwise `recon:artifact-listing` (40) when it matches `artifact_listing` (`/backup`, `/debug` or `/static/models`, alone or followed by `/` and directories, each ending in `/`). A `/debug/` 404 is also a `recon:probe-404`.
 - A path counts toward enumeration only the first time it is missing for this client, and again after a `half_life` without asking for it. Paths under `enum_ignore_prefixes` or with `enum_ignore_extensions` never count. 15 counted paths within 60 s add `behavior:path-enumeration` (40) and reset the count.
 - Each counted path beyond `slow_enum_budget` within `slow_enum_window` adds `behavior:slow-enumeration` (10).
 - A normalised path that is exactly one of `wordlist_paths` in `patterns.json` (ARTEX's API recon wordlist, less `/`, `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt`), and is not under `enum_ignore_prefixes` or with an `enum_ignore_extensions` extension, is remembered once for this client with the time it was first missing. Entries older than `wordlist_window` are forgotten first. When `wordlist_threshold` different ones are remembered, `artex:api-wordlist` (60) is added and they are all forgotten. This is independent of the enumeration count above: the same 404 can feed both. A block does not clear them. `wordlist_threshold` 0 turns it off.
@@ -173,6 +175,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `artex:*`, `tool:*` User-Agent signatures (`hard_ua` in `patterns.json`) | 100 | hard |
 | `decoy:sensitive-file-probe` (dotfiles and keys on sight; dumps and backups on a 404) | 60 | hard |
 | `artex:api-wordlist` (`wordlist_threshold` paths from ARTEX's API wordlist missing within `wordlist_window`) | 60 | hard, from 404s |
+| `recon:serialized-artifact` (with `artifact_probes`: a pickle, a joblib bundle, or a compiled module under `__pycache__/`) | 60 | hard, from 404s |
 | `payload:sqli` `payload:xss` `payload:traversal` `payload:cmdi` `payload:ssti` `payload:ssrf-metadata` | 50 each | hard, URL only |
 | `payload:jndi` `payload:oob-callback` | 50 each | hard, URL and every header value |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
@@ -182,6 +185,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `behavior:path-enumeration` | 40 | hard, from 404s |
 | `behavior:method-matrix` (`method_matrix_threshold` methods tried on one path, most turned down) | 40 | hard, from answers |
 | `behavior:parameter-guessing` (`param_guess_threshold` names on one path that the site's pages do not use) | 40 | hard |
+| `recon:artifact-listing` (with `artifact_probes`: a listing of `/backup/`, `/debug/` or `/static/models/`, or of a directory below one) | 40 | hard, from 404s |
 | `behavior:git-dumper` (two of `.git/`, `.git/HEAD`, `.git/config`, `.git/index` and `.git/objects/...` within `git_dumper_window`) | 100 | hard |
 | `artex:opening-probe` (a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within `opening_probe_window`) | 40 | soft alone, hard with any other signal |
 | `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |

@@ -144,6 +144,7 @@ class Shield {
     this.exempt = this.cfg.exemptPaths;
     this.enumSkip = this.cfg.enumIgnorePrefixes;
     this.enumSkipExt = new Set(this.cfg.enumIgnoreExtensions.map((e) => String(e).toLowerCase().replace(/^\.+/, "")));
+    this.artifactSkip = this.cfg.artifactIgnorePrefixes;
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
     // Honeytokens in the order they are looked for: lure values first, by code
     // point (UTF-8 byte order), so a request with two names the same place in
@@ -320,6 +321,11 @@ class Shield {
     if (missing && S.RECON_PATHS.test(npath)) hits.push(["recon:probe-404", 25, false]);
     if (missing && S.MISSING_SENSITIVE.test(npath) && !S.SENSITIVE_PATHS.test(npath)) {
       hits.push(["decoy:sensitive-file-probe", 60, false]);
+    }
+    // Pickles, joblib bundles, compiled modules, and listings of where they are kept.
+    if (missing && cfg.artifactProbes && !under(path, this.artifactSkip)) {
+      if (S.SERIALIZED_ARTIFACT.test(npath)) hits.push(["recon:serialized-artifact", 60, false]);
+      else if (S.ARTIFACT_LISTING.test(npath)) hits.push(["recon:artifact-listing", 40, false]);
     }
     const guess = missing && !under(path, this.enumSkip) && !this.enumSkipExt.has(extension(npath));
     const t = this.tracks.get(key);

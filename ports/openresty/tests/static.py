@@ -5,11 +5,13 @@ missing files must reach the shield as an app's would.
     docker run -d --name static -p 8085:8080 \\
       -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret \\
       -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 \\
+      -e ARTEX_SHIELD_ARTIFACT_PROBES=1 -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models \\
       -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \\
       -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \\
       -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \\
       -v "$PWD/ports/openresty/tests/static-site:/var/www/site:ro" openresty/openresty:1.27.1.2-bookworm-fat
-    ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret python3 ports/openresty/tests/static.py http://127.0.0.1:8085
+    ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret ARTEX_SHIELD_ARTIFACT_PROBES=1 \\
+      ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models python3 ports/openresty/tests/static.py http://127.0.0.1:8085
 
 Visitors' addresses travel in X-Forwarded-For from Docker's bridge, which
 the container trusts. Standard library only; the canary paths come from the
@@ -17,6 +19,7 @@ Python reference in src/. Exits 1 on any failure.
 """
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -26,6 +29,8 @@ from artex_shield import make_canaries, make_debug_build  # noqa: E402
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8085").rstrip("/")
 SECRET = os.environ.get("ARTEX_SHIELD_CANARY_SECRET", "")
+ARTIFACTS = os.environ.get("ARTEX_SHIELD_ARTIFACT_PROBES", "") in ("1", "true", "yes")
+SERVED = (os.environ.get("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES", "").replace(",", " ").split() or [""])[0]
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
 failures = []
@@ -75,6 +80,27 @@ if canaries:
     status, _, body = fetch(make_debug_build(SECRET), "203.0.113.31")
     expect(f"the decoy debug build is a block ({status})",
            status == 403 and body.startswith("Request blocked. Reference: "))
+
+expect("artifact probes were turned on, with a path where the site serves such files", ARTIFACTS and bool(SERVED))
+if ARTIFACTS and SERVED:
+    status = fetch(SERVED + "/churn_model.joblib", "203.0.113.50")[0]
+    time.sleep(0.2)                     # the statuses go back to the shield in a timer after each response
+    after = fetch("/", "203.0.113.50")[0]
+    expect(f"a missing model under {SERVED}, where the site serves them, costs nothing ({status}, then {after})",
+           status == 404 and after == 200)
+    codes = [fetch(path, "203.0.113.51")[0] for path in ("/backup/", "/debug/")]
+    time.sleep(0.2)
+    status, _, body = fetch("/", "203.0.113.51")
+    expect(f"listings of /backup/ and /debug/, answered by nginx's own 404s, get the client blocked ({codes}, then "
+           f"{status})", codes == [404, 404] and status == 403 and body.startswith("Request blocked. Reference: "), body)
+    # One missing pickle or compiled module is 60 points: the client's next request is throttled, not served.
+    for ip, path in (("203.0.113.52", "/backup/session_store.pkl"),
+                     ("203.0.113.53", "/app/__pycache__/views.cpython-312.pyc")):
+        code = fetch(path, ip)[0]
+        time.sleep(0.2)
+        status, _, body = fetch("/", ip)
+        expect(f"{path}, answered by nginx's own 404, gets the client throttled ({code}, then {status})",
+               code == 404 and status == 429 and body.startswith("Too many requests. Reference: "), body)
 
 status, _, body = fetch("/", "203.0.113.40", {"User-Agent": "sqlmap/1.8.4#stable"})
 expect(f"a scanner gets no page ({status})", status == 403 and "A static site" not in body)

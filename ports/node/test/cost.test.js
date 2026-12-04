@@ -32,7 +32,7 @@ test("every pattern scans in linear time", () => {
   for (const [rx, , label] of S.SOFT_UA) patterns.push([`SOFT_UA ${label}`, rx]);
   for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) patterns.push([label, rx]);
   for (const name of ["ASSESSMENT_UA", "BROWSER_UA", "CRAWLER_UA", "SENSITIVE_PATHS", "MISSING_SENSITIVE",
-    "RECON_PATHS", "CACHE_BUSTER_NAME", "SEARCH_PATH"]) {
+    "RECON_PATHS", "CACHE_BUSTER_NAME", "SEARCH_PATH", "SERIALIZED_ARTIFACT", "ARTIFACT_LISTING"]) {
     patterns.push([name, S[name]]);
   }
   assert.ok(patterns.length >= 26);
@@ -41,7 +41,8 @@ test("every pattern scans in linear time", () => {
     "' and '1", "' or 1 ", "union select ", "1 union select ", "sleep(", "<iframe ", "<x onclick=",
     "1", "mozilla/5.0 ", "ARTEX-Assessment/1 ", "union ", "union all ",
     "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
-    "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/", "é", "ı", " "];
+    "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
+    ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "é", "ı", " "];
   const slow = [];
   for (const [name, rx] of patterns) {
     for (const atom of atoms) {

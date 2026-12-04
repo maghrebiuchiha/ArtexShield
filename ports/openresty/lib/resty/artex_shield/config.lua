@@ -70,6 +70,14 @@ local DEFAULTS = {
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
     lure_tokens = {},
+    -- Serialized and bytecode artifact probes, off unless true. A 404 for a
+    -- pickle, a joblib bundle or a compiled module under __pycache__/ (*.pkl,
+    -- *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for a
+    -- listing of /backup/, /debug/ or /static/models/ (or of a directory below
+    -- one) scores 40, both hard. A site that really serves such files lists
+    -- where in artifact_ignore_prefixes: 404s there never count.
+    artifact_probes = false,
+    artifact_ignore_prefixes = list(),
     -- git-dumper and the like: two of /.git/ (git-dumper's listing check),
     -- /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
     -- within this many seconds score 100, a hard signal, on the second
@@ -234,6 +242,7 @@ function _M.make(options)
     end
     c.exempt_paths = prefixes(c.exempt_paths, "exempt_paths")
     c.enum_ignore_prefixes = prefixes(c.enum_ignore_prefixes, "enum_ignore_prefixes")
+    c.artifact_ignore_prefixes = prefixes(c.artifact_ignore_prefixes, "artifact_ignore_prefixes")
     local lures = c.lure_tokens
     if type(lures) ~= "table" then
         fail("lure_tokens must map each planted value to its place (decoys.lure_tokens(decoys.lures(...)))")
@@ -347,7 +356,7 @@ function _M.make(options)
             ["end"] = seconds(e["end"])}
     end
     c.engagements = engagements
-    for _, name in ipairs({"score_induced", "client_check"}) do
+    for _, name in ipairs({"score_induced", "client_check", "artifact_probes"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

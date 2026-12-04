@@ -331,6 +331,14 @@ final class Shield
             && !Signatures::search($sig['sensitive_paths'], $npath)) {
             $hits[] = ['decoy:sensitive-file-probe', 60.0, false];
         }
+        // Pickles, joblib bundles, compiled modules, and listings of where they are kept.
+        if ($missing && $cfg['artifact_probes'] && !Util::under($path, $cfg['artifact_ignore_prefixes'])) {
+            if (Signatures::search($sig['serialized_artifact'], $npath)) {
+                $hits[] = ['recon:serialized-artifact', 60.0, false];
+            } elseif (Signatures::search($sig['artifact_listing'], $npath)) {
+                $hits[] = ['recon:artifact-listing', 40.0, false];
+            }
+        }
         $guess = $missing && !Util::under($path, $cfg['enum_ignore_prefixes'])
             && !isset($this->enumSkipExt[Util::extension($npath)]);
         $t = $this->existing($key);

@@ -20,14 +20,15 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
   - with the client check on, its `<script>` tag in the head.
 - **The client check's endpoints** (`/_artex/check.js` and `/_artex/check`) are answered by the plugin.
 - **Repository dumpers** (off by default): with "Repository dumpers" ticked, a client that asks for two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within an hour is blocked. With "Decoy .git/" ticked, the plugin answers `/.git/` with a fake repository of plain text files holding lure credentials, even to a blocked client, and WordPress never handles it. Both need the web server to hand `/.git/` to WordPress: Apache with WordPress's own `.htaccess` does when there is no `.git/` on disk. See "Repository dumpers" in the main README.
+- **Serialized and bytecode artifacts** (off by default): with it ticked, a "not found" for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is a hard signal. Paths listed under "Paths that serve such files" never count. See "Pickles, compiled modules and backup listings" in the main README.
 - **Honeytokens in bodies.** With honeytokens on, the first 64 KiB of a request body is read for them. PHP keeps `php://input` readable, so WordPress still gets the whole body. A multipart form never reaches `php://input` (PHP parses it into `$_POST`), so its fields are read instead.
 
 **Settings → ARTEX Shield** covers:
 
 - the mode (monitor, the default, or enforce);
 - the secret;
-- the decoy, honeytoken, lure, repository-dumper, decoy `.git/` and client-check switches;
-- trusted proxies, the allowlist and exempt paths, one per line, each checked before it is saved;
+- the decoy, honeytoken, lure, repository-dumper, decoy `.git/`, artifact and client-check switches;
+- trusted proxies, the allowlist, exempt paths and the paths that serve artifacts, one per line, each checked before it is saved;
 - where state is kept.
 
 The page also lists what is blocked now, with an Unblock button for each entry, and the last 25 events. Every event also goes to the PHP error log as one JSON line.
@@ -78,6 +79,8 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | `ARTEX_SHIELD_LURE_CONFIG_PATH` | where it serves it; `/config/production.yml` by default |
 | `ARTEX_SHIELD_GIT_DUMPER` | `1` to block a client that asks for two of the `.git/` files a dumper fetches first, within an hour |
 | `ARTEX_SHIELD_GIT_DECOY` | `1` to answer `/.git/` with the decoy repository (with the secret) |
+| `ARTEX_SHIELD_ARTIFACT_PROBES` | `1` to make a 404 for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, a hard signal |
+| `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES` | where the site really serves such files, separated by commas or spaces: its 404s there never count |
 | `ARTEX_SHIELD_DATA_DIR` | where scores and blocks are kept, shared by every PHP worker; by default a directory in the system's temporary directory |
 
 PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_SHIELD_MODE] = enforce` line per variable in the pool.
@@ -92,6 +95,7 @@ PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_S
 
 - With a front controller (Laravel, Symfony, Drupal, most frameworks), that is every request. Files the web server serves itself never reach PHP, so their 404s are not counted.
 - The client check's script ends in `.js`, the decoy debug build in `.zip` and the fake config in `.yml`, so they need a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does. Where the web server answers a missing file itself, fetching the decoy is a plain 404 and blocks no one; the canaries, which have no extension, still work.
+- The artifact sensor counts only the 404s PHP answers, so a missing `.pkl` or `.pyc` the web server answers itself goes unseen, as above.
 - The repository-dumper sensor and the decoy `.git/` see `/.git/` only if it reaches PHP the same way. Many nginx setups deny dot-paths before PHP is asked (`location ~ /\. { deny all; }`); with such a rule, `/.git/` gets nginx's own 403 and neither option sees it.
 
 **What to plant.** Print it with the same secret:

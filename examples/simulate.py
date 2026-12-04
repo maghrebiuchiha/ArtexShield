@@ -53,7 +53,10 @@ DOWNLOADS = ["/downloads/price-list.pdf", "/downloads/brochure-2026.pdf", "/down
              "/downloads/installer-2.4.1.zip", "/downloads/terms.docx", "/downloads/employee-handbook.zip",
              "/downloads/feedback-form-2026.zip", "/exports/customer-database.zip", "/downloads/release-notes.old",
              "/downloads/site-backup-tool.tar"]
-SITE = set(PAGES) | set(DOWNLOADS)
+# The site's own machine-learning models, which it really serves. It lists
+# /static/models in artifact_ignore_prefixes, so a 404 there never counts.
+MODELS = ["/static/models/churn_model.joblib", "/static/models/recommender.pkl"]
+SITE = set(PAGES) | set(DOWNLOADS) | set(MODELS)
 # A decoy download, planted in robots.txt, an HTML comment and /static/app.js
 # (robots_txt_block, debug_build_html, debug_build_js). Nothing links to it.
 BUILD = make_debug_build("demo-secret")
@@ -450,6 +453,24 @@ def git_lure_replay(shield, clock):
     return results
 
 
+def artifact_hunt(shield, clock, ip="203.0.113.27"):
+    """Campaign: a twelfth address takes the bait ArtexPot's pickled-backups
+    and shadowed-bytecode honeypots set: it reads robots.txt, lists the
+    directories it disallows, and asks for pickles and compiled modules. This
+    site has none of those, and its own models are opted out. Returns the
+    answers, the signals and the answer to its next page."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    paths = ["/backup/", "/backup/session_store.pkl", "/debug/", "/app/__pycache__/settings.cpython-312.pyc",
+             "/static/models/"]
+    log, answers = [], []
+    with signals_of(shield, ip) as signals:
+        answers.append(send(shield, clock, ip, "/robots.txt", agent, gap=1.0, answer=200))
+        for path in paths:
+            answers.append(send(shield, clock, ip, path, agent, gap=1.5, log=log, who="artifacts"))
+        after = send(shield, clock, ip, "/", agent, gap=5.0)
+    return answers, sorted(signals), after
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -592,6 +613,12 @@ def awkward(shield, clock, tally, canaries, rng):
             query = "&".join(f"{f}=x" for f in rng.sample(filters, rng.randint(2, 6)))
             tally.count(kind, send(shield, clock, ip, "/api/items", SCRIPT, query=query, gap=rng.uniform(5, 30)))
 
+    for copy in range(2):    # a model server syncing the site's models, and asking for next month's before it is out
+        kind, ip = "model sync, 404s opted out", f"198.19.39.{copy + 1}"
+        tally.client(kind)
+        poll(shield, clock, tally, kind, ip, SCRIPT, MODELS + ["/static/models/churn_model-2027-01.joblib",
+                                                             "/static/models/"], 120.0, 3)
+
     for copy in range(2):    # a link checker that names itself: the home page, then HEAD on each link on it
         kind, ip = "link checker, HEAD", f"198.19.38.{copy + 1}"
         tally.client(kind)
@@ -620,7 +647,8 @@ def awkward(shield, clock, tally, canaries, rng):
     # visitors' own browsing, before and after, must not be touched.
     bait = [(canaries[0], ""), (canaries[1], ""), ("/.env", ""), ("/search", "q=<script>alert(1)</script>"),
             ("/api/items", "id=1' UNION SELECT null--"), ("/db-backup.sql", ""),
-            ("/admin", ""), ("/wp-login.php", ""), ("/phpmyadmin/", ""), ("/actuator/env", "")]
+            ("/admin", ""), ("/wp-login.php", ""), ("/phpmyadmin/", ""), ("/actuator/env", ""), ("/backup/", ""),
+            ("/backup/session_store.pkl", ""), ("/app/__pycache__/settings.cpython-312.pyc", "")]
     bait += [(f"/x-{i}", "") for i in range(40)]
     bait += [("/api/items", "api_key=" + TOKENS.api_keys[0])]        # a planted key, in an <img> URL
     for copy in range(5):
@@ -732,7 +760,8 @@ def main():
     canaries = make_canaries("demo-secret")
     shield = Shield(Config(mode="enforce", canary_paths=canaries, debug_build_paths=[BUILD], honeytokens=TOKENS,
                            lure_tokens=lure_tokens(LURES), client_check=True, client_check_secret="demo-secret",
-                           git_dumper_window=3600, git_decoy_secret="demo-secret"),
+                           git_dumper_window=3600, git_decoy_secret="demo-secret", artifact_probes=True,
+                           artifact_ignore_prefixes=["/static/models"]),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -774,6 +803,10 @@ def main():
           f"{' '.join(map(str, answers))}; signals {', '.join(signals)}; its next page: {after}")
     for how, status, hits in git_lure_replay(shield, clock):
         print(f"lure replay, {how}: {status} on the first request ({hits})")
+    answers, signals, after = artifact_hunt(shield, clock)
+    print(f"a twelfth address reads robots.txt ({answers[0]}), then asks for /backup/, a pickle in it, /debug/, a "
+          f"compiled module and /static/models/: {' '.join(map(str, answers[1:]))}; signals {', '.join(signals)}; "
+          f"its next page: {after}")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

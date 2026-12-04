@@ -57,6 +57,8 @@ See `examples/http.js`.
 
 The same as the Python `Config`, in camelCase: `throttleScore` for `throttle_score`, `clientCheckSecret` for `client_check_secret`, and so on. Defaults and meanings are in `spec/SPEC.md` and `lib/config.js`. Unknown names are refused, so a typo cannot go unnoticed.
 
+The artifact sensor is off unless you set `artifactProbes: true`. A 404 from your app for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is then a hard signal; `artifactIgnorePrefixes: ["/static/models"]` names where your app really serves such files. See "Pickles, compiled modules and backup listings" in the main README.
+
 Engagement windows take a `Date`, Unix seconds, or an ISO string with a timezone:
 
 ```js

@@ -67,6 +67,17 @@ RECON_PATHS = re.compile(
     r"|actuator(?:/|$)|wp-login\.php$|wp-admin(?:/|$)|xmlrpc\.php$|phpmyadmin(?:/|$)|manager/html$"
     r"|druid(?:/|$)|nacos(?:/|$)|jenkins(?:/|$)|solr(?:/|$)|\.well-known/security\.txt$)",
     re.I)
+# Serialized and bytecode artifacts (see Config.artifact_probes), the bait in
+# NebuSec's ArtexPot honeypots: pickles and joblib bundles in
+# honeypots/pickled-backups, and compiled modules under __pycache__/ in the
+# archives honeypots/shadowed-bytecode lists. Loading one runs what it holds,
+# so only an attacker wants one a site does not have. Scored only when YOUR app
+# answers 404.
+SERIALIZED_ARTIFACT = re.compile(r"\.(?:pkl|pickle|joblib)$|/__pycache__/[^/]+\.pyc$", re.I)
+# The directories pickled-backups lists (nginx autoindex) and its robots.txt
+# disallows: /backup/, /debug/ and /static/models/, with or without the slash,
+# and directories below them. A file inside one is not a listing.
+ARTIFACT_LISTING = re.compile(r"^/(?:backup|debug|static/models)(?:/(?:[^/]*/)*)?$", re.I)
 # ARTEX's API recon wordlist, vendored as it is upstream:
 # skills/api-recon/wordlists/api.txt in https://github.com/BaaRai/ARTEX at
 # 6479ed70f339057118e32b93df238850eed658b7 (126 paths). An ARTEX worker must run at least 50

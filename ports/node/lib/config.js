@@ -66,6 +66,14 @@ const DEFAULTS = {
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
   lureTokens: {},
+  // Serialized and bytecode artifact probes, off unless true. A 404 for a
+  // pickle, a joblib bundle or a compiled module under __pycache__/ (*.pkl,
+  // *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for a listing
+  // of /backup/, /debug/ or /static/models/ (or of a directory below one)
+  // scores 40, both hard. A site that really serves such files lists where in
+  // artifactIgnorePrefixes: 404s there never count.
+  artifactProbes: false,
+  artifactIgnorePrefixes: [],
   // git-dumper and the like: two of /.git/ (git-dumper's listing check),
   // /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
   // within this many seconds score 100, a hard signal, on the second request.
@@ -123,6 +131,7 @@ function makeConfig(options = {}) {
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
+  c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");
   }

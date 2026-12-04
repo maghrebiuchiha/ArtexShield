@@ -31,6 +31,9 @@ services:
       # Repository dumpers (seconds; 3600 is reasonable) and the decoy .git/ (another secret): off unless set.
       ARTEX_SHIELD_GIT_DUMPER_WINDOW: ${ARTEX_SHIELD_GIT_DUMPER_WINDOW:-}
       ARTEX_SHIELD_GIT_DECOY_SECRET: ${ARTEX_SHIELD_GIT_DECOY_SECRET:-}
+      # Serialized and bytecode artifacts (1 to turn on), and the paths where the site really serves such files.
+      ARTEX_SHIELD_ARTIFACT_PROBES: ${ARTEX_SHIELD_ARTIFACT_PROBES:-}
+      ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES: ${ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

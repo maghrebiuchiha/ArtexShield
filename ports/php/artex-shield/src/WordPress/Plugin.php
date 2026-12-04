@@ -29,6 +29,8 @@ final class Plugin
         'lures' => false,               // lure credentials, one set per place planted (off unless turned on)
         'git_dumper' => false,          // two .git/ files a dumper fetches first, within an hour: a hard signal
         'git_decoy' => false,           // answer /.git/ with an inert decoy repository holding lure credentials
+        'artifacts' => false,           // a 404 for a pickle, joblib bundle, compiled module or a listing of where they are kept: hard
+        'artifact_ignore_prefixes' => [],   // where the site really serves such files: its 404s there never count
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -90,6 +92,8 @@ final class Plugin
             'allow_cidrs' => array_values((array) $s['allow_cidrs']),
             'exempt_paths' => array_values((array) $s['exempt_paths']),
             'git_dumper_window' => $s['git_dumper'] ? 3600.0 : 0.0,
+            'artifact_probes' => (bool) $s['artifacts'],
+            'artifact_ignore_prefixes' => array_values((array) $s['artifact_ignore_prefixes']),
             'on_event' => [self::class, 'record'],
         ];
         if ($secret !== '') {

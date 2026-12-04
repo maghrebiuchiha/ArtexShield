@@ -4,6 +4,7 @@
     python3 smoke.py visitor http://localhost:8090            # in enforce mode: pages, decoys, a scanner
     python3 smoke.py replay http://wordpress HONEYTOKEN       # from another address: a planted password
     python3 smoke.py dumper http://wordpress                  # from another address: git-dumper and the decoy .git/
+    python3 smoke.py artifacts http://localhost:8090          # unblocked again: a pickle WordPress does not have
 
 Each part prints what it checks and exits 1 on the first failure. Standard library only.
 """
@@ -75,7 +76,8 @@ if PART == "admin":
     no_php_errors(page, "the settings page")
     expect("it shows the mode, the secret and the allowlists",
            all(f'name="artex_shield_settings[{f}]"' in page for f in ("mode", "secret", "trusted_proxies", "allow_cidrs", "exempt_paths",
-                                                                        "git_dumper", "git_decoy")))
+                                                                        "git_dumper", "git_decoy", "artifacts",
+                                                                        "artifact_ignore_prefixes")))
     expect("it lists the scanner's event", "tool:sqlmap" in page)
     settings_form = page.split('action="options.php"', 1)[-1].split("</form>", 1)[0]     # not the unblock forms below it
     form = dict(re.findall(r"""<input type=["']hidden["'] (?:id=["'][^"']*["'] )?name=["']([^"']+)["'] value=["']([^"']*)["']""",
@@ -85,6 +87,8 @@ if PART == "admin":
     form.update({"artex_shield_settings[mode]": "enforce", "artex_shield_settings[secret]": secret,
                  "artex_shield_settings[decoys]": "1", "artex_shield_settings[honeytokens]": "1",
                  "artex_shield_settings[git_dumper]": "1", "artex_shield_settings[git_decoy]": "1",
+                 "artex_shield_settings[artifacts]": "1",
+                 "artex_shield_settings[artifact_ignore_prefixes]": "/wp-content/uploads/models",
                  "artex_shield_settings[trusted_proxies]": "not-a-network", "artex_shield_settings[allow_cidrs]": "",
                  "artex_shield_settings[exempt_paths]": "/healthz", "artex_shield_settings[store]": "auto"})
     status, headers, page = fetch("/wp-admin/options.php", form)
@@ -128,5 +132,20 @@ elif PART == "dumper":
            status == 200 and body.startswith("[core]\n") and "@git.ops.internal/ops/site-deploy.git" in body, body[:300])
     status, _, _ = fetch("/")
     expect(f"and is blocked from the site ({status})", status == 403)
+
+elif PART == "artifacts":
+    # Apache sends missing files to WordPress, whose 404 the plugin scores (ticked in the admin part).
+    # WordPress answers these itself, so they are asked for at the address it was installed at: from
+    # inside the Docker network it would redirect each one to that address's port.
+    status, headers, _ = fetch("/wp-content/uploads/models/churn_model.joblib")
+    expect(f"a missing model under a path the site serves them from is WordPress's 404 ({status})", status == 404,
+           headers.get("Location", ""))
+    status, headers, _ = fetch("/")
+    expect(f"and costs nothing there ({status})", status == 200, headers.get("Location", ""))
+    status, headers, _ = fetch("/backup/session_store.pkl")
+    expect(f"a pickle the site does not have is WordPress's 404 too ({status})", status == 404,
+           headers.get("Location", ""))
+    status, headers, body = fetch("/")
+    expect(f"which gets the client throttled ({status})", status == 429 and "Retry-After" in headers, body[:300])
 
 print("all good")

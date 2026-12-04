@@ -229,7 +229,8 @@ function _M.get()
         end
     end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
-                           "recon_paths", "cache_buster_name", "search_path"}) do
+                           "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
+                           "artifact_listing"}) do
         c[name] = _M.compile(p[name])
     end
     for _, name in ipairs({"odd_methods", "soft_methods"}) do

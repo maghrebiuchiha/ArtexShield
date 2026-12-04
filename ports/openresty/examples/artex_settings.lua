@@ -11,6 +11,10 @@
 --                                   first, within it, are a hard signal; unset or 0: off
 --   ARTEX_SHIELD_GIT_DECOY_SECRET   another secret, to answer /.git/ with an inert decoy repository
 --                                   holding lure credentials of its own (off unless set)
+--   ARTEX_SHIELD_ARTIFACT_PROBES    1 to make a 404 for *.pkl, *.pickle, *.joblib or __pycache__/*.pyc, or for a
+--                                   listing of /backup/, /debug/ or /static/models/, a hard signal
+--   ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES  where the site really serves such files, paths separated by commas
+--                                   or spaces: its 404s there never count
 --   ARTEX_SHIELD_CLIENT_CHECK       1 to turn on the client check
 --   ARTEX_SHIELD_ADMIN_TOKEN        16 characters or more: the admin location then asks for it
 
@@ -29,6 +33,11 @@ local function set(name)
     return value and value ~= "" and value or nil
 end
 
+local function on(name)
+    local value = set(name)
+    return value == "1" or value == "true" or value == "yes"
+end
+
 function _M.from_env()
     local settings = {
         mode = set("ARTEX_SHIELD_MODE") or "monitor",
@@ -37,14 +46,15 @@ function _M.from_env()
         honeytoken_secret = set("ARTEX_SHIELD_HONEYTOKEN_SECRET"),
         lure_secret = set("ARTEX_SHIELD_LURE_SECRET"),
         git_decoy_secret = set("ARTEX_SHIELD_GIT_DECOY_SECRET"),
+        artifact_probes = on("ARTEX_SHIELD_ARTIFACT_PROBES"),
+        artifact_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES")),
         admin_token = set("ARTEX_SHIELD_ADMIN_TOKEN"),
     }
     local window = set("ARTEX_SHIELD_GIT_DUMPER_WINDOW")
     if window then
         settings.git_dumper_window = tonumber(window) or error("ARTEX_SHIELD_GIT_DUMPER_WINDOW: seconds, not " .. window, 0)
     end
-    local check = set("ARTEX_SHIELD_CLIENT_CHECK")
-    if check == "1" or check == "true" or check == "yes" then
+    if on("ARTEX_SHIELD_CLIENT_CHECK") then
         settings.client_check = true
     end
     return settings

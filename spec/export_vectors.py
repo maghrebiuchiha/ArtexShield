@@ -401,6 +401,9 @@ def patterns() -> Dict[str, Any]:
         "sensitive_paths": src(sig.SENSITIVE_PATHS),
         "missing_sensitive": src(sig.MISSING_SENSITIVE),
         "recon_paths": src(sig.RECON_PATHS),
+        # Config.artifact_probes: a pickle, joblib bundle or compiled module, and a listing of where they are kept.
+        "serialized_artifact": src(sig.SERIALIZED_ARTIFACT),
+        "artifact_listing": src(sig.ARTIFACT_LISTING),
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
         "matrix_methods": list(sig.MATRIX_METHODS),
@@ -447,6 +450,9 @@ PROBES = [
     "", " ", "\u00a0", "1\x1cunion\x1cselect\x1cnull", "' or\x1f1=1--", "1\x85union select null",
     "\x1d<script>alert(1)</script>", "x\x1ewhoami", "1700000000", "١٧٠٠", "deadBEEF01", "v1.2.3", "2.0\n", "v1",
     "/search", "/Search.php", "/api/search/", "/research", "/search\n", "/results", "/ſearch", "/find.aspx",
+    "/x.pkl", "/x.pkl\n", "/x.pkl\n\n", "/x.p\u212al", "/m.JOBLIB", "/m.joblib\r", "/app/__pycache__/v.cpython-312.pyc",
+    "/__pycache__/a/b.pyc", "/__pycache__/.pyc", "/__pycache__/x.pyc\n", "/x.pyc", "/backup", "/backup/\n", "/backup/x\n",
+    "/backup\n\n", "/bac\u212aup/", "/ſtatic/models/", "/static/models/a/", "/DEBUG/pprof/", "/backup/x.pkl.gz",
 ]
 
 
@@ -456,7 +462,8 @@ def pattern_probes() -> Dict[str, Any]:
     named += [(f"soft_ua:{label}", rx) for rx, _, label in sig.SOFT_UA]
     named += [(name, getattr(sig, name.upper())) for name in ("assessment_ua", "browser_ua", "crawler_ua",
                                                               "sensitive_paths", "missing_sensitive", "recon_paths",
-                                                              "cache_buster_name", "search_path")]
+                                                              "cache_buster_name", "search_path",
+                                                              "serialized_artifact", "artifact_listing")]
     named += [(f"payloads:{label}", rx) for rx, label in sig.PAYLOADS]
     named += [(f"oob:{label}", rx) for rx, label in sig.OOB]
     for name, rx in named:

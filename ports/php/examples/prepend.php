@@ -38,6 +38,12 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // Repository dumpers, off unless ARTEX_SHIELD_GIT_DUMPER is on: two of the
         // .git/ files a dumper fetches first, within an hour, are a hard signal.
         'git_dumper_window' => $on('GIT_DUMPER') ? 3600.0 : 0.0,
+        // Serialized and bytecode artifacts, off unless ARTEX_SHIELD_ARTIFACT_PROBES is on:
+        // a 404 for *.pkl, *.pickle, *.joblib or __pycache__/*.pyc, or for a listing of
+        // /backup/, /debug/ or /static/models/, is a hard signal. Where the site really
+        // serves such files, list it in ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES.
+        'artifact_probes' => $on('ARTIFACT_PROBES'),
+        'artifact_ignore_prefixes' => $list('ARTIFACT_IGNORE_PREFIXES'),     // e.g. /static/models
         // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them.
         'on_event' => static fn (array $event) => error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES)),
     ];

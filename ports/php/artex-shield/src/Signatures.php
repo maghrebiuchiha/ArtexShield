@@ -35,7 +35,7 @@ final class Signatures
             $c[$table] = array_map(static fn (array $r): array => [self::compile($r[0]), $r[1]], $p[$table]);
         }
         foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
-                     'cache_buster_name', 'search_path'] as $name) {
+                     'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing'] as $name) {
             $c[$name] = self::compile($p[$name]);
         }
         $c['odd_methods'] = array_flip($p['odd_methods']);

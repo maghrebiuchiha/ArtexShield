@@ -3,8 +3,9 @@ four workers in enforce mode in front of an origin that counts what reaches
 it. What the vector harness cannot show: blocks shared by every worker, the
 statuses fed back after the response (in a timer) building a block, internal
 redirects decided on once, bodies read from memory and from a temporary file,
-the fake config lure, a repository dumper and the decoy .git/, the client
-check's endpoints and the admin location.
+the fake config lure, a repository dumper and the decoy .git/, serialized
+artifacts the origin does not have, the client check's endpoints and the
+admin location.
 
     python3 ports/openresty/tests/smoke.py [http://127.0.0.1:8499]
 
@@ -230,6 +231,26 @@ seen = [e for e in events() if e.get("ip") == "203.0.113.81"]
 expect(f"the password in its .git/config, presented, is blocked ({status})", status == 403)
 expect("and the event says where it was harvested", seen and seen[0]["hits"] == ["decoy:honeytoken-body",
                                                                                     "lure:git-config"], seen)
+
+# ---- serialized artifacts: the origin's 404s, fed back --------------------------------------------
+codes = [fetch(path, "203.0.113.85")[0] for path in ("/missing/models/churn_model.joblib", "/missing/models/encoder.pkl")]
+settle()
+status = fetch("/", "203.0.113.85")[0]
+seen = [e for e in events() if e.get("ip") == "203.0.113.85"]
+expect(f"missing models under /missing/models, opted out, count for nothing ({codes}, then {status})",
+       codes == [404, 404] and status == 200 and seen == [], seen)
+# One at a time. Each file is 60, this config's throttle line, so a request checked the moment the first
+# one's 60 lands would be throttled, not scored. After the settle it has decayed just below the line.
+codes = []
+for path in ("/missing/session_store.pkl", "/missing/app/__pycache__/views.cpython-312.pyc"):
+    codes.append(fetch(path, "203.0.113.86")[0])
+    settle()
+status = fetch("/", "203.0.113.86")[0]
+seen = [e for e in events() if e.get("ip") == "203.0.113.86"]
+expect(f"a missing pickle and compiled module, fed back from any worker, get the client blocked ({codes}, then "
+       f"{status})", codes == [404, 404] and status == 403
+       and sorted(e["path"] for e in seen if "recon:serialized-artifact" in e["hits"])
+       == ["/missing/app/__pycache__/views.cpython-312.pyc", "/missing/session_store.pkl"], seen)
 
 # ---- the client check, answered by the edge ---------------------------------------------------------
 status, headers, body = fetch("/_artex/check.js", "198.51.100.60")

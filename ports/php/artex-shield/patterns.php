@@ -133,6 +133,8 @@ return array (
   'recon_paths' => '~(*LF)^/(?:adm[iI\\x{131}\\x{130}]n|debug)(?:/|$)|^/(?:console|metr[iI\\x{131}\\x{130}]cs)$|/(?:swagger(?:-u[iI\\x{131}\\x{130}])?(?:\\.json$|\\.yaml$|/|$)|openap[iI\\x{131}\\x{130}]\\.(?:json|yaml)$|(?:v[23]/)?ap[iI\\x{131}\\x{130}]-docs|graph[iI\\x{131}\\x{130}]?ql$|actuator(?:/|$)|wp-log[iI\\x{131}\\x{130}]n\\.php$|wp-adm[iI\\x{131}\\x{130}]n(?:/|$)|xmlrpc\\.php$|phpmyadm[iI\\x{131}\\x{130}]n(?:/|$)|manager/html$|dru[iI\\x{131}\\x{130}]d(?:/|$)|nacos(?:/|$)|jenk[iI\\x{131}\\x{130}]ns(?:/|$)|solr(?:/|$)|\\.well-known/secur[iI\\x{131}\\x{130}]ty\\.txt$)~iu',
   'cache_buster_name' => '~(*LF)\\A(?:\\p{Nd}+|[0-9a-f]{8,}|v?\\p{Nd}+(?:[._-]\\p{Nd}+)+)$~iu',
   'search_path' => '~(*LF)(?:^|/)(?:search|f[iI\\x{131}\\x{130}]nd|lookup|results?)(?:\\.[a-z0-9\\x{131}\\x{130}]+)?/?$~iu',
+  'serialized_artifact' => '~(*LF)\\.(?:pkl|p[iI\\x{131}\\x{130}]ckle|jobl[iI\\x{131}\\x{130}]b)$|/__pycache__/[^/]+\\.pyc$~iu',
+  'artifact_listing' => '~(*LF)^/(?:backup|debug|stat[iI\\x{131}\\x{130}]c/models)(?:/(?:[^/]*/)*)?$~iu',
   'odd_methods' => 
   array (
     'CONNECT' => 0,

@@ -882,6 +882,33 @@ class GitDecoy(ProxyTest):
         self.assertEqual(self.decisions[-1][4].hits, ["decoy:honeytoken-header", "lure:git-config"])
 
 
+class ArtifactProbes(ProxyTest):
+    config = {"mode": "enforce", "artifact_probes": True, "artifact_ignore_prefixes": ["/static/models"]}
+
+    async def test_the_sites_404s_for_pickles_and_listings_score_except_where_it_serves_them(self):
+        self.origin.status = 404
+        for path in ("/static/models/churn_model.joblib", "/static/models/"):        # opted out: never counted
+            self.assertEqual((await self.fetch(get(path))).status, 404)
+        self.assertEqual(self.shield._tracks["127.0.0.1"].score, 0)
+        self.assertEqual((await self.fetch(get("/backup/session_store.pkl"))).status, 404)   # 60
+        self.assertEqual((await self.fetch(get("/"))).status, 429)
+        self.shield.unblock("127.0.0.1")                                                    # forgets the score too
+        self.assertEqual((await self.fetch(get("/backup/"))).status, 404)                    # 40
+        self.assertEqual((await self.fetch(get("/debug/"))).status, 404)                     # 40, and 25 as a recon path
+        self.assertEqual((await self.fetch(get("/"))).status, 403)
+        self.assertEqual([req.target for req in self.origin.seen], ["/static/models/churn_model.joblib", "/static/models/",
+                                                                    "/backup/session_store.pkl", "/backup/", "/debug/"])
+
+    async def test_the_settings_are_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        s = load_settings(env=env).shield
+        self.assertEqual((s.artifact_probes, s.artifact_ignore_prefixes), (False, []))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_ARTIFACT_PROBES="1",
+                                   ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES="/static/models/, /ml")).shield
+        self.assertEqual((s.artifact_probes, s.artifact_ignore_prefixes), (True, ["/static/models/", "/ml"]))
+        self.assertRaises(ValueError, load_settings, env=dict(env, ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES="static"))
+
+
 class ClientCheck(ProxyTest):
     config = {"mode": "enforce", "client_check": True, "client_check_secret": "s", "client_check_grace": 0,
               "trusted_proxies": ["127.0.0.0/8"]}

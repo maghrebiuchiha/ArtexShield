@@ -68,6 +68,14 @@ final class Config
         // each planted value => the place it was planted. They are honeytokens
         // too; a request presenting one also gets `lure:<place>` among its hits.
         'lure_tokens' => [],
+        // Serialized and bytecode artifact probes, off unless true. A 404 for a
+        // pickle, a joblib bundle or a compiled module under __pycache__/ (*.pkl,
+        // *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for a listing
+        // of /backup/, /debug/ or /static/models/ (or of a directory below one)
+        // scores 40, both hard. A site that really serves such files lists where in
+        // artifact_ignore_prefixes: 404s there never count.
+        'artifact_probes' => false,
+        'artifact_ignore_prefixes' => [],
         // git-dumper and the like: two of /.git/ (git-dumper's listing check),
         // /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
         // within this many seconds score 100, a hard signal, on the second request.
@@ -148,6 +156,7 @@ final class Config
         }
         $c['exempt_paths'] = Util::prefixes($c['exempt_paths'], 'exempt_paths');
         $c['enum_ignore_prefixes'] = Util::prefixes($c['enum_ignore_prefixes'], 'enum_ignore_prefixes');
+        $c['artifact_ignore_prefixes'] = Util::prefixes($c['artifact_ignore_prefixes'], 'artifact_ignore_prefixes');
         if (is_string($c['honeytokens'])) {
             throw new \InvalidArgumentException('honeytokens must be a list of values, not one string');
         }

@@ -218,6 +218,20 @@ check('git: the sensor and the decoy .git/ are off unless turned on; on, a dumpe
     truthy(str_contains($log, '"behavior:git-dumper"') && str_contains($log, '"lure:git-config"'), 'both are named in the log');
 });
 
+check('artifact probes are off unless turned on; on, a missing pickle is a hard signal, except where the site serves them', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    [$port] = server('artifacts-off', $env, true);
+    same(404, http($port, 'GET', '/missing/session_store.pkl', from('203.0.113.95'))[0]);
+    same(200, http($port, 'GET', '/', from('203.0.113.95'))[0], 'off by default');
+    [$port, , $errors] = server('artifacts-on', $env + ['ARTIFACT_PROBES' => '1', 'ARTIFACT_IGNORE_PREFIXES' => '/missing/models'], true);
+    same(404, http($port, 'GET', '/missing/models/churn_model.joblib', from('203.0.113.96'))[0]);
+    same(200, http($port, 'GET', '/', from('203.0.113.96'))[0], 'where the site serves them, never counted');
+    same(404, http($port, 'GET', '/missing/app/__pycache__/views.cpython-312.pyc', from('203.0.113.96'))[0]);
+    same(429, http($port, 'GET', '/', from('203.0.113.96'))[0], '60 points: throttled');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"recon:serialized-artifact"'), 'named in the log');
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
