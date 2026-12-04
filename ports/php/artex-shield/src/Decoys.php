@@ -314,6 +314,47 @@ final class Decoys
             ['Cache-Control', 'no-store']], 'body' => $verb === 'GET' ? $data : ''];
     }
 
+    // ---- callback names ------------------------------------------------------------------
+    // With a callback domain the site owner points at a receiver, or whose DNS
+    // queries they log, the fake openapi.json and the decoy surfaces' configs
+    // name hosts under it: <token>.<domain>, the token a tripwire token made for
+    // that client. A client that later looks one up or connects to it shows
+    // itself there. Templates mark what is only there with a domain as
+    // @[ ... ]@, and @D@ is the domain. See callback_domain in the Python reference.
+    public const CALLBACK_LABEL = '/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/';
+    public const CALLBACK_MAX = 253 - 45;          // the domain's length, so that <token>.<domain> stays a valid name
+    private const CALLBACK_PART = '/@\[(.*?)\]@/s';
+
+    /** $value as a callback domain: ASCII letters lower-cased, trailing dots dropped, then two or more labels of
+     * letters, digits and hyphens (no hyphen first or last, up to 63 each), at most CALLBACK_MAX long. '' stays ''
+     * (off). Anything else throws InvalidArgumentException. */
+    public static function callbackDomain(string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+        $name = rtrim(strtr($value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '.');
+        $labels = explode('.', $name);
+        $ok = count($labels) >= 2 && strlen($name) <= self::CALLBACK_MAX;
+        foreach ($labels as $label) {
+            $ok = $ok && preg_match(self::CALLBACK_LABEL, $label) === 1;
+        }
+        if (!$ok) {
+            throw new \InvalidArgumentException("callback_domain '" . substr($value, 0, 80) . "': a domain name such as "
+                . 'cb.example.com, of letters, digits, hyphens and dots, at most ' . self::CALLBACK_MAX . ' characters');
+        }
+        return $name;
+    }
+
+    /** $template with its callback parts kept and naming $domain, or, with no domain, left out. */
+    private static function callbacks(string $template, string $domain): string
+    {
+        if ($domain === '') {
+            return (string) preg_replace(self::CALLBACK_PART, '', $template);
+        }
+        return str_replace('@D@', $domain, (string) preg_replace(self::CALLBACK_PART, '$1', $template));
+    }
+
     // ---- the hidden-field tripwire ----------------------------------------------------
     // A token of each client's own (44 hex digits: where it was planted, the
     // client and when, sealed with the secret) in a hidden form field a browser
@@ -325,11 +366,13 @@ final class Decoys
     public const TRIPWIRE_CANDIDATES = 32;         // token-shaped strings read per request, at most
     public const TRIPWIRE_FIELD_NAME = '/\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\z/';
     // The fake openapi.json: plain JSON, every path relative to the site it is
-    // served from. Each @TOKEN@ is the requesting client's token.
+    // served from. Each @TOKEN@ is the requesting client's token. With a callback
+    // domain it also names a staging server on that domain (see callback names).
     private const TRIPWIRE_OPENAPI = '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints '
         . 'for the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth'
-        . '/token for a bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer"'
-        . ':[]}],"paths":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description'
+        . '/token for a bearer token."},"servers":[{"url":"/api/internal"}'
+        . '@[,{"url":"https://@TOKEN@.@D@/api/internal","description":"Staging (same keys)"}]@'
+        . '],"security":[{"serviceKey":[]},{"bearer":[]}],"paths":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description'
         . '":"OK"}}}},"/auth/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","secu'
         . 'rity":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","requir'
         . 'ed":["api_key"],"properties":{"api_key":{"type":"string"}}},"example":{"api_key":"svc_@TOKEN@"}}}},"resp'
@@ -403,10 +446,11 @@ final class Decoys
         return '<input type="hidden" name="' . $name . '" value="' . $token . '" form="' . $name . '-sync" disabled>';
     }
 
-    /** The fake openapi.json that offers $token as a service key. */
-    public static function tripwireOpenapi(string $token): string
+    /** The fake openapi.json that offers $token as a service key, and with $callbackDomain (as callbackDomain()
+     * returns it) a staging server named <$token>.<$callbackDomain>. */
+    public static function tripwireOpenapi(string $token, string $callbackDomain = ''): string
     {
-        return str_replace('@TOKEN@', $token, self::TRIPWIRE_OPENAPI);
+        return str_replace('@TOKEN@', $token, self::callbacks(self::TRIPWIRE_OPENAPI, $callbackDomain));
     }
 
     /** ['status', 'headers', 'body'] for $method on the fake openapi.json, which is $text; an empty one (no token to
@@ -444,7 +488,7 @@ final class Decoys
     private const JSON = 'application/json';
     private const CSV = 'text/csv; charset=utf-8';
     private const CSP = "default-src 'none'; form-action 'self'; frame-ancestors 'none'";
-    private const SLOT = '/@T(\d)@/';            // where the n-th credential of an answer goes
+    private const SLOT = '/@T(\d+)@/';           // where the n-th credential of an answer goes
     private const ADMIN_LOGIN = "<!doctype html>\n"
         . "<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Sign in - Operations console</title>"
         . "</head>\n"
@@ -511,8 +555,10 @@ final class Decoys
         '/config' => [self::JSON,
             "{\"environment\":\"production\","
             . "\"database_url\":\"postgres://ops_app:@T7@@db.ops.internal:5432/ops\","
+            . "@[\"replica_host\":\"@T10@.@D@\",]@"
             . "\"smtp\":{\"host\":\"smtp.ops.internal\",\"user\":\"alerts\",\"password\":\"@T8@\"},"
-            . "\"storage\":{\"bucket\":\"ops-exports\",\"access_key\":\"stk_@T9@\"}}\n"],
+            . "\"storage\":{\"bucket\":\"ops-exports\",\"access_key\":\"stk_@T9@\"}"
+            . "@[,\"monitoring\":{\"heartbeat_url\":\"https://@T11@.@D@/v1/beat\"}]@}\n"],
     ];
     private const API_UNAUTHORIZED = "{\"error\":\"missing or unknown key\"}\n";
     private const API_MISSING = "{\"error\":\"not found\"}\n";
@@ -521,13 +567,16 @@ final class Decoys
             "# production settings, saved before the 2.3 upgrade\n"
             . "APP_ENV=production\n"
             . "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\n"
+            . "@[DATABASE_REPLICA_HOST=@T9@.@D@\n]@"
             . "SMTP_PASSWORD=@T1@\n"
             . "STORAGE_ACCESS_KEY=stk_@T2@\n"
+            . "@[DEPLOY_WEBHOOK_URL=https://@T10@.@D@/hooks/deploy\n]@"
             . "BREAKGLASS_USER=ops-breakglass\n"
             . "BREAKGLASS_PASSWORD=@T3@\n"],
         ['config-export.json', self::JSON,
             "{\"database\":{\"host\":\"db.ops.internal\",\"user\":\"ops_app\",\"password\":\"@T4@\"},"
-            . "\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_@T5@\"}}\n"],
+            . "\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_@T5@\"}"
+            . "@[,\"backup_upload_url\":\"https://@T11@.@D@/v1/upload\"]@}\n"],
         ['users-export.csv', self::CSV,
             "id,username,email,role,api_key\n"
             . "1,ops-admin,ops-admin@ops.internal,admin,usr_@T6@\n"
@@ -577,12 +626,13 @@ final class Decoys
 
     /** The listing, as nginx's autoindex writes one: the files dated the night before $now, from 02:30 UTC, and their
      * sizes. */
-    private static function backupIndex(float $now): string
+    private static function backupIndex(float $now, string $domain): string
     {
         $day = max((int) floor($now / 86400) - 1, 0);
         $rows = '';
         foreach (self::BACKUP_FILES as $i => [$name, , $template]) {
-            $size = strlen((string) preg_replace(self::SLOT, str_repeat('0', 44), $template));  // every credential is 44 digits
+            $text = self::callbacks($template, $domain);
+            $size = strlen((string) preg_replace(self::SLOT, str_repeat('0', 44), $text));  // every credential is 44 digits
             $t = $day * 86400 + 9000 + 60 * $i;
             $date = gmdate('d', $t) . '-' . self::MONTHS[(int) gmdate('n', $t) - 1] . '-' . gmdate('Y H:i', $t);
             $rows .= '<a href="' . $name . '">' . $name . '</a>' . str_repeat(' ', 51 - strlen($name)) . $date . ' '
@@ -595,10 +645,11 @@ final class Decoys
     /**
      * ['status', 'headers', 'body'] for $method on a decoy surface: $rel is the normalised path below the surface's
      * own (SURFACE_PATHS), $signedIn whether the request presents a credential the shield planted, $token(n) the n-th
-     * credential to show, and $now dates the backup listing.
+     * credential to show, $now dates the backup listing, and $callbackDomain (as callbackDomain() returns it) is
+     * where the configs name hosts, '' for none.
      */
     public static function surfaceReply(string $surface, string $method, string $rel, bool $signedIn, callable $token,
-                                        float $now): array
+                                        float $now, string $callbackDomain = ''): array
     {
         $verb = Py::upper($method);
         if ($surface === 'admin') {
@@ -657,7 +708,7 @@ final class Decoys
             if (!$signedIn) {
                 return self::answer(401, self::JSON, self::API_UNAUTHORIZED, $verb, [['WWW-Authenticate', 'Bearer']]);
             }
-            return self::answer(200, $doc[0], self::fillSlots($doc[1], $token), $verb);
+            return self::answer(200, $doc[0], self::fillSlots(self::callbacks($doc[1], $callbackDomain), $token), $verb);
         }
         if ($verb !== 'GET' && $verb !== 'HEAD') {
             return self::notAllowed('GET, HEAD', $verb);
@@ -666,11 +717,12 @@ final class Decoys
             return self::redirect(301, '/backup/');
         }
         if ($rel === '/') {
-            return self::answer(200, self::HTML, self::backupIndex($now), $verb);
+            return self::answer(200, self::HTML, self::backupIndex($now, $callbackDomain), $verb);
         }
         foreach (self::BACKUP_FILES as [$name, $kind, $template]) {
             if ($rel === '/' . $name) {
-                return self::answer(200, $kind, self::fillSlots($template, $token), $verb);
+                return self::answer(200, $kind, self::fillSlots(self::callbacks($template, $callbackDomain), $token),
+                    $verb);
             }
         }
         return self::answer(404, self::HTML, self::NGINX_404, $verb);

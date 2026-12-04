@@ -466,6 +466,13 @@ function _M.decoys()
         out[#out + 1] = "# it is stopping, in enforce mode: nothing to plant."
         out[#out + 1] = ""
     end
+    if cfg.callback_domain ~= "" and (surfaces[1] or cfg.tripwire_openapi_paths[1]) then
+        out[#out + 1] = "# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
+            .. cfg.callback_domain .. ","
+        out[#out + 1] = "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS"
+        out[#out + 1] = "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one."
+        out[#out + 1] = ""
+    end
     if not out[1] then
         return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, tripwire_secret"
             .. " or client_check."

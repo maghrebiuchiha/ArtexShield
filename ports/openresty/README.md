@@ -76,6 +76,7 @@ It prints:
 - with `git_decoy_secret`, a note that the decoy `.git/` needs nothing planted, and the places its lures are logged under;
 - with `tripwire_secret`, how the site gets each client's hidden field, and where the fake openapi.json is answered;
 - with `decoy_surfaces`, where the decoy surfaces are answered (nothing to plant);
+- with `callback_domain`, where to point that domain to see who reaches the names the decoys hand out (see "Callback names" in the main README);
 - the client check's `<script>` tag, when the check is on.
 
 To serve the fake config file, add a location; the access phase checks the request first, as for any other:

@@ -1,12 +1,12 @@
 """Write spec/vectors.json from the Python test suite.
 
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
-test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py and
-test_decoy_surfaces.py) with Shield instrumented, and records every decision
+test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
+test_decoy_surfaces.py and test_callbacks.py) with Shield instrumented, and records every decision
 they make: each test's shield becomes one case (its config, then every
 request, status fed back, client check call, unblock and blocklist check, in
-order, with the outcome, and a decoy surface's answer when one was asked
-for). The canary and honeytoken derivations and the client check script are
+order, with the outcome, and the answer of a decoy surface or the fake
+openapi.json when the test asked for it with the whole request). The canary and honeytoken derivations and the client check script are
 written out too. Long runs of near-identical requests
 are folded into repeat blocks, and the result is checked by replaying it
 through the Python shield (tests/test_vectors.py) before it is written.
@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tests")]
 
-from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, debug_build_html,  # noqa: E402
+from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, callback_domain, debug_build_html,  # noqa: E402
                           debug_build_js, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
                           make_debug_build, make_git_decoy, make_honeytokens, make_lures, read_tripwire,
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
@@ -52,7 +52,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
 MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
-           "test_decoy_surfaces")
+           "test_decoy_surfaces", "test_callbacks")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -197,17 +197,17 @@ def _client_check_reply(self, ip, query, headers=None, secure=False):
 
 
 def _decoy_reply(self, method, path, ip="", query="", headers=None, body=None):
-    """A decoy surface's answer, kept with the request it answers: what the
-    surfaces send is part of what every port must match, byte for byte. Only
-    an answer asked for at the same instant, about the request just checked,
-    is kept."""
+    """The answer of a decoy surface or the fake openapi.json, kept with the
+    request it answers: what they send is part of what every port must
+    match, byte for byte. Only an answer asked for at the same instant,
+    about the request just checked, with the whole request, is kept."""
     rec, at = _recording(self), self.clock()
     out = _orig["decoy_reply"](self, method, path, ip, query, headers, body)
     last = rec["steps"][-1] if rec is not None and rec["steps"] else {}
     asked = {"ip": ip, "method": method, "path": path, **({"query": query} if query else {}),
              **({"headers": dict(headers)} if headers else {}), **(_body(body) if body else {})}
-    if (last.get("request") == asked and last["at"] == _time(at) and last["expect"].get("decoy") in SURFACES
-            and "reply" not in last["expect"]):
+    if (last.get("request") == asked and last["at"] == _time(at)
+            and last["expect"].get("decoy") in SURFACES + ("openapi",) and "reply" not in last["expect"]):
         last["expect"]["reply"] = {"status": out[0], "headers": [list(h) for h in out[1]], "body": out[2].decode()}
     return out
 
@@ -553,7 +553,25 @@ def derivations() -> Dict[str, Any]:
                                      for p, l in decoy.lures.items()},
                            "tokens": lure_tokens(decoy.lures)})
     return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds, "lures": lures,
-            "git_decoys": git_decoys, "git_decoy_replies": git_decoy_replies(), "tripwires": tripwires()}
+            "git_decoys": git_decoys, "git_decoy_replies": git_decoy_replies(), "tripwires": tripwires(),
+            "callback_domains": callback_domains()}
+
+
+def callback_domains() -> List[Dict[str, Any]]:
+    """What decoys.callback_domain makes of each setting: the name kept, or
+    an error."""
+    out: List[Dict[str, Any]] = []
+    for given in ("", "cb.example.net", "CB.Example.NET.", "cb.example.net..", "x--1.a-b.example", "1.2",
+                  "a" * 63 + ".io", ".".join(["a" * 50] * 4) + ".abcd", ".".join(["a" * 50] * 4) + ".abcde",
+                  "example", ".", ".example.net", "cb..example.net", "-cb.example.net", "cb-.example.net",
+                  "cb.example.net/x", "https://cb.example.net", "cb.example.net:8080", "cb example.net",
+                  "*.example.net", "cb_x.example.net", "a" * 64 + ".io", "\u0107b.example.net", "cb.example.net\n",
+                  "\u212a.example.net", "cb.example.net\u3002"):
+        try:
+            out.append({"given": given, "domain": callback_domain(given)})
+        except ValueError:
+            out.append({"given": given, "error": True})
+    return out
 
 
 def _sealed(secret: str, plain: bytes) -> str:
@@ -626,6 +644,7 @@ def tripwires() -> Dict[str, Any]:
         replies.append({"method": method, "path": path, "ip": ip, "status": status,
                         "headers": [list(h) for h in headers], "body": body.decode()})
     return {"tokens": tokens, "reads": reads, "token": good, "fields": fields, "openapi": tripwire_openapi(good),
+            "openapi_callback": {"domain": "cb.example.net", "openapi": tripwire_openapi(good, "cb.example.net")},
             "shield": {"config": _config(config), "at": 12.5, "fields": given, "replies": replies}}
 
 

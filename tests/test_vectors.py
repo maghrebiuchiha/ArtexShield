@@ -8,8 +8,8 @@ import os
 import unittest
 from datetime import datetime, timezone
 
-from artex_shield import (Config, Engagement, Shield, client_check, debug_build_html, debug_build_js, lure_tokens,
-                          make_canaries, make_debug_build, make_git_decoy, make_honeytokens, read_tripwire,
+from artex_shield import (Config, Engagement, Shield, callback_domain, client_check, debug_build_html, debug_build_js,
+                          lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens, read_tripwire,
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 
 SPEC_DIR = os.environ.get("ARTEX_SPEC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spec")
@@ -210,6 +210,8 @@ class Vectors(unittest.TestCase):
             else:
                 self.assertEqual(tripwire_field(w["token"], item["name"]), item["field"])
         self.assertEqual(tripwire_openapi(w["token"]), w["openapi"])
+        cb = w["openapi_callback"]
+        self.assertEqual(tripwire_openapi(w["token"], cb["domain"]), cb["openapi"])
         t0, sh = self.data["t0"], w["shield"]
         s = Shield(make_config(sh["config"], t0), clock=lambda: t0 + sh["at"])
         for item in sh["fields"]:
@@ -218,6 +220,13 @@ class Vectors(unittest.TestCase):
             status, headers, body = s.decoy_reply(item["method"], item["path"], item["ip"])
             self.assertEqual((status, [list(h) for h in headers], body.decode()),
                              (item["status"], item["headers"], item["body"]), item)
+
+    def test_callback_domains(self):
+        for item in self.data["callback_domains"]:
+            if item.get("error"):
+                self.assertRaises(ValueError, callback_domain, item["given"])
+            else:
+                self.assertEqual(callback_domain(item["given"]), item["domain"], item)
 
     def test_pattern_probes(self):
         from artex_shield import signatures as sig

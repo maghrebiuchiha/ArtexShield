@@ -110,6 +110,31 @@ t.check("decoy_surfaces: off unless listed; on, a client the edge stops gets the
     edge.configure({on_event = function() end})
 end)
 
+t.check("callback_domain: off unless set; set, the decoy configs name hosts, and what to plant says so", function()
+    fresh()
+    local wire = "tripwire-secret-0123"
+    local s = edge.configure({mode = "enforce", tripwire_secret = wire, decoy_surfaces = {"backup"},
+        on_event = function() end})
+    t.truthy(not edge.decoys():find("Callback names", 1, true), "nothing about callback names")
+    s:check("203.0.113.91", "GET", "/", "", {{"User-Agent", "sqlmap/1.8.4#stable"}})
+    t.truthy(not s:decoy_reply("GET", "/backup/app.env.bak", "203.0.113.91").body:find("DEPLOY_WEBHOOK_URL", 1, true))
+    fresh()
+    s = edge.configure({mode = "enforce", tripwire_secret = wire, decoy_surfaces = {"backup"},
+        callback_domain = "CB.Example.NET.", on_event = function() end})
+    s:check("203.0.113.91", "GET", "/", "", {{"User-Agent", "sqlmap/1.8.4#stable"}})
+    local body = s:decoy_reply("GET", "/backup/app.env.bak", "203.0.113.91").body
+    local token = body:match("\nDEPLOY_WEBHOOK_URL=https://(%x+)%.cb%.example%.net/hooks/deploy\n")
+    t.truthy(token and #token == 44, body)
+    local w = decoys.read_tripwire(wire, token)
+    t.same({"backup", "203.0.113.91"}, {w and w.place, w and w.client})
+    t.truthy(edge.decoys():find("name hosts <token>.cb.example.net,", 1, true), edge.decoys())
+    for _, bad in ipairs({{callback_domain = "cb.example.net"},
+                          {tripwire_secret = wire, callback_domain = "https://cb.example.net/"}}) do
+        t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))
+    end
+    edge.configure({on_event = function() end})
+end)
+
 t.check("canary_paths given outright win over canary_secret", function()
     fresh()
     local s = edge.configure({canary_secret = "c-secret", canary_paths = {"/mine"}, on_event = function() end})

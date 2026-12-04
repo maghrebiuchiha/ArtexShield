@@ -110,6 +110,15 @@ local DEFAULTS = {
     -- and text, seeded with tripwire tokens made for that client; a credential
     -- the shield planted signs in. Needs tripwire_secret.
     decoy_surfaces = list(),
+    -- Callback names, off unless set: a domain of yours where nothing real
+    -- lives, such as cb.example.com. The fake openapi.json and the configs
+    -- among the decoy surfaces then name hosts under it, <token>.<domain>,
+    -- each a tripwire token of the client they were made for. A client that
+    -- later looks one up or connects to it is seen by the domain's DNS query
+    -- log or by the receiver (artex-shield callbacks, in the Python package),
+    -- which links it back to that client. Letters are lower-cased and
+    -- trailing dots dropped. Needs tripwire_secret.
+    callback_domain = "",
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
 -- wiring, not behaviour: called with each event table. git_decoy_secret: an
@@ -344,6 +353,14 @@ function _M.make(options)
     end
     if surfaces[1] ~= nil and (wire == nil or wire == "") then
         fail("decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens")
+    end
+    local domain, why = decoys.callback_domain(c.callback_domain)
+    if not domain then
+        fail(why)
+    end
+    c.callback_domain = domain
+    if domain ~= "" and (wire == nil or wire == "") then
+        fail("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
     end
     local tokens = c.honeytokens
     if type(tokens) == "string" then

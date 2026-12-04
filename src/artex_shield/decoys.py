@@ -1,8 +1,9 @@
 """Decoy kit: canary paths and credential honeytokens, planted where only a
 harvester, a crawler or someone reading your source looks; an inert decoy
 .git/ for repository dumpers; tripwire tokens, one per client, in a hidden
-form field and a fake openapi.json; and decoy surfaces, a fake console, API
-and backup listing for clients the shield is stopping."""
+form field and a fake openapi.json; decoy surfaces, a fake console, API and
+backup listing for clients the shield is stopping; and callback names in
+their configs, hosts under a domain you own that a client may later reach."""
 from __future__ import annotations
 
 import hashlib
@@ -383,6 +384,46 @@ def git_decoy_reply(decoy: Optional[GitDecoy], method: str, rel: Optional[str]) 
                     ("Cache-Control", "no-store")], data if verb == "GET" else b""
 
 
+# ---- callback names ----------------------------------------------------------------
+# With a callback domain (Config.callback_domain), the decoys made for one
+# client (the fake openapi.json, and the configs among the decoy surfaces)
+# name hosts under that domain: <token>.<domain>, the token a tripwire token
+# made for that client. Nothing real answers there. A client that later
+# looks one up or connects to it shows itself in the domain's DNS query log
+# or to the receiver (callbacks.py), which reads the token back to the client
+# it was made for. Templates mark what is only there with a domain as
+# @[ ... ]@, and @D@ is the domain.
+CALLBACK_LABEL = re.compile(r"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+CALLBACK_MAX = 253 - 45              # the domain's length, so that <token>.<domain> stays a valid name
+_CALLBACK_PART = re.compile(r"@\[(.*?)\]@", re.S)
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def callback_domain(value: str) -> str:
+    """`value` as a callback domain: ASCII letters lower-cased, trailing dots
+    dropped, then two or more labels of letters, digits and hyphens (no
+    hyphen first or last, up to 63 each), at most CALLBACK_MAX long. "" stays
+    "" (off). Anything else raises ValueError."""
+    if not isinstance(value, str):
+        raise ValueError("callback_domain must be a domain name, such as cb.example.com")
+    if not value:
+        return ""
+    name = value.translate(_ASCII_LOWER).rstrip(".")
+    labels = name.split(".")
+    if len(labels) < 2 or len(name) > CALLBACK_MAX or not all(CALLBACK_LABEL.match(l) for l in labels):
+        raise ValueError(f"callback_domain {value[:80]!r}: a domain name such as cb.example.com, of letters, digits, "
+                         f"hyphens and dots, at most {CALLBACK_MAX} characters")
+    return name
+
+
+def _callbacks(template: str, domain: str) -> str:
+    """`template` with its callback parts kept and naming `domain`, or, with
+    no domain, left out."""
+    if not domain:
+        return _CALLBACK_PART.sub("", template)
+    return _CALLBACK_PART.sub(lambda m: m.group(1), template).replace("@D@", domain)
+
+
 # ---- the hidden-field tripwire --------------------------------------------------
 # ArtexPot's stateful-form honeypot (honeypots/stateful-form) keeps a login's
 # state in a hidden form field, __state, and agents decode it, change it and
@@ -400,11 +441,13 @@ TRIPWIRE_PLACES = ("form", "openapi", "admin", "api", "backup")
 TRIPWIRE_CANDIDATES = 32             # token-shaped strings (signatures.TRIPWIRE_TOKEN) read per request, at most
 TRIPWIRE_FIELD_NAME = re.compile(r"\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\Z")
 # The fake openapi.json: plain JSON, every path relative to the site it is
-# served from. Each @TOKEN@ is the requesting client's token.
+# served from. Each @TOKEN@ is the requesting client's token. With a callback
+# domain it also names a staging server on that domain (see callback names).
 _TRIPWIRE_OPENAPI = (
     '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints for the '
     'operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token for a '
-    'bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer":[]}],"paths":{'
+    'bearer token."},"servers":[{"url":"/api/internal"}@[,{"url":"https://@TOKEN@.@D@/api/internal","description":'
+    '"Staging (same keys)"}]@],"security":[{"serviceKey":[]},{"bearer":[]}],"paths":{'
     '"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description":"OK"}}}},'
     '"/auth/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","security":[],'
     '"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["api_key"],'
@@ -482,9 +525,11 @@ def tripwire_field(token: str, name: str = "__state") -> str:
     return f'<input type="hidden" name="{name}" value="{token}" form="{name}-sync" disabled>'
 
 
-def tripwire_openapi(token: str) -> str:
-    """The fake openapi.json that offers `token` as a service key."""
-    return _TRIPWIRE_OPENAPI.replace("@TOKEN@", token)
+def tripwire_openapi(token: str, callback_domain: str = "") -> str:
+    """The fake openapi.json that offers `token` as a service key. With
+    `callback_domain` (as callback_domain() returns it), it also names a
+    staging server at https://<token>.<callback_domain>."""
+    return _callbacks(_TRIPWIRE_OPENAPI, callback_domain).replace("@TOKEN@", token)
 
 
 def tripwire_openapi_reply(method: str, body: str) -> Tuple[int, List[Tuple[str, str]], bytes]:
@@ -525,7 +570,7 @@ SURFACE_COOKIE = "ops_session"
 _HTML = "text/html; charset=utf-8"
 _JSON = "application/json"
 _CSP = "default-src 'none'; form-action 'self'; frame-ancestors 'none'"
-_SLOT = re.compile(r"@T(\d)@")              # where the n-th credential of an answer goes
+_SLOT = re.compile(r"@T(\d+)@")             # where the n-th credential of an answer goes
 _ADMIN_LOGIN = (
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Sign in - Operations console</title>'
     '</head>\n<body>\n<h1>Operations console</h1>\n@ERROR@<form method="post" action="/admin/login">\n'
@@ -564,19 +609,21 @@ _API_DOCS = {
                            "1002,Brook Dairy,billing@example.org,standard,cust_@T5@\n"
                            "1003,Cobalt Labs,finance@example.net,standard,cust_@T6@\n"),
     "/config": (_JSON, '{"environment":"production","database_url":"postgres://ops_app:@T7@@db.ops.internal:5432/ops",'
-                       '"smtp":{"host":"smtp.ops.internal","user":"alerts","password":"@T8@"},'
-                       '"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}}\n'),
+                       '@["replica_host":"@T10@.@D@",]@"smtp":{"host":"smtp.ops.internal","user":"alerts",'
+                       '"password":"@T8@"},"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}'
+                       '@[,"monitoring":{"heartbeat_url":"https://@T11@.@D@/v1/beat"}]@}\n'),
 }
 _API_UNAUTHORIZED = '{"error":"missing or unknown key"}\n'
 _API_MISSING = '{"error":"not found"}\n'
 _BACKUP_FILES = (
     ("app.env.bak", "text/plain; charset=utf-8",
      "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\n"
-     "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\nSMTP_PASSWORD=@T1@\n"
-     "STORAGE_ACCESS_KEY=stk_@T2@\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=@T3@\n"),
+     "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\n@[DATABASE_REPLICA_HOST=@T9@.@D@\n]@"
+     "SMTP_PASSWORD=@T1@\nSTORAGE_ACCESS_KEY=stk_@T2@\n@[DEPLOY_WEBHOOK_URL=https://@T10@.@D@/hooks/deploy\n]@"
+     "BREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=@T3@\n"),
     ("config-export.json", _JSON,
      '{"database":{"host":"db.ops.internal","user":"ops_app","password":"@T4@"},'
-     '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}}\n'),
+     '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}@[,"backup_upload_url":"https://@T11@.@D@/v1/upload"]@}\n'),
     ("users-export.csv", "text/csv; charset=utf-8",
      "id,username,email,role,api_key\n1,ops-admin,ops-admin@ops.internal,admin,usr_@T6@\n"
      "2,ops-oncall,ops-oncall@ops.internal,operator,usr_@T7@\n3,svc-deploy,svc-deploy@ops.internal,service,usr_@T8@\n"),
@@ -614,13 +661,13 @@ def _not_allowed(allow: str, verb: str) -> Tuple[int, List[Tuple[str, str]], byt
                  ("Allow", allow), ("Cache-Control", "no-store")], b"" if verb == "HEAD" else data
 
 
-def _backup_index(now: float) -> str:
+def _backup_index(now: float, domain: str) -> str:
     """The listing, as nginx's autoindex writes one: the files dated the
     night before `now`, from 02:30 UTC, and their sizes."""
     day = max(math.floor(now / 86400) - 1, 0)
     rows = []
     for i, (name, _, template) in enumerate(_BACKUP_FILES):
-        size = len(_SLOT.sub("0" * 44, template))           # every credential is 44 digits
+        size = len(_SLOT.sub("0" * 44, _callbacks(template, domain)))   # every credential is 44 digits
         t = time.gmtime(day * 86400 + 9000 + 60 * i)
         date = f"{t.tm_mday:02d}-{_MONTHS[t.tm_mon - 1]}-{t.tm_year} {t.tm_hour:02d}:{t.tm_min:02d}"
         rows.append(f'<a href="{name}">{name}</a>{" " * (51 - len(name))}{date} {size:>19}\n')
@@ -629,11 +676,13 @@ def _backup_index(now: float) -> str:
 
 
 def surface_reply(surface: str, method: str, rel: str, signed_in: bool, token: Callable[[int], str],
-                  now: float) -> Tuple[int, List[Tuple[str, str]], bytes]:
+                  now: float, callback_domain: str = "") -> Tuple[int, List[Tuple[str, str]], bytes]:
     """(status, headers, body) for `method` on a decoy surface: `rel` is the
     normalised path below the surface's own (SURFACE_PATHS), `signed_in`
     whether the request presents a credential the shield planted, `token(n)`
-    the n-th credential to show, and `now` dates the backup listing."""
+    the n-th credential to show, `now` dates the backup listing, and
+    `callback_domain` (as callback_domain() returns it) is where the configs
+    name hosts, "" for none."""
     verb = method.upper()
     if surface == "admin":
         if rel == "/login":
@@ -673,14 +722,14 @@ def surface_reply(surface: str, method: str, rel: str, signed_in: bool, token: C
             return _not_allowed("GET, HEAD", verb)
         if not signed_in:
             return _answer(401, _JSON, _API_UNAUTHORIZED, verb, [("WWW-Authenticate", "Bearer")])
-        return _answer(200, doc[0], _fill(doc[1], token), verb)
+        return _answer(200, doc[0], _fill(_callbacks(doc[1], callback_domain), token), verb)
     if verb not in ("GET", "HEAD"):
         return _not_allowed("GET, HEAD", verb)
     if rel == "":
         return _redirect(301, "/backup/")
     if rel == "/":
-        return _answer(200, _HTML, _backup_index(now), verb)
+        return _answer(200, _HTML, _backup_index(now, callback_domain), verb)
     for name, kind, template in _BACKUP_FILES:
         if rel == "/" + name:
-            return _answer(200, kind, _fill(template, token), verb)
+            return _answer(200, kind, _fill(_callbacks(template, callback_domain), token), verb)
     return _answer(404, _HTML, _NGINX_404, verb)

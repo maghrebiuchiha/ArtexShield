@@ -19,6 +19,7 @@ dependencies = []
 
 [project.scripts]
 artex-shield-proxy = "artex_shield.proxy:main"
+artex-shield = "artex_shield.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -88,6 +88,14 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
             $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
             $settings['decoy_surfaces'] = $list('DECOY_SURFACES');
         }
+        // Callback names, off unless ARTEX_SHIELD_CALLBACK_DOMAIN names a domain of
+        // yours where nothing real lives (cb.example.com), with the tripwire or the
+        // decoy surfaces on: the fake openapi.json and the decoy configs then name hosts
+        // under it, one per client. Point the domain at `artex-shield callbacks serve`,
+        // or log its DNS queries, to see who reaches one (see the README).
+        if (isset($settings['tripwire_secret']) && $env('CALLBACK_DOMAIN') !== '') {
+            $settings['callback_domain'] = $env('CALLBACK_DOMAIN');
+        }
     }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and

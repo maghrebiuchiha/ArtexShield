@@ -244,6 +244,17 @@ t.check("configs the reference refuses are refused", function()
     end
 end)
 
+t.check("callback domains: the name kept, or refused", function()
+    for _, item in ipairs(data.callback_domains) do
+        local domain = decoys.callback_domain(item.given)
+        if item.error then
+            t.truthy(domain == nil, "accepted " .. t.show({item.given}))
+        else
+            t.same(item.domain, domain, t.show({item.given}))
+        end
+    end
+end)
+
 t.check("canary and honeytoken derivations", function()
     for _, item in ipairs(data.canaries) do
         t.same(item.paths, decoys.canaries(item.secret, item.count))
@@ -312,6 +323,7 @@ t.check("tripwire tokens, the hidden field and the fake openapi.json", function(
         end
     end
     t.same(w.openapi, decoys.tripwire_openapi(w.token))
+    t.same(w.openapi_callback.openapi, decoys.tripwire_openapi(w.token, w.openapi_callback.domain))
     local sh = w.shield
     fresh()
     local s = core.new(options(sh.config, data.t0), {clock = function()

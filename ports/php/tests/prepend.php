@@ -333,6 +333,26 @@ check('decoy surfaces: off unless ARTEX_SHIELD_DECOY_SURFACES names them; on, a 
         'the second address is blocked, naming who the password was given to');
 });
 
+check('callback names: off unless ARTEX_SHIELD_CALLBACK_DOMAIN names a domain; then the decoy configs name hosts', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32', 'DECOY_SURFACES' => 'backup'];
+    $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];
+    [$port] = server('callbacks-off', $env, true);
+    same(403, http($port, 'GET', '/', from('203.0.113.130', $scanner))[0]);
+    $saved = http($port, 'GET', '/backup/app.env.bak', from('203.0.113.130'))[2];
+    truthy(str_contains($saved, 'BREAKGLASS_PASSWORD=') && !str_contains($saved, 'DEPLOY_WEBHOOK_URL'), $saved);
+    [$port] = server('callbacks-on', $env + ['CALLBACK_DOMAIN' => 'CB.Example.NET.'], true);
+    same(403, http($port, 'GET', '/', from('203.0.113.131', $scanner))[0]);
+    $saved = http($port, 'GET', '/backup/app.env.bak', from('203.0.113.131'))[2];
+    truthy(preg_match('~^DEPLOY_WEBHOOK_URL=https://([0-9a-f]{44})\.cb\.example\.net/hooks/deploy$~m', $saved, $m) === 1, $saved);
+    $wire = ArtexShield\Decoys::readTripwire(hash_hmac('sha256', 'tripwire', SECRET), $m[1]);
+    same(['backup', '203.0.113.131'], [$wire['place'] ?? null, $wire['client'] ?? null]);
+    [$port, , $errors] = server('callbacks-bad', $env + ['CALLBACK_DOMAIN' => 'https://cb.example.net/'], true);
+    same(200, http($port, 'GET', '/', BROWSER)[0], 'a bad domain leaves the site up');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), "artex-shield: callback_domain 'https://cb.example.net/'"),
+        'and says why');
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
@@ -384,6 +404,10 @@ check('decoys.php prints what to plant, from the same secret', function () use (
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup,admin '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'answered by prepend.php at /admin, /backup,'), 'the decoy surfaces: where they answer');
+    truthy(!str_contains($out, 'Callback names'), 'callback names only when asked for');
+    $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup '
+        . 'ARTEX_SHIELD_CALLBACK_DOMAIN=CB.Example.COM ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+    truthy(str_contains($out, "# name hosts <token>.cb.example.com, each made for one client."), 'the callback names');
 });
 
 foreach ($servers as $s) {

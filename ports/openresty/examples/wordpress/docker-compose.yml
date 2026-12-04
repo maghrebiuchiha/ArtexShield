@@ -43,6 +43,9 @@ services:
       # 403. They need the tripwire's secret (another long random string). Off unless set.
       ARTEX_SHIELD_TRIPWIRE_SECRET: ${ARTEX_SHIELD_TRIPWIRE_SECRET:-}
       ARTEX_SHIELD_DECOY_SURFACES: ${ARTEX_SHIELD_DECOY_SURFACES:-}
+      # Callback names: a domain of yours where nothing real lives (cb.example.com). The decoy configs then name
+      # hosts under it, one per client; see "Callback names" in the main README. Off unless set.
+      ARTEX_SHIELD_CALLBACK_DOMAIN: ${ARTEX_SHIELD_CALLBACK_DOMAIN:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

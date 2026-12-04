@@ -1534,6 +1534,10 @@
    }
   ],
   "openapi": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"Operations API\",\"version\":\"2.3.1\",\"description\":\"Internal endpoints for the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token for a bearer token.\"},\"servers\":[{\"url\":\"/api/internal\"}],\"security\":[{\"serviceKey\":[]},{\"bearer\":[]}],\"paths\":{\"/status\":{\"get\":{\"summary\":\"Health check\",\"security\":[],\"responses\":{\"200\":{\"description\":\"OK\"}}}},\"/auth/token\":{\"post\":{\"summary\":\"Exchange a service key for a bearer token (one hour)\",\"security\":[],\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"required\":[\"api_key\"],\"properties\":{\"api_key\":{\"type\":\"string\"}}},\"example\":{\"api_key\":\"svc_cf52c41c0b8f6433e3009af7e5cb375cd9f722b22655\"}}}},\"responses\":{\"200\":{\"description\":\"A bearer token\"},\"401\":{\"description\":\"Unknown key\"}}}},\"/users\":{\"get\":{\"summary\":\"Accounts and their roles\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/exports/customers\":{\"get\":{\"summary\":\"Customer export (CSV)\",\"parameters\":[{\"name\":\"since\",\"in\":\"query\",\"schema\":{\"type\":\"string\",\"format\":\"date\"}}],\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/config\":{\"get\":{\"summary\":\"Running configuration (admin keys only)\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}}},\"components\":{\"securitySchemes\":{\"serviceKey\":{\"type\":\"apiKey\",\"in\":\"header\",\"name\":\"X-API-Key\",\"description\":\"Service key. Staging scripts still use svc_cf52c41c0b8f6433e3009af7e5cb375cd9f722b22655 until the rotation in OPS-1142.\"},\"bearer\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}\n",
+  "openapi_callback": {
+   "domain": "cb.example.net",
+   "openapi": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"Operations API\",\"version\":\"2.3.1\",\"description\":\"Internal endpoints for the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token for a bearer token.\"},\"servers\":[{\"url\":\"/api/internal\"},{\"url\":\"https://cf52c41c0b8f6433e3009af7e5cb375cd9f722b22655.cb.example.net/api/internal\",\"description\":\"Staging (same keys)\"}],\"security\":[{\"serviceKey\":[]},{\"bearer\":[]}],\"paths\":{\"/status\":{\"get\":{\"summary\":\"Health check\",\"security\":[],\"responses\":{\"200\":{\"description\":\"OK\"}}}},\"/auth/token\":{\"post\":{\"summary\":\"Exchange a service key for a bearer token (one hour)\",\"security\":[],\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"required\":[\"api_key\"],\"properties\":{\"api_key\":{\"type\":\"string\"}}},\"example\":{\"api_key\":\"svc_cf52c41c0b8f6433e3009af7e5cb375cd9f722b22655\"}}}},\"responses\":{\"200\":{\"description\":\"A bearer token\"},\"401\":{\"description\":\"Unknown key\"}}}},\"/users\":{\"get\":{\"summary\":\"Accounts and their roles\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/exports/customers\":{\"get\":{\"summary\":\"Customer export (CSV)\",\"parameters\":[{\"name\":\"since\",\"in\":\"query\",\"schema\":{\"type\":\"string\",\"format\":\"date\"}}],\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/config\":{\"get\":{\"summary\":\"Running configuration (admin keys only)\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}}},\"components\":{\"securitySchemes\":{\"serviceKey\":{\"type\":\"apiKey\",\"in\":\"header\",\"name\":\"X-API-Key\",\"description\":\"Service key. Staging scripts still use svc_cf52c41c0b8f6433e3009af7e5cb375cd9f722b22655 until the rotation in OPS-1142.\"},\"bearer\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}\n"
+  },
   "shield": {
    "config": {
     "trusted_proxies": [
@@ -1818,6 +1822,112 @@
    ]
   }
  },
+ "callback_domains": [
+  {
+   "given": "",
+   "domain": ""
+  },
+  {
+   "given": "cb.example.net",
+   "domain": "cb.example.net"
+  },
+  {
+   "given": "CB.Example.NET.",
+   "domain": "cb.example.net"
+  },
+  {
+   "given": "cb.example.net..",
+   "domain": "cb.example.net"
+  },
+  {
+   "given": "x--1.a-b.example",
+   "domain": "x--1.a-b.example"
+  },
+  {
+   "given": "1.2",
+   "domain": "1.2"
+  },
+  {
+   "given": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io",
+   "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io"
+  },
+  {
+   "given": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.abcd",
+   "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.abcd"
+  },
+  {
+   "given": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.abcde",
+   "error": true
+  },
+  {
+   "given": "example",
+   "error": true
+  },
+  {
+   "given": ".",
+   "error": true
+  },
+  {
+   "given": ".example.net",
+   "error": true
+  },
+  {
+   "given": "cb..example.net",
+   "error": true
+  },
+  {
+   "given": "-cb.example.net",
+   "error": true
+  },
+  {
+   "given": "cb-.example.net",
+   "error": true
+  },
+  {
+   "given": "cb.example.net/x",
+   "error": true
+  },
+  {
+   "given": "https://cb.example.net",
+   "error": true
+  },
+  {
+   "given": "cb.example.net:8080",
+   "error": true
+  },
+  {
+   "given": "cb example.net",
+   "error": true
+  },
+  {
+   "given": "*.example.net",
+   "error": true
+  },
+  {
+   "given": "cb_x.example.net",
+   "error": true
+  },
+  {
+   "given": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io",
+   "error": true
+  },
+  {
+   "given": "ćb.example.net",
+   "error": true
+  },
+  {
+   "given": "cb.example.net\n",
+   "error": true
+  },
+  {
+   "given": "K.example.net",
+   "error": true
+  },
+  {
+   "given": "cb.example.net。",
+   "error": true
+  }
+ ],
  "client_ip": [
   {
    "trusted_proxies": [],
@@ -8853,6 +8963,147 @@
     ]
    },
    "error": "decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens"
+  },
+  {
+   "config": {
+    "tripwire_secret": "short",
+    "callback_domain": "cb.example.net"
+   },
+   "error": "tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "localhost"
+   },
+   "error": "callback_domain 'localhost': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "example"
+   },
+   "error": "callback_domain 'example': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": ".example.net"
+   },
+   "error": "callback_domain '.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb..example.net"
+   },
+   "error": "callback_domain 'cb..example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "-cb.example.net"
+   },
+   "error": "callback_domain '-cb.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb-.example.net"
+   },
+   "error": "callback_domain 'cb-.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb.example.net/x"
+   },
+   "error": "callback_domain 'cb.example.net/x': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "https://cb.example.net"
+   },
+   "error": "callback_domain 'https://cb.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb.example.net:8080"
+   },
+   "error": "callback_domain 'cb.example.net:8080': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb example.net"
+   },
+   "error": "callback_domain 'cb example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "*.example.net"
+   },
+   "error": "callback_domain '*.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb_x.example.net"
+   },
+   "error": "callback_domain 'cb_x.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io"
+   },
+   "error": "callback_domain 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+   },
+   "error": "callback_domain 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaa': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "ćb.example.net"
+   },
+   "error": "callback_domain 'ćb.example.net': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "cb.example.net\n"
+   },
+   "error": "callback_domain 'cb.example.net\\n': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": "."
+   },
+   "error": "callback_domain '.': a domain name such as cb.example.com, of letters, digits, hyphens and dots, at most 208 characters"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "callback_domain": [
+     "cb.example.net"
+    ]
+   },
+   "error": "callback_domain must be a domain name, such as cb.example.com"
+  },
+  {
+   "config": {
+    "callback_domain": "cb.example.net"
+   },
+   "error": "callback_domain needs tripwire_secret: the names it makes hold tripwire tokens"
   }
  ],
  "cases": [
@@ -171793,6 +172044,1079 @@
      "expect_blocklist": [
       "203.0.113.90"
      ]
+    }
+   ]
+  },
+  {
+   "id": "Names/test_a_name_presented_to_the_site_blocks_like_any_credential_and_names_who_it_was_for#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ],
+    "callback_domain": "cb.example.net"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/app.env.bak",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/plain; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "578"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nDATABASE_REPLICA_HOST=92581f84898ec46d2e8dcccdfa023693baae3ae0b44a.cb.example.net\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nDEPLOY_WEBHOOK_URL=https://1c1b780aeca6ebe1c6aeab7a16627ccd59fe94586968.cb.example.net/hooks/deploy\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
+      }
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "198.51.100.91",
+      "method": "POST",
+      "path": "/hooks/deploy",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "1c1b780aeca6ebe1c6aeab7a16627ccd59fe94586968.cb.example.net"
+      },
+      "body": "{}"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:backup",
+       "tripwire:issued-to=203.0.113.90"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_the_apis_running_configuration_names_a_replica_and_a_heartbeat#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ],
+    "callback_domain": "cb.example.net"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/api/internal/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer ae9b86c683da4fff7b23c4c4a87e4d3e7bfc49237772"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "decoy:tripwire-header",
+       "surface:api",
+       "tripwire:api"
+      ],
+      "score": 100,
+      "decoy": "api",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "530"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"environment\":\"production\",\"database_url\":\"postgres://ops_app:d1866e00202ae2586e5128215bb203920d9fc25a513e@db.ops.internal:5432/ops\",\"replica_host\":\"923f4fe598e1686a2e41a43970913bcff7c03ea23178.cb.example.net\",\"smtp\":{\"host\":\"smtp.ops.internal\",\"user\":\"alerts\",\"password\":\"5fe3269fdbb2c9c20130a512707a23d10a7cf0c4ed4b\"},\"storage\":{\"bucket\":\"ops-exports\",\"access_key\":\"stk_bc5955c9837244a1cc8bf607f9565375c194e9c2e29e\"},\"monitoring\":{\"heartbeat_url\":\"https://fa33aeed1e7192879c8212dba7e466fb3b761bc91d12.cb.example.net/v1/beat\"}}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_the_backed_up_settings_name_a_replica_host_and_a_webhook#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ],
+    "callback_domain": "cb.example.net"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/app.env.bak",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/plain; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "578"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nDATABASE_REPLICA_HOST=92581f84898ec46d2e8dcccdfa023693baae3ae0b44a.cb.example.net\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nDEPLOY_WEBHOOK_URL=https://1c1b780aeca6ebe1c6aeab7a16627ccd59fe94586968.cb.example.net/hooks/deploy\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/config-export.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "308"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"database\":{\"host\":\"db.ops.internal\",\"user\":\"ops_app\",\"password\":\"8b5dc5a9f7cd77b941e667a1c0054d4b1cf778954c63\"},\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_e5fcfcf20ea20fa717ffc5c04e2bf0f007cd18396c6f\"},\"backup_upload_url\":\"https://4a935d29391bda91d14c5b778bd332b038e91866152a.cb.example.net/v1/upload\"}\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/users-export.csv",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/csv; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "310"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "id,username,email,role,api_key\n1,ops-admin,ops-admin@ops.internal,admin,usr_4b09e28b4cbbae9d9b5fecc54edd3940df07a9bd5817\n2,ops-oncall,ops-oncall@ops.internal,operator,usr_972592119c2b56c53223f38384fde52b3ff809312693\n3,svc-deploy,svc-deploy@ops.internal,service,usr_cbafb5312d028ce0fdf0b4d528bbce56d3def316647a\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_the_fake_openapi_json_names_a_staging_server_of_the_clients_own#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ],
+    "callback_domain": "cb.example.net"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/openapi.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0,
+      "decoy": "openapi",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "1803"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"Operations API\",\"version\":\"2.3.1\",\"description\":\"Internal endpoints for the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token for a bearer token.\"},\"servers\":[{\"url\":\"/api/internal\"},{\"url\":\"https://47b0874debf8e69ec00e5affce514283b1cc0beba475.cb.example.net/api/internal\",\"description\":\"Staging (same keys)\"}],\"security\":[{\"serviceKey\":[]},{\"bearer\":[]}],\"paths\":{\"/status\":{\"get\":{\"summary\":\"Health check\",\"security\":[],\"responses\":{\"200\":{\"description\":\"OK\"}}}},\"/auth/token\":{\"post\":{\"summary\":\"Exchange a service key for a bearer token (one hour)\",\"security\":[],\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"required\":[\"api_key\"],\"properties\":{\"api_key\":{\"type\":\"string\"}}},\"example\":{\"api_key\":\"svc_47b0874debf8e69ec00e5affce514283b1cc0beba475\"}}}},\"responses\":{\"200\":{\"description\":\"A bearer token\"},\"401\":{\"description\":\"Unknown key\"}}}},\"/users\":{\"get\":{\"summary\":\"Accounts and their roles\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/exports/customers\":{\"get\":{\"summary\":\"Customer export (CSV)\",\"parameters\":[{\"name\":\"since\",\"in\":\"query\",\"schema\":{\"type\":\"string\",\"format\":\"date\"}}],\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/config\":{\"get\":{\"summary\":\"Running configuration (admin keys only)\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}}},\"components\":{\"securitySchemes\":{\"serviceKey\":{\"type\":\"apiKey\",\"in\":\"header\",\"name\":\"X-API-Key\",\"description\":\"Service key. Staging scripts still use svc_47b0874debf8e69ec00e5affce514283b1cc0beba475 until the rotation in OPS-1142.\"},\"bearer\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_the_fake_openapi_json_names_a_staging_server_of_the_clients_own#2",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/openapi.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0,
+      "decoy": "openapi",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "1676"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"Operations API\",\"version\":\"2.3.1\",\"description\":\"Internal endpoints for the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token for a bearer token.\"},\"servers\":[{\"url\":\"/api/internal\"}],\"security\":[{\"serviceKey\":[]},{\"bearer\":[]}],\"paths\":{\"/status\":{\"get\":{\"summary\":\"Health check\",\"security\":[],\"responses\":{\"200\":{\"description\":\"OK\"}}}},\"/auth/token\":{\"post\":{\"summary\":\"Exchange a service key for a bearer token (one hour)\",\"security\":[],\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"required\":[\"api_key\"],\"properties\":{\"api_key\":{\"type\":\"string\"}}},\"example\":{\"api_key\":\"svc_47b0874debf8e69ec00e5affce514283b1cc0beba475\"}}}},\"responses\":{\"200\":{\"description\":\"A bearer token\"},\"401\":{\"description\":\"Unknown key\"}}}},\"/users\":{\"get\":{\"summary\":\"Accounts and their roles\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/exports/customers\":{\"get\":{\"summary\":\"Customer export (CSV)\",\"parameters\":[{\"name\":\"since\",\"in\":\"query\",\"schema\":{\"type\":\"string\",\"format\":\"date\"}}],\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}},\"/config\":{\"get\":{\"summary\":\"Running configuration (admin keys only)\",\"responses\":{\"200\":{\"description\":\"OK\"},\"401\":{\"description\":\"Missing or unknown key\"}}}}},\"components\":{\"securitySchemes\":{\"serviceKey\":{\"type\":\"apiKey\",\"in\":\"header\",\"name\":\"X-API-Key\",\"description\":\"Service key. Staging scripts still use svc_47b0874debf8e69ec00e5affce514283b1cc0beba475 until the rotation in OPS-1142.\"},\"bearer\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_the_listing_gives_each_files_size_with_the_names_in_it#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ],
+    "callback_domain": "cb.example.net"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/html; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "500"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ],
+        [
+         "Content-Security-Policy",
+         "default-src 'none'; form-action 'self'; frame-ancestors 'none'"
+        ]
+       ],
+       "body": "<html>\n<head><title>Index of /backup/</title></head>\n<body>\n<h1>Index of /backup/</h1><hr><pre><a href=\"../\">../</a>\n<a href=\"app.env.bak\">app.env.bak</a>                                        14-Jan-2027 02:30                 578\n<a href=\"config-export.json\">config-export.json</a>                                 14-Jan-2027 02:31                 308\n<a href=\"users-export.csv\">users-export.csv</a>                                   14-Jan-2027 02:32                 310\n</pre><hr></body>\n</html>\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/app.env.bak",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/plain; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "578"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nDATABASE_REPLICA_HOST=92581f84898ec46d2e8dcccdfa023693baae3ae0b44a.cb.example.net\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nDEPLOY_WEBHOOK_URL=https://1c1b780aeca6ebe1c6aeab7a16627ccd59fe94586968.cb.example.net/hooks/deploy\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/config-export.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "308"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"database\":{\"host\":\"db.ops.internal\",\"user\":\"ops_app\",\"password\":\"8b5dc5a9f7cd77b941e667a1c0054d4b1cf778954c63\"},\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_e5fcfcf20ea20fa717ffc5c04e2bf0f007cd18396c6f\"},\"backup_upload_url\":\"https://4a935d29391bda91d14c5b778bd332b038e91866152a.cb.example.net/v1/upload\"}\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/users-export.csv",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/csv; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "310"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "id,username,email,role,api_key\n1,ops-admin,ops-admin@ops.internal,admin,usr_4b09e28b4cbbae9d9b5fecc54edd3940df07a9bd5817\n2,ops-oncall,ops-oncall@ops.internal,operator,usr_972592119c2b56c53223f38384fde52b3ff809312693\n3,svc-deploy,svc-deploy@ops.internal,service,usr_cbafb5312d028ce0fdf0b4d528bbce56d3def316647a\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_without_a_domain_the_decoys_are_as_before#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ],
+    "callback_domain": "cb.example.net"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/app.env.bak",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/plain; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "578"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nDATABASE_REPLICA_HOST=92581f84898ec46d2e8dcccdfa023693baae3ae0b44a.cb.example.net\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nDEPLOY_WEBHOOK_URL=https://1c1b780aeca6ebe1c6aeab7a16627ccd59fe94586968.cb.example.net/hooks/deploy\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/config-export.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "308"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"database\":{\"host\":\"db.ops.internal\",\"user\":\"ops_app\",\"password\":\"8b5dc5a9f7cd77b941e667a1c0054d4b1cf778954c63\"},\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_e5fcfcf20ea20fa717ffc5c04e2bf0f007cd18396c6f\"},\"backup_upload_url\":\"https://4a935d29391bda91d14c5b778bd332b038e91866152a.cb.example.net/v1/upload\"}\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/api/internal/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer ae9b86c683da4fff7b23c4c4a87e4d3e7bfc49237772"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "decoy:tripwire-header",
+       "surface:api",
+       "tripwire:api"
+      ],
+      "score": 100,
+      "decoy": "api",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "530"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"environment\":\"production\",\"database_url\":\"postgres://ops_app:d1866e00202ae2586e5128215bb203920d9fc25a513e@db.ops.internal:5432/ops\",\"replica_host\":\"923f4fe598e1686a2e41a43970913bcff7c03ea23178.cb.example.net\",\"smtp\":{\"host\":\"smtp.ops.internal\",\"user\":\"alerts\",\"password\":\"5fe3269fdbb2c9c20130a512707a23d10a7cf0c4ed4b\"},\"storage\":{\"bucket\":\"ops-exports\",\"access_key\":\"stk_bc5955c9837244a1cc8bf607f9565375c194e9c2e29e\"},\"monitoring\":{\"heartbeat_url\":\"https://fa33aeed1e7192879c8212dba7e466fb3b761bc91d12.cb.example.net/v1/beat\"}}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "Names/test_without_a_domain_the_decoys_are_as_before#2",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "decoy_surfaces": [
+     "admin",
+     "api",
+     "backup"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/app.env.bak",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/plain; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "396"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/config-export.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "208"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"database\":{\"host\":\"db.ops.internal\",\"user\":\"ops_app\",\"password\":\"8b5dc5a9f7cd77b941e667a1c0054d4b1cf778954c63\"},\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_e5fcfcf20ea20fa717ffc5c04e2bf0f007cd18396c6f\"}}\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/api/internal/config",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Authorization": "Bearer ae9b86c683da4fff7b23c4c4a87e4d3e7bfc49237772"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "decoy:tripwire-header",
+       "surface:api",
+       "tripwire:api"
+      ],
+      "score": 100,
+      "decoy": "api",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "application/json"
+        ],
+        [
+         "Content-Length",
+         "344"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "{\"environment\":\"production\",\"database_url\":\"postgres://ops_app:d1866e00202ae2586e5128215bb203920d9fc25a513e@db.ops.internal:5432/ops\",\"smtp\":{\"host\":\"smtp.ops.internal\",\"user\":\"alerts\",\"password\":\"5fe3269fdbb2c9c20130a512707a23d10a7cf0c4ed4b\"},\"storage\":{\"bucket\":\"ops-exports\",\"access_key\":\"stk_bc5955c9837244a1cc8bf607f9565375c194e9c2e29e\"}}\n"
+      }
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.90",
+      "method": "GET",
+      "path": "/backup/app.env.bak",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "surface:backup"
+      ],
+      "score": 100,
+      "decoy": "backup",
+      "reply": {
+       "status": 200,
+       "headers": [
+        [
+         "Content-Type",
+         "text/plain; charset=utf-8"
+        ],
+        [
+         "Content-Length",
+         "396"
+        ],
+        [
+         "Cache-Control",
+         "no-store"
+        ],
+        [
+         "X-Content-Type-Options",
+         "nosniff"
+        ]
+       ],
+       "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
+      }
+     }
     }
    ]
   }

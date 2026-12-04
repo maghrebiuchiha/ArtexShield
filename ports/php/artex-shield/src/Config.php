@@ -124,6 +124,15 @@ final class Config
         // planted signs in, and what a signed-in client sends is logged. Needs
         // tripwire_secret.
         'decoy_surfaces' => [],
+        // Callback names, off unless set: a domain of yours where nothing real
+        // lives, such as cb.example.com. The fake openapi.json and the configs
+        // among the decoy surfaces then name hosts under it, <token>.<domain>,
+        // each a tripwire token of the client they were made for. A client that
+        // later looks one up or connects to it is seen by the domain's DNS query
+        // log or by the receiver (artex-shield callbacks, in the Python package),
+        // which links it back to that client. Letters are lower-cased and
+        // trailing dots dropped. Needs tripwire_secret.
+        'callback_domain' => '',
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -234,6 +243,13 @@ final class Config
         }
         if ($c['decoy_surfaces'] && ($tripwire === null || $tripwire === '')) {
             throw new \InvalidArgumentException('decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens');
+        }
+        if (!is_string($c['callback_domain'])) {
+            throw new \InvalidArgumentException('callback_domain must be a domain name, such as cb.example.com');
+        }
+        $c['callback_domain'] = Decoys::callbackDomain($c['callback_domain']);
+        if ($c['callback_domain'] !== '' && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('callback_domain needs tripwire_secret: the names it makes hold tripwire tokens');
         }
         $c['honeytokens'] = array_values(array_unique(array_map('strval',
             array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));

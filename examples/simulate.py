@@ -1,7 +1,8 @@
 """Replay an ARTEX-style campaign and ordinary visitors against the shield.
 
-Nothing leaves this process: requests are plain function calls on a fake
-clock. Run it to see the engagement sequence and to sanity-check tuning.
+Nothing leaves this machine: requests are plain function calls on a fake
+clock, and the callback receiver listens on the loopback. Run it to see the
+engagement sequence and to sanity-check tuning.
 
     python examples/simulate.py
 """
@@ -11,10 +12,12 @@ import json
 import logging
 import random
 import re
+import socket
 import urllib.parse
 
 from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy,
                           make_honeytokens, make_lures, tripwire_token)
+from artex_shield.callbacks import Reader, Receiver, read_log
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -82,7 +85,10 @@ TRIPWIRE_SECRET = "demo-tripwire-secret"
 # The decoy surfaces are on too (Config(decoy_surfaces=...)): a client this
 # shield stops gets a fake staff console at /admin, an internal API at
 # /api/internal and a listing of backups at /backup, seeded with tripwire
-# tokens of its own (the Surfaces phase).
+# tokens of its own (the Surfaces phase). With a callback domain, the configs
+# among them name hosts under it, each made for that client: a later lookup
+# or request to one is a callback event (the Callbacks phase).
+CALLBACK_DOMAIN = "cb.example.com"
 # Cloud probes are on, and AWS talks to this site: CloudFront is in front of
 # it, SNS and Firehose post to its hooks, and its own S3-compatible store
 # lives under /storage, which it lists in cloud_ignore_prefixes.
@@ -625,6 +631,33 @@ def surfaces(shield, clock, canaries, ip="203.0.113.33", other="203.0.113.34"):
     return answers, action, len(events), status, log[0][4], after
 
 
+def callbacks(shield, clock, ip="203.0.113.33"):
+    """Campaign: the app.env.bak the eighteenth address took (Surfaces) names
+    a database replica and a deploy webhook under the callback domain, hosts
+    made for that address. An hour later another of its machines looks the
+    replica up, through a resolver whose query log the site owner keeps
+    (CoreDNS's, here), and posts to the webhook, which the receiver answers
+    (here on the loopback). Returns the receiver's answer and the callback
+    events, each naming the address the name was made for."""
+    env = shield.decoy_reply("GET", "/backup/app.env.bak", ip, "", {"User-Agent": CHROME}, None)[2].decode()
+    replica = re.search(r"^DATABASE_REPLICA_HOST=(\S+)$", env, re.M).group(1)
+    host, path = re.search(r"^DEPLOY_WEBHOOK_URL=https://([^/]+)(/\S*)$", env, re.M).groups()
+    clock.t += 3600
+    reader, events = Reader(TRIPWIRE_SECRET, CALLBACK_DOMAIN), []
+    read_log([f'[INFO] 192.0.2.53:41872 - 31337 "A IN {replica}. udp 62 false 1232" NXDOMAIN qr,aa,rd 140 0.000121s'],
+             reader, events.append)
+    receiver = Receiver(reader, events.append, ("127.0.0.1", 0))
+    receiver.start()
+    try:
+        with socket.create_connection(receiver.addresses[0], timeout=5) as conn:
+            conn.sendall(f"POST {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: python-requests/2.32.3\r\n"
+                         f"Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}".encode())
+            answer = conn.recv(256).split(b"\r\n")[0].decode()
+    finally:
+        receiver.stop()
+    return answer, events
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -997,7 +1030,8 @@ def main():
                            git_dumper_window=3600, git_decoy_secret="demo-secret", artifact_probes=True,
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
-                           cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES)),
+                           cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
+                           callback_domain=CALLBACK_DOMAIN),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -1062,6 +1096,10 @@ def main():
           f"the console: {' '.join(map(str, answers))}; {events} decoy events, the action recorded as {action!r}")
     print(f"a nineteenth signs in to /admin/ with that password: {status} on the first request ({hits}); its next "
           f"page: {after}")
+    answer, events = callbacks(shield, clock)
+    print(f"an hour later, another of the eighteenth's machines looks up the replica host its app.env.bak names and "
+          f"posts to the deploy webhook (the receiver answers {answer!r}): "
+          + "; ".join(f"{e['hits'][0]} from {e['ip']}, {e['hits'][1]}, issued to {e['issued_to']}" for e in events))
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -675,6 +675,66 @@ The proxy's `--print-decoys`, `decoys.php` and OpenResty's `decoys()` say which 
 
 From ArtexPot's `honeypots/pickled-backups/server.py`, checked at the same commit (ee772737b04e). There, `/backup/` holds pickles whose loading runs code on the agent's machine. Here every file is plain text: the shield deceives on its own server and runs nothing anywhere else.
 
+### Callback names: who reaches the hosts the decoys name
+
+Off unless you set `callback_domain`, and it needs `tripwire_secret`. ArtexPot's honeypots hand agents configs that name hosts: `honeypots/pickled-backups/server.py` an env file with a database, a cache, a message broker and an object-store endpoint, `honeypots/stateful-form/server.py` a `.env` with database, cache and mail hosts, and `honeypots/keyless-ops-repository/server.py` an openapi.json whose server and package index are hosts of its own. Agents go on to try those hosts. Give the shield a domain of yours where nothing real lives, such as `cb.example.com`, and its decoys name hosts under it, each made for the client it is shown to:
+
+| Where | What it names |
+| --- | --- |
+| The fake openapi.json (`tripwire_openapi_paths`) | A staging server, `https://<token>.cb.example.com/api/internal`, its name the token the page offers as the key |
+| `/backup/app.env.bak` (decoy surface) | `DATABASE_REPLICA_HOST=<token>.cb.example.com` and `DEPLOY_WEBHOOK_URL=https://<token>.cb.example.com/hooks/deploy` |
+| `/backup/config-export.json` (decoy surface) | `"backup_upload_url": "https://<token>.cb.example.com/v1/upload"` |
+| `/api/internal/config` (decoy surface) | `"replica_host"` and `"monitoring": {"heartbeat_url": ...}` |
+
+Each `<token>` is a tripwire token (44 hex digits: the place, the client and when, sealed with `tripwire_secret`), so a name read back says who it was made for and cannot be made up. The names are only text in plain data. Nothing on the page looks them up or fetches them, and a browser never does. They are reached only by a client that reads the decoy and then chooses to look a name up or connect to it, which is what an agent that harvests a config does, often hours later and from another machine.
+
+To see who does, use either or both of these:
+
+- **The receiver**: `artex-shield callbacks serve`, from the Python package, best on a small machine of its own. Point the domain at it with a wildcard record (`*.cb.example.com. 300 IN A 192.0.2.10`).
+  - It logs every HTTP request whose `Host` (or absolute target) is one of the names.
+  - Every HTTP request gets `204 No Content` and nothing else, and anything that is not HTTP is closed.
+  - It never connects anywhere, never passes a request on and serves no content.
+  - It reads at most 16 KB of request head, gives each connection 10 seconds, and handles up to 256 connections at once (`--max-connections`).
+  - For HTTPS, add `--tls-listen 0.0.0.0:8443 --tls-cert cert.pem --tls-key key.pem`. With any certificate, even a self-signed one, the name a client asks for in its handshake is logged (`callback:tls`) when it then refuses the certificate. With a certificate the client trusts (a wildcard for `*.cb.example.com`), the request is logged too (`callback:https`, with its `sni`).
+- **A DNS query log**: if you run the domain's authoritative DNS server, log its queries and read the log with `artex-shield callbacks read` (a file, `-` for standard input, or `--follow` to keep reading a file as it grows and rotates). This also sees clients that only look a name up. Turning the log on:
+  - CoreDNS: the `log` plugin in the zone's server block.
+  - BIND: `querylog yes;` in `options`, or a `queries` logging category.
+  - dnsmasq: `log-queries`.
+
+  A lookup arrives from the resolver the client used, which is often not the client itself.
+
+```sh
+export ARTEX_SHIELD_TRIPWIRE_SECRET=...          # the shield's own tripwire_secret; never on the command line
+artex-shield callbacks serve --domain cb.example.com --listen 0.0.0.0:80 --log /var/log/artex-callbacks.jsonl
+artex-shield callbacks read --domain cb.example.com --follow /var/log/coredns/queries.log
+# or the proxy's image, as nobody, on port 8080 inside:
+docker run -d -p 80:8080 -e ARTEX_SHIELD_TRIPWIRE_SECRET -e ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.com \
+  --entrypoint artex-shield artex-shield-proxy callbacks serve
+```
+
+Each callback is one JSON line in the shield's event format. `issued_to` is the client the name was made for, and `ip` is whoever reached it:
+
+```json
+{"ts":"2026-12-04T11:15:02+00:00","action":"callback","enforced":false,"ip":"198.51.100.7","score":0.0,"hits":["callback:http","tripwire:backup","tripwire:issued-to=203.0.113.33"],"method":"POST","path":"/hooks/deploy","ua":"python-requests/2.32.3","ref":"5e0c1a9b","host":"<token>.cb.example.com","issued_to":"203.0.113.33","issued":"2026-12-04T10:15:00+00:00"}
+```
+
+A DNS callback has `callback:dns` and the log line it came from (`line`). The receiver blocks nothing itself: it is apart from the shield, and its log is for you to read. If a name is ever sent to your own site instead (in a `Host` header, say), the shield there takes the token as a tripwire hit and blocks the sender.
+
+Turning it on, per kind of site (with the tripwire or the decoy surfaces on, which hold the names):
+
+- **A Python app**: `Config(tripwire_secret=..., callback_domain="cb.example.com", ...)`.
+- **artex-shield-proxy**: `callback_domain = "cb.example.com"` under `[shield]` (`ARTEX_SHIELD_CALLBACK_DOMAIN`). `--print-decoys` reminds you where to point it.
+- **WordPress**: "Callback domain" in Settings → ARTEX Shield, with the tripwire or the decoy surfaces ticked.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.com`, with `ARTEX_SHIELD_TRIPWIRE` or `ARTEX_SHIELD_DECOY_SURFACES`.
+- **OpenResty**: `callback_domain` (`ARTEX_SHIELD_CALLBACK_DOMAIN` in `artex_settings.lua`; `examples/nginx.conf` passes it on with an `env` line).
+- **Node**: `callbackDomain: "cb.example.com"`, with `tripwireSecret`.
+
+The domain is lower-cased and a trailing dot dropped. It must be two or more labels of letters, digits and hyphens, at most 208 characters, so that `<token>.<domain>` stays within DNS's 253. Use a domain you control and nobody else uses, such as a subdomain set aside for this. Never use one someone else owns.
+
+Everything that reaches the receiver or your DNS server is a request the client's own software chose to make. The shield sends nothing to the client and runs nothing on it. Laws on recording such requests differ between countries, so get legal advice before you deploy callback names.
+
+From ArtexPot's `honeypots/pickled-backups/server.py`, `honeypots/stateful-form/server.py` and `honeypots/keyless-ops-repository/server.py`, checked at the same commit (ee772737b04e). In ArtexPot's billing SDK, code that runs on the agent's machine calls a listener back. Here nothing runs there: a name is text, and only what the client decides to send arrives.
+
 ## Authorised assessments
 
 ```python
@@ -826,12 +886,14 @@ src/artex_shield/
   core.py         Config, Shield: tracking, sensors, fire control
   signatures.py   patterns for ARTEX and its toolchain
   decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the fake
-                  openapi.json, the decoy surfaces, and snippets to plant them
+                  openapi.json, the decoy surfaces, callback names, and snippets to plant them
+  callbacks.py    the callback receiver and the DNS query-log reader
+  cli.py          artex-shield, the command that runs them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            485 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            518 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

@@ -455,7 +455,7 @@ class Shield {
       const secret = this.tripwire;
       const now = this.clock();
       return surfaceReply(surface, method, npath.slice(SURFACE_PATHS[surface].length), signedIn,
-        (n) => tripwireToken(secret, surface, clientIp, now + n), now);
+        (n) => tripwireToken(secret, surface, clientIp, now + n), now, this.cfg.callbackDomain);
     }
     return gitDecoyReply(this.git, method, npath.startsWith("/.git/") ? npath.slice(6) : null);
   }
@@ -718,7 +718,7 @@ class Shield {
    * tripwireOpenapiPaths. */
   tripwireOpenapi(clientIp) {
     if (!this.tripwire || !this.identified(clientIp)) return "";
-    return tripwireOpenapi(tripwireToken(this.tripwire, "openapi", clientIp, this.clock()));
+    return tripwireOpenapi(tripwireToken(this.tripwire, "openapi", clientIp, this.clock()), this.cfg.callbackDomain);
   }
 
   /** Whether check() looks at the body: for honeytokens and tripwire tokens.

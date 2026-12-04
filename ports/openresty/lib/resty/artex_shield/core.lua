@@ -1377,7 +1377,7 @@ function Shield:decoy_reply(method, path, addr, query, headers, body)
         return decoys.surface_reply(surface, py.utf8(method or "GET"), sub(npath, #decoys.SURFACE_PATHS[surface] + 1),
             signed_in, function(n)
                 return decoys.tripwire_token(secret, surface, addr, now + n)
-            end, now)
+            end, now, self.cfg.callback_domain)
     end
     if self.git_on and not self.git then
         self.git = decoys.git_decoy(self.cfg.git_decoy_secret)
@@ -1407,7 +1407,8 @@ function Shield:tripwire_openapi(addr)
     if not self.tripwire or not self:identified(addr) then
         return ""
     end
-    return decoys.tripwire_openapi(decoys.tripwire_token(self.tripwire, "openapi", addr, self:now()))
+    return decoys.tripwire_openapi(decoys.tripwire_token(self.tripwire, "openapi", addr, self:now()),
+        self.cfg.callback_domain)
 end
 
 -- Whether check() looks at the body: for honeytokens and tripwire tokens.

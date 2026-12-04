@@ -8,7 +8,7 @@ const path = require("path");
 const {
   Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript, makeDebugBuild, debugBuildHtml, debugBuildJs,
   robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig, makeGitDecoy, tripwireToken,
-  readTripwire, tripwireField, tripwireOpenapi,
+  readTripwire, tripwireField, tripwireOpenapi, callbackDomain,
 } = require("../lib");
 const ip = require("../lib/ip");
 
@@ -244,6 +244,7 @@ test("tripwire tokens, the hidden field and the fake openapi.json", () => {
     else assert.strictEqual(tripwireField(w.token, item.name), item.field);
   }
   assert.strictEqual(tripwireOpenapi(w.token), w.openapi);
+  assert.strictEqual(tripwireOpenapi(w.token, w.openapi_callback.domain), w.openapi_callback.openapi);
   const sh = w.shield;
   const s = new Shield(options(sh.config, data.t0), () => data.t0 + sh.at);
   for (const item of sh.fields) assert.strictEqual(s.tripwireField(item.ip), item.field, item.ip);
@@ -251,6 +252,13 @@ test("tripwire tokens, the hidden field and the fake openapi.json", () => {
     const r = s.decoyReply(item.method, item.path, item.ip);
     assert.deepStrictEqual([r.status, r.headers, r.body.toString("utf8")], [item.status, item.headers, item.body],
       JSON.stringify(item));
+  }
+});
+
+test("callback domains: the name kept, or refused", () => {
+  for (const item of data.callback_domains) {
+    if (item.error) assert.throws(() => callbackDomain(item.given), Error, JSON.stringify(item.given));
+    else assert.strictEqual(callbackDomain(item.given), item.domain, JSON.stringify(item.given));
   }
 });
 

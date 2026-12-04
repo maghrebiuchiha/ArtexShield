@@ -39,6 +39,8 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 # tripwire_openapi_paths = ["/openapi.json"]   # answered with a fake openapi.json; needs tripwire_secret
 # decoy_surfaces = ["admin", "api", "backup"]  # enforce mode: a client being stopped gets a fake console, API or
 #                                   # backups at /admin, /api/internal, /backup instead of the 403; needs tripwire_secret
+# callback_domain = "cb.example.com"   # the fake openapi.json and the surfaces' configs name hosts <token>.<this>;
+#                                   # point it at `artex-shield callbacks serve`; needs tripwire_secret
 # client_check = true               # the optional client-side check; put its tag on every page
 # client_check_secret = "..."
 # trusted_proxies = ["10.0.0.0/8"]  # your TLS terminator or load balancer, if any

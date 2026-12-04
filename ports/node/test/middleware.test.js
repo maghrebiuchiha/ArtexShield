@@ -386,6 +386,28 @@ test("decoy surfaces: a stopped client explores a fake console, API and backups,
   }
 });
 
+test("callback names: the backups and openapi.json name hosts under the callback domain, one per client", async () => {
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, decoySurfaces: ["backup"],
+    tripwireOpenapiPaths: ["/openapi.json"], callbackDomain: "CB.Example.NET." });
+  try {
+    let r = await request(s.port, { path: "/openapi.json" });
+    const staging = JSON.parse(r.body).servers[1].url.match(/^https:\/\/([0-9a-f]{44})\.cb\.example\.net\/api\/internal$/);
+    assert.strictEqual(readTripwire(TRIPWIRE, staging[1]).place, "openapi");
+    r = await request(s.port, { headers: SCANNER });
+    assert.strictEqual(r.status, 403);
+    r = await request(s.port, { path: "/backup/app.env.bak" });
+    const hook = r.body.match(/^DEPLOY_WEBHOOK_URL=https:\/\/([0-9a-f]{44})\.cb\.example\.net\/hooks\/deploy$/m);
+    const wire = readTripwire(TRIPWIRE, hook[1]);
+    assert.deepStrictEqual([wire.place, wire.client], ["backup", "127.0.0.1"]);
+    assert.match(r.body, /^DATABASE_REPLICA_HOST=[0-9a-f]{44}\.cb\.example\.net$/m);
+    const size = Buffer.byteLength(r.body);
+    r = await request(s.port, { path: "/backup/" });
+    assert.match(r.body, new RegExp(`app\\.env\\.bak</a> +\\S+ \\S+ +${size}\\n`));
+  } finally {
+    await s.close();
+  }
+});
+
 test("cloud probes: an S3 client's request is stopped before the app, the Host and signature read", async () => {
   const events = [];
   const s = await site({ mode: "enforce", cloudProbes: true, onEvent: (e) => events.push(e) });

@@ -8,7 +8,7 @@ missing files must reach the shield as an app's would.
       -e ARTEX_SHIELD_ARTIFACT_PROBES=1 -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models \\
       -e ARTEX_SHIELD_CLOUD_PROBES=1 -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example \\
       -e ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json \\
-      -e ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup \\
+      -e ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup -e ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.net \\
       -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \\
       -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \\
       -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \\
@@ -17,7 +17,7 @@ missing files must reach the shield as an app's would.
       ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret \\
       ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_CLOUD_PROBES=1 \\
       ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup \\
-      python3 ports/openresty/tests/static.py http://127.0.0.1:8085
+      ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.net python3 ports/openresty/tests/static.py http://127.0.0.1:8085
 
 Visitors' addresses travel in X-Forwarded-For from Docker's bridge, which
 the container trusts. Standard library only; the canary paths come from the
@@ -45,6 +45,7 @@ OPENAPI = (os.environ.get("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS", "").replace(","
 CLOUD = os.environ.get("ARTEX_SHIELD_CLOUD_PROBES", "") in ("1", "true", "yes")
 CLOUD_HOST = (os.environ.get("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS", "").replace(",", " ").split() or [""])[0]
 SURFACES = os.environ.get("ARTEX_SHIELD_DECOY_SURFACES", "").replace(",", " ").split()
+CALLBACK = os.environ.get("ARTEX_SHIELD_CALLBACK_DOMAIN", "")
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
 failures = []
@@ -124,6 +125,9 @@ if TRIPWIRE and OPENAPI:
     expect(f"the fake openapi.json, a file the site does not have, is answered by the edge with a key of the "
            f"client's own ({status})", status == 200 and ctype == "application/json" and wire is not None
            and (wire.place, wire.client) == ("openapi", "203.0.113.60"), body[:200])
+    staging = re.search(r'"url":"https://([0-9a-f]{44})\.' + re.escape(CALLBACK) + r'/api/internal"', body)
+    expect("with a callback domain, it names a staging host under it, the client's own key as its name",
+           not CALLBACK or (staging is not None and staging.group(1) == (key.group(1) if key else "")), body[:400])
     status = fetch("/", "203.0.113.60")[0]
     expect(f"and costs the client nothing ({status})", status == 200)
     status, _, body = fetch("/", "203.0.113.61", {**BROWSER, "X-API-Key": "svc_" + (key.group(1) if key else "")})
@@ -158,6 +162,14 @@ if "backup" in SURFACES and TRIPWIRE:
     wire = read_tripwire(TRIPWIRE, saved.group(1)) if saved else None
     expect(f"and files in it holding credentials made for that client ({status})", status == 200 and wire is not None
            and (wire.place, wire.client) == ("backup", "203.0.113.80"), body[:300])
+    if CALLBACK:
+        hook = re.search(r"^DEPLOY_WEBHOOK_URL=https://([0-9a-f]{44})\." + re.escape(CALLBACK) + r"/hooks/deploy$", body,
+                         re.M)
+        wire = read_tripwire(TRIPWIRE, hook.group(1)) if hook else None
+        expect("with a callback domain, a webhook host under it made for that client", wire is not None
+               and (wire.place, wire.client) == ("backup", "203.0.113.80"), body[:400])
+        status = fetch("/", "203.0.113.81", {**BROWSER, "Host": f"{hook.group(1) if hook else ''}.{CALLBACK}"})[0]
+        expect(f"a request to that name reaching the site from elsewhere is a block ({status})", status == 403)
 
 status, _, body = fetch("/", "203.0.113.40", {"User-Agent": "sqlmap/1.8.4#stable"})
 expect(f"a scanner gets no page ({status})", status == 403 and "A static site" not in body)

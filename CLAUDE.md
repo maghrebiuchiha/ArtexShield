@@ -11,8 +11,11 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
   hidden field and the fake openapi.json that carry them, the decoy surfaces (a fake console at /admin, API at
   /api/internal and backup listing at /backup, plain data seeded with tripwire tokens, shown only to clients being
-  stopped in enforce mode), and snippets to plant them
+  stopped in enforce mode), callback names (with `callback_domain`, the fake openapi.json and the surfaces' configs name
+  hosts `<token>.<domain>` of the client's own), and snippets to plant them
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
+- `src/artex_shield/callbacks.py` - the callback receiver (logs requests to the callback names, answers 204, connects
+  nowhere) and the DNS query-log reader; `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read` command
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
   `examples/wordpress/` (compose file and CI smoke test), `examples/proxy.toml`
@@ -24,6 +27,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   itself sends that never counts, and the paths and hosts a site takes them at
 - `tests/test_decoy_surfaces.py` - the decoy surfaces: who sees them, each answer, signing in with a planted
   credential, what the events record, and the WSGI and ASGI adapters (the proxy's part is in `tests/test_proxy.py`)
+- `tests/test_callbacks.py` - callback names: the setting, where the decoys name hosts, the receiver over HTTP and
+  TLS on 127.0.0.1, DNS query logs, and the command
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them

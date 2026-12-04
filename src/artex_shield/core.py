@@ -20,7 +20,7 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
-                     git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
+                     callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
                      tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
 from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
                          BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS,
@@ -283,6 +283,15 @@ class Config:
     # blocked client makes on a surface is logged as a "decoy" event, with
     # what it sent once it is signed in. Needs tripwire_secret.
     decoy_surfaces: List[str] = field(default_factory=list)
+    # Callback names, off unless set: a domain of yours where nothing real
+    # lives, such as cb.example.com. The fake openapi.json and the configs
+    # among the decoy surfaces then name hosts under it, <token>.<domain>,
+    # each a tripwire token of the client they were made for. A client that
+    # later looks one up or connects to it is seen by the domain's DNS query
+    # log or by the receiver (artex-shield callbacks), which links it back to
+    # that client. Letters are lower-cased and trailing dots dropped. Needs
+    # tripwire_secret.
+    callback_domain: str = ""
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -337,6 +346,9 @@ class Config:
                 raise ValueError(f"decoy_surfaces: {name!r} is not one of {', '.join(SURFACES)}")
         if self.decoy_surfaces and not self.tripwire_secret:
             raise ValueError("decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens")
+        self.callback_domain = callback_domain(self.callback_domain)
+        if self.callback_domain and not self.tripwire_secret:
+            raise ValueError("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
         if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
             for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
                 self.lure_tokens.setdefault(token, place)
@@ -856,7 +868,7 @@ class Shield:
             signed_in = bool(self._lure_hits(npath, query, h, body, _track_key(ip)))
             secret, now = self._tripwire, self.clock()
             return surface_reply(surface, method, npath[len(SURFACE_PATHS[surface]):], signed_in,
-                                 lambda n: tripwire_token(secret, surface, ip, now + n), now)
+                                 lambda n: tripwire_token(secret, surface, ip, now + n), now, self.cfg.callback_domain)
         return git_decoy_reply(self._git, method, npath[6:] if npath.startswith("/.git/") else None)
 
     # ---- decoy surfaces ----------------------------------------------------------
@@ -1145,7 +1157,7 @@ class Shield:
         tripwire_openapi_paths."""
         if not self._tripwire or not self._identified(ip):
             return ""
-        return tripwire_openapi(tripwire_token(self._tripwire, "openapi", ip, self.clock()))
+        return tripwire_openapi(tripwire_token(self._tripwire, "openapi", ip, self.clock()), self.cfg.callback_domain)
 
     @property
     def reads_body(self) -> bool:

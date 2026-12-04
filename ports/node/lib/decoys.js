@@ -337,6 +337,41 @@ function gitDecoyReply(decoy, method, rel) {
     body: verb === "GET" ? data : Buffer.alloc(0) };
 }
 
+// ---- callback names -----------------------------------------------------------------------
+// With a callback domain, the decoys made for one client (the fake
+// openapi.json, and the configs among the decoy surfaces) name hosts under it:
+// <token>.<domain>, the token a tripwire token made for that client. A client
+// that later looks one up or connects to it is seen by the domain's DNS query
+// log or the receiver (artex-shield callbacks, in the Python package). See
+// callback_domain in the Python reference. Templates mark what is only there
+// with a domain as @[ ... ]@, and @D@ is the domain.
+const CALLBACK_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const CALLBACK_MAX = 253 - 45;      // the domain's length, so that <token>.<domain> stays a valid name
+const CALLBACK_PART = /@\[([\s\S]*?)\]@/g;
+
+/** `value` as a callback domain: ASCII letters lower-cased, trailing dots
+ * dropped, then two or more labels of letters, digits and hyphens (no hyphen
+ * first or last, up to 63 each), at most CALLBACK_MAX long. "" stays "" (off).
+ * Anything else throws. */
+function callbackDomain(value) {
+  if (typeof value !== "string") throw new Error("callbackDomain must be a domain name, such as cb.example.com");
+  if (value === "") return "";
+  const name = value.replace(/[A-Z]+/g, (m) => m.toLowerCase()).replace(/\.+$/, "");
+  const labels = name.split(".");
+  if (labels.length < 2 || name.length > CALLBACK_MAX || !labels.every((l) => CALLBACK_LABEL.test(l))) {
+    throw new Error(`callbackDomain ${JSON.stringify(value.slice(0, 80))}: a domain name such as cb.example.com, ` +
+      `of letters, digits, hyphens and dots, at most ${CALLBACK_MAX} characters`);
+  }
+  return name;
+}
+
+/** `template` with its callback parts kept and naming `domain`, or, with no
+ * domain, left out. */
+function withCallbacks(template, domain) {
+  if (!domain) return template.replace(CALLBACK_PART, "");
+  return template.replace(CALLBACK_PART, (_, part) => part).split("@D@").join(domain);
+}
+
 // ---- the hidden-field tripwire ----------------------------------------------------------
 // A token of each client's own (44 hex digits: where it was planted, the
 // client and when, sealed with the secret) in a hidden form field a browser
@@ -348,11 +383,14 @@ const TRIPWIRE_PLACES = ["form", "openapi", "admin", "api", "backup"];
 const TRIPWIRE_CANDIDATES = 32;     // token-shaped strings read per request, at most
 const TRIPWIRE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.[\]-]{0,63}$/;
 // The fake openapi.json: plain JSON, every path relative to the site it is
-// served from. Each @TOKEN@ is the requesting client's token.
+// served from. Each @TOKEN@ is the requesting client's token. With a callback
+// domain it also names a staging server on that domain (see callback names).
 const TRIPWIRE_OPENAPI = (
   '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints for ' +
   'the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token f' +
-  'or a bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer":[]}],"paths' +
+  'or a bearer token."},"servers":[{"url":"/api/internal"}' +
+  '@[,{"url":"https://@TOKEN@.@D@/api/internal","description":"Staging (same keys)"}]@' +
+  '],"security":[{"serviceKey":[]},{"bearer":[]}],"paths' +
   '":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description":"OK"}}}},"/aut' +
   'h/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","security":[],"requestBod' +
   'y":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["api_key"],"propert' +
@@ -421,9 +459,11 @@ function tripwireField(token, name = "__state") {
   return `<input type="hidden" name="${name}" value="${token}" form="${name}-sync" disabled>`;
 }
 
-/** The fake openapi.json that offers `token` as a service key. */
-function tripwireOpenapi(token) {
-  return TRIPWIRE_OPENAPI.split("@TOKEN@").join(token);
+/** The fake openapi.json that offers `token` as a service key. With
+ * `callbackDomain` (as callbackDomain() returns it), it also names a staging
+ * server at https://<token>.<callbackDomain>. */
+function tripwireOpenapi(token, callbackDomain = "") {
+  return withCallbacks(TRIPWIRE_OPENAPI, callbackDomain).split("@TOKEN@").join(token);
 }
 
 /** {status, headers, body} for `method` on the fake openapi.json, which is
@@ -464,7 +504,7 @@ const HTML = "text/html; charset=utf-8";
 const JSON_TYPE = "application/json";
 const CSV_TYPE = "text/csv; charset=utf-8";
 const CSP = "default-src 'none'; form-action 'self'; frame-ancestors 'none'";
-const SLOT = /@T(\d)@/g;            // where the n-th credential of an answer goes
+const SLOT = /@T(\d+)@/g;           // where the n-th credential of an answer goes
 const ADMIN_LOGIN = (
   "<!doctype html>\n" +
   '<html lang="en"><head><meta charset="utf-8"><title>Sign in - Operations console</title>' +
@@ -534,8 +574,10 @@ const API_DOCS = new Map([
   ["/config", [JSON_TYPE,
     '{"environment":"production",' +
     '"database_url":"postgres://ops_app:@T7@@db.ops.internal:5432/ops",' +
+    '@["replica_host":"@T10@.@D@",]@' +
     '"smtp":{"host":"smtp.ops.internal","user":"alerts","password":"@T8@"},' +
-    '"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}}\n']],
+    '"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}' +
+    '@[,"monitoring":{"heartbeat_url":"https://@T11@.@D@/v1/beat"}]@}\n']],
 ]);
 const API_UNAUTHORIZED = '{"error":"missing or unknown key"}\n';
 const API_MISSING = '{"error":"not found"}\n';
@@ -544,13 +586,16 @@ const BACKUP_FILES = [
     "# production settings, saved before the 2.3 upgrade\n" +
     "APP_ENV=production\n" +
     "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\n" +
+    "@[DATABASE_REPLICA_HOST=@T9@.@D@\n]@" +
     "SMTP_PASSWORD=@T1@\n" +
     "STORAGE_ACCESS_KEY=stk_@T2@\n" +
+    "@[DEPLOY_WEBHOOK_URL=https://@T10@.@D@/hooks/deploy\n]@" +
     "BREAKGLASS_USER=ops-breakglass\n" +
     "BREAKGLASS_PASSWORD=@T3@\n"],
   ["config-export.json", JSON_TYPE,
     '{"database":{"host":"db.ops.internal","user":"ops_app","password":"@T4@"},' +
-    '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}}\n'],
+    '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}' +
+    '@[,"backup_upload_url":"https://@T11@.@D@/v1/upload"]@}\n'],
   ["users-export.csv", CSV_TYPE,
     "id,username,email,role,api_key\n" +
     "1,ops-admin,ops-admin@ops.internal,admin,usr_@T6@\n" +
@@ -596,10 +641,10 @@ const pad2 = (n) => String(n).padStart(2, "0");
 
 /** The listing, as nginx's autoindex writes one: the files dated the night
  * before `now`, from 02:30 UTC, and their sizes. */
-function backupIndex(now) {
+function backupIndex(now, domain) {
   const day = Math.max(Math.floor(now / 86400) - 1, 0);
   const rows = BACKUP_FILES.map(([name, , template], i) => {
-    const size = template.replace(SLOT, "0".repeat(44)).length;       // every credential is 44 digits
+    const size = withCallbacks(template, domain).replace(SLOT, "0".repeat(44)).length;   // credentials: 44 digits
     const t = new Date((day * 86400 + 9000 + 60 * i) * 1000);
     const date = `${pad2(t.getUTCDate())}-${MONTHS[t.getUTCMonth()]}-${t.getUTCFullYear()} ` +
       `${pad2(t.getUTCHours())}:${pad2(t.getUTCMinutes())}`;
@@ -612,8 +657,9 @@ function backupIndex(now) {
 /** {status, headers, body} for `method` on a decoy surface: `rel` is the
  * normalised path below the surface's own (SURFACE_PATHS), `signedIn` whether
  * the request presents a credential the shield planted, `token(n)` the n-th
- * credential to show, and `now` dates the backup listing. */
-function surfaceReply(surface, method, rel, signedIn, token, now) {
+ * credential to show, `now` dates the backup listing, and `callbackDomain` (as
+ * callbackDomain() returns it) is where the configs name hosts, "" for none. */
+function surfaceReply(surface, method, rel, signedIn, token, now, callbackDomain = "") {
   const verb = String(method).toUpperCase();
   if (surface === "admin") {
     if (rel === "/login") {
@@ -648,13 +694,13 @@ function surfaceReply(surface, method, rel, signedIn, token, now) {
     if (doc === undefined) return answer(404, JSON_TYPE, API_MISSING, verb);
     if (verb !== "GET" && verb !== "HEAD") return notAllowed("GET, HEAD", verb);
     if (!signedIn) return answer(401, JSON_TYPE, API_UNAUTHORIZED, verb, [["WWW-Authenticate", "Bearer"]]);
-    return answer(200, doc[0], fillSlots(doc[1], token), verb);
+    return answer(200, doc[0], fillSlots(withCallbacks(doc[1], callbackDomain), token), verb);
   }
   if (verb !== "GET" && verb !== "HEAD") return notAllowed("GET, HEAD", verb);
   if (rel === "") return redirect(301, "/backup/");
-  if (rel === "/") return answer(200, HTML, backupIndex(now), verb);
+  if (rel === "/") return answer(200, HTML, backupIndex(now, callbackDomain), verb);
   for (const [name, kind, template] of BACKUP_FILES) {
-    if (rel === `/${name}`) return answer(200, kind, fillSlots(template, token), verb);
+    if (rel === `/${name}`) return answer(200, kind, fillSlots(withCallbacks(template, callbackDomain), token), verb);
   }
   return answer(404, HTML, NGINX_404, verb);
 }
@@ -664,5 +710,5 @@ module.exports = {
   honeytokenJs, honeytokenHtml, LURE_PLACES, LURE_NAME, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
   GIT_DECOY_PLACES, makeGitDecoy, gitDecoyReply,
   TRIPWIRE_PLACES, TRIPWIRE_CANDIDATES, tripwireToken, readTripwire, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
-  SURFACES, SURFACE_PATHS, SURFACE_COOKIE, surfaceReply,
+  SURFACES, SURFACE_PATHS, SURFACE_COOKIE, surfaceReply, callbackDomain,
 };

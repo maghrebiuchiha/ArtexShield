@@ -32,5 +32,6 @@ module.exports = {
   GIT_DECOY_PLACES: decoys.GIT_DECOY_PLACES, makeGitDecoy: decoys.makeGitDecoy,
   TRIPWIRE_PLACES: decoys.TRIPWIRE_PLACES, tripwireToken: decoys.tripwireToken, readTripwire: decoys.readTripwire,
   tripwireField: decoys.tripwireField, tripwireOpenapi: decoys.tripwireOpenapi, SURFACES: decoys.SURFACES,
+  callbackDomain: decoys.callbackDomain,
   clientCheckTag, clientCheckScript: clientCheck.script,
 };

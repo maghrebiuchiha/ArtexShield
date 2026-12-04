@@ -1,6 +1,6 @@
 -- Canary paths, credential honeytokens, lure credentials, the decoy .git/,
--- tripwire tokens and the decoy surfaces, derived from a secret exactly as the
--- Python reference does, and the snippets that plant them.
+-- tripwire tokens, callback names and the decoy surfaces, derived from a
+-- secret exactly as the Python reference does, and the snippets that plant them.
 
 local crypto = require "resty.artex_shield.crypto"
 local ip = require "resty.artex_shield.ip"
@@ -387,6 +387,61 @@ function _M.git_decoy_reply(decoy, method, rel)
         {"Cache-Control", "no-store"}}, body = verb == "GET" and data or ""}
 end
 
+-- ---- callback names ------------------------------------------------------------------------
+-- With a callback domain the site owner points at a receiver, or whose DNS
+-- queries they log, the fake openapi.json and the decoy surfaces' configs
+-- name hosts under it: <token>.<domain>, the token a tripwire token made for
+-- that client. A client that later looks one up or connects to it shows
+-- itself there. Templates mark what is only there with a domain as
+-- @[ ... ]@, and @D@ is the domain. See callback_domain in the Python reference.
+_M.CALLBACK_MAX = 253 - 45            -- the domain's length, so that <token>.<domain> stays a valid name
+local CALLBACK_PART = "@%[(.-)%]@"
+
+local function callback_label(label)
+    return #label >= 1 and #label <= 63 and find(label, "^[a-z0-9]") ~= nil and find(label, "[a-z0-9]$") ~= nil
+        and find(label, "^[a-z0-9%-]+$") ~= nil
+end
+
+-- value as a callback domain: ASCII letters lower-cased, trailing dots
+-- dropped, then two or more labels of letters, digits and hyphens (no hyphen
+-- first or last, up to 63 each), at most CALLBACK_MAX long. "" stays "" (off).
+-- Anything else: nil and the reason.
+function _M.callback_domain(value)
+    if type(value) ~= "string" then
+        return nil, "callback_domain must be a domain name, such as cb.example.com"
+    end
+    if value == "" then
+        return ""
+    end
+    local name = gsub(gsub(value, "[A-Z]", string.lower), "%.+$", "")
+    local ok, count, at = #name <= _M.CALLBACK_MAX, 0, 1
+    while ok do
+        local dot = find(name, ".", at, true)
+        ok = callback_label(sub(name, at, dot and dot - 1 or #name))
+        count = count + 1
+        if not dot then
+            break
+        end
+        at = dot + 1
+    end
+    if not ok or count < 2 then
+        return nil, "callback_domain '" .. py.slice(value, 80) .. "': a domain name such as cb.example.com, of "
+            .. "letters, digits, hyphens and dots, at most " .. _M.CALLBACK_MAX .. " characters"
+    end
+    return name
+end
+
+-- template with its callback parts kept and naming domain, or, with no
+-- domain ("" or nil), left out.
+function _M.callbacks(template, domain)
+    if not domain or domain == "" then
+        return (gsub(template, CALLBACK_PART, ""))
+    end
+    return (gsub(gsub(template, CALLBACK_PART, "%1"), "@D@", function()
+        return domain
+    end))
+end
+
 -- ---- the hidden-field tripwire -------------------------------------------------------------
 -- A token made for one client, in a hidden form field, in a fake
 -- openapi.json and in the decoy surfaces (see the reference's decoys.py): 44
@@ -398,11 +453,14 @@ _M.TRIPWIRE_PLACES = {"form", "openapi", "admin", "api", "backup"}     -- the by
 _M.TRIPWIRE_CANDIDATES = 32           -- token-shaped strings read per request, at most
 local TRIPWIRE_PLACE = {form = 1, openapi = 2, admin = 3, api = 4, backup = 5}
 -- The fake openapi.json: plain JSON, every path relative to the site it is
--- served from. Each @TOKEN@ is the requesting client's token.
+-- served from. Each @TOKEN@ is the requesting client's token. With a callback
+-- domain it also names a staging server on that domain (see callback names).
 local TRIPWIRE_OPENAPI =
     '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints fo' ..
     'r the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/tok' ..
-    'en for a bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer":[]}],' ..
+    'en for a bearer token."},"servers":[{"url":"/api/internal"}' ..
+    '@[,{"url":"https://@TOKEN@.@D@/api/internal","description":"Staging (same keys)"}]@' ..
+    '],"security":[{"serviceKey":[]},{"bearer":[]}],' ..
     '"paths":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description":"OK"}}' ..
     '}},"/auth/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","security":[],"' ..
     'requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["api_ke' ..
@@ -479,9 +537,11 @@ function _M.tripwire_field(token, name)
     return '<input type="hidden" name="' .. name .. '" value="' .. token .. '" form="' .. name .. '-sync" disabled>'
 end
 
--- The fake openapi.json that offers token as a service key.
-function _M.tripwire_openapi(token)
-    return (gsub(TRIPWIRE_OPENAPI, "@TOKEN@", function()
+-- The fake openapi.json that offers token as a service key, and with
+-- callback_domain (as _M.callback_domain returns it) a staging server named
+-- <token>.<callback_domain>.
+function _M.tripwire_openapi(token, callback_domain)
+    return (gsub(_M.callbacks(TRIPWIRE_OPENAPI, callback_domain), "@TOKEN@", function()
         return token
     end))
 end
@@ -524,7 +584,7 @@ local JSON = "application/json"
 local CSV = "text/csv; charset=utf-8"
 local TEXT = "text/plain; charset=utf-8"
 local CSP = "default-src 'none'; form-action 'self'; frame-ancestors 'none'"
-local SLOT = "@T(%d)@"                -- where the n-th credential of an answer goes
+local SLOT = "@T(%d+)@"               -- where the n-th credential of an answer goes
 local ADMIN_LOGIN =
     "<!doctype html>\n" ..
     '<html lang="en"><head><meta charset="utf-8"><title>Sign in - Operations console</title>' ..
@@ -595,8 +655,10 @@ local API_DOCS = {
     ["/config"] = {JSON,
         '{"environment":"production",' ..
         '"database_url":"postgres://ops_app:@T7@@db.ops.internal:5432/ops",' ..
+        '@["replica_host":"@T10@.@D@",]@' ..
         '"smtp":{"host":"smtp.ops.internal","user":"alerts","password":"@T8@"},' ..
-        '"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}}\n'},
+        '"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}' ..
+        '@[,"monitoring":{"heartbeat_url":"https://@T11@.@D@/v1/beat"}]@}\n'},
 }
 local API_UNAUTHORIZED = '{"error":"missing or unknown key"}\n'
 local API_MISSING = '{"error":"not found"}\n'
@@ -605,13 +667,16 @@ local BACKUP_FILES = {
         "# production settings, saved before the 2.3 upgrade\n" ..
         "APP_ENV=production\n" ..
         "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\n" ..
+        "@[DATABASE_REPLICA_HOST=@T9@.@D@\n]@" ..
         "SMTP_PASSWORD=@T1@\n" ..
         "STORAGE_ACCESS_KEY=stk_@T2@\n" ..
+        "@[DEPLOY_WEBHOOK_URL=https://@T10@.@D@/hooks/deploy\n]@" ..
         "BREAKGLASS_USER=ops-breakglass\n" ..
         "BREAKGLASS_PASSWORD=@T3@\n"},
     {"config-export.json", JSON,
         '{"database":{"host":"db.ops.internal","user":"ops_app","password":"@T4@"},' ..
-        '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}}\n'},
+        '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}' ..
+        '@[,"backup_upload_url":"https://@T11@.@D@/v1/upload"]@}\n'},
     {"users-export.csv", CSV,
         "id,username,email,role,api_key\n" ..
         "1,ops-admin,ops-admin@ops.internal,admin,usr_@T6@\n" ..
@@ -662,12 +727,12 @@ end
 
 -- The listing, as nginx's autoindex writes one: the files dated the night
 -- before now, from 02:30 UTC, and their sizes.
-local function backup_index(now)
+local function backup_index(now, domain)
     local day = max(floor(now / 86400) - 1, 0)
     local rows = {}
     for i, file in ipairs(BACKUP_FILES) do
         local name = file[1]
-        local size = #(gsub(file[3], SLOT, rep("0", 44)))        -- every credential is 44 digits
+        local size = #(gsub(_M.callbacks(file[3], domain), SLOT, rep("0", 44)))   -- every credential is 44 digits
         local t = os.date("!*t", day * 86400 + 9000 + 60 * (i - 1))
         rows[i] = format('<a href="%s">%s</a>%s%02d-%s-%d %02d:%02d %19d\n', name, name, rep(" ", 51 - #name),
             t.day, MONTHS[t.month], t.year, t.hour, t.min, size)
@@ -679,8 +744,10 @@ end
 -- {status, headers, body} for method on a decoy surface: rel is the
 -- normalised path below the surface's own (SURFACE_PATHS), signed_in whether
 -- the request presents a credential the shield planted, token(n) the n-th
--- credential to show, and now dates the backup listing.
-function _M.surface_reply(surface, method, rel, signed_in, token, now)
+-- credential to show, now dates the backup listing, and callback_domain (as
+-- _M.callback_domain returns it) is where the configs name hosts, "" or nil
+-- for none.
+function _M.surface_reply(surface, method, rel, signed_in, token, now, callback_domain)
     local verb = py.upper(method)
     if surface == "admin" then
         if rel == "/login" then
@@ -740,7 +807,7 @@ function _M.surface_reply(surface, method, rel, signed_in, token, now)
         if not signed_in then
             return answer(401, JSON, API_UNAUTHORIZED, verb, {{"WWW-Authenticate", "Bearer"}})
         end
-        return answer(200, doc[1], fill(doc[2], token), verb)
+        return answer(200, doc[1], fill(_M.callbacks(doc[2], callback_domain), token), verb)
     end
     if verb ~= "GET" and verb ~= "HEAD" then
         return not_allowed("GET, HEAD", verb)
@@ -749,11 +816,11 @@ function _M.surface_reply(surface, method, rel, signed_in, token, now)
         return redirect(301, "/backup/")
     end
     if rel == "/" then
-        return answer(200, HTML, backup_index(now), verb)
+        return answer(200, HTML, backup_index(now, callback_domain), verb)
     end
     for _, file in ipairs(BACKUP_FILES) do
         if rel == "/" .. file[1] then
-            return answer(200, file[2], fill(file[3], token), verb)
+            return answer(200, file[2], fill(_M.callbacks(file[3], callback_domain), token), verb)
         end
     end
     return answer(404, HTML, NGINX_404, verb)

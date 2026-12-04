@@ -39,6 +39,7 @@ final class Plugin
         'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
         'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
         'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
+        'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -127,6 +128,9 @@ final class Plugin
             }
             if ($s['decoy_surfaces']) {
                 $options['decoy_surfaces'] = Decoys::SURFACES;
+            }
+            if (($s['tripwire'] || $s['decoy_surfaces']) && (string) $s['callback_domain'] !== '') {
+                $options['callback_domain'] = (string) $s['callback_domain'];
             }
             if ($s['client_check']) {
                 $options['client_check'] = true;

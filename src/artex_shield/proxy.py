@@ -1094,6 +1094,11 @@ def decoys(settings: Settings) -> str:
         paths = ", ".join(SURFACE_PATHS[name] for name in SURFACES if name in cfg.decoy_surfaces)
         out += [f"# The decoy surfaces (decoy_surfaces) are answered by the proxy at {paths}, to clients it is",
                 "# stopping, in enforce mode: nothing to plant.", ""]
+    if cfg.callback_domain and (cfg.tripwire_openapi_paths or cfg.decoy_surfaces):
+        out += [f"# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
+                f"{cfg.callback_domain},",
+                "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS",
+                "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one.", ""]
     if not out:
         return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, "
                 "tripwire_secret or client_check (ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, "

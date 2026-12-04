@@ -5,7 +5,7 @@
 const ip = require("./ip");
 const py = require("./py");
 const { hosts, prefixes } = require("./util");
-const { GIT_DECOY_PLACES, LURE_NAME, SURFACES, lureTokens, makeLures } = require("./decoys");
+const { GIT_DECOY_PLACES, LURE_NAME, SURFACES, callbackDomain, lureTokens, makeLures } = require("./decoys");
 
 const DEFAULTS = {
   mode: "monitor",
@@ -122,6 +122,14 @@ const DEFAULTS = {
   // a surface is logged, with what it sent once it is signed in. Needs
   // tripwireSecret.
   decoySurfaces: [],
+  // Callback names, off unless set: a domain of yours where nothing real
+  // lives, such as cb.example.com. The fake openapi.json and the configs among
+  // the decoy surfaces then name hosts under it, <token>.<domain>, each a
+  // tripwire token of the client they were made for; the receiver
+  // (artex-shield callbacks, in the Python package) or the domain's DNS query
+  // log links whoever reaches one back to that client. Letters are lower-cased
+  // and trailing dots dropped. Needs tripwireSecret.
+  callbackDomain: "",
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -199,6 +207,10 @@ function makeConfig(options = {}) {
   }
   if (c.decoySurfaces.length && !c.tripwireSecret) {
     throw new Error("decoySurfaces needs tripwireSecret: the credentials they hand out are tripwire tokens");
+  }
+  c.callbackDomain = callbackDomain(c.callbackDomain);
+  if (c.callbackDomain && !c.tripwireSecret) {
+    throw new Error("callbackDomain needs tripwireSecret: the names it makes hold tripwire tokens");
   }
   c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {

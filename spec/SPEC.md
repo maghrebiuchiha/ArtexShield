@@ -4,7 +4,7 @@ What every implementation (Python, the proxy, Node, PHP, OpenResty) must do with
 
 ## Test vectors
 
-`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`, `test_decoy_surfaces.py`), recorded as it happened, with a decoy surface's answer when the test asked for one. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
+`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`, `test_decoy_surfaces.py`, `test_callbacks.py`), recorded as it happened, with a decoy surface's or the fake openapi.json's answer when the test asked for one. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
 
 Each of these reads `vectors.json` (and `patterns.json`) from another directory when `ARTEX_SPEC` names one, so a set of cases made elsewhere, such as random ones with the reference's decisions as their expectations, can be run through every port. The HTTP runners skip cases with their own `trusted_proxies`, since they need to be the proxy the shield trusts.
 
@@ -23,8 +23,10 @@ Each of these reads `vectors.json` (and `patterns.json`) from another directory 
  "tripwires":     {"tokens": [{"secret": "s", "place": "form", "ip": "203.0.113.70", "when": 1800000000.0, "token": "cf52..."}],
                    "reads": [{"secret": "s", "token": "cf52...", "expect": {"place": "form", "client": "203.0.113.70", "issued": 1800000000}}],
                    "token": "cf52...", "fields": [{"name": "__state", "field": "<input ...>"}, {"name": "a b", "error": true}], "openapi": "{...}",
+                   "openapi_callback": {"domain": "cb.example.net", "openapi": "{...}"},
                    "shield": {"config": {...}, "at": 12.5, "fields": [{"ip": "203.0.113.70", "field": "<input ...>"}],
                               "replies": [{"method": "GET", "path": "/openapi.json", "ip": "203.0.113.70", "status": 200, "headers": [[...]], "body": "..."}]}},
+ "callback_domains": [{"given": "CB.Example.NET.", "domain": "cb.example.net"}, {"given": "localhost", "error": true}],
  "client_ip":     [{"trusted_proxies": [...], "remote": "10.0.0.2", "forwarded_for": "203.0.113.7:44321", "expect": "203.0.113.7"}],
  "client_check_routes": [{"config": {"client_check": true}, "path": "/_artex/check.js", "expect": "script"}],
  "config_errors": [{"config": {"exempt_paths": ["/"]}, "error": "..."}],
@@ -47,7 +49,7 @@ A repeat block's iteration *k* (from 0) runs every template in `steps`, in order
 - `each`: `action` and `hits` for each of the first `m - 1` iterations;
 - `last`: the full decision for the run's final iteration.
 
-`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens`, `debug_builds`, `lures` and `git_decoys` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` and `lures` (for the four standard places) also give the exact text each planting helper makes, and `git_decoys` every file of the decoy repository, byte for byte, in base64. `git_decoy_replies` gives what `decoy_reply` answers, with `git_decoy_secret` set to `secret` (`replies`) and unset (`replies_off`): status, headers in order, and body. A case's `honeytokens` leaves out the values of its `lure_tokens`, and its `lure_tokens` the ones `git_decoy_secret` adds: the port adds them itself, as below. `tripwires` checks the tripwire (see "Tripwire"): the token `tripwire_token` makes for each secret, place, address and time (`tokens`); what `read_tripwire` reads back from each token in `reads` with its secret (`expect`, `null` for a token it refuses); for one token (`token`), the field under each name (`fields`, `error` for a name refused) and the fake openapi.json (`openapi`); and, for a shield with `config` at `t0 + at`, the field it makes for each address (`shield.fields`) and what `decoy_reply` answers (`shield.replies`). `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
+`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens`, `debug_builds`, `lures` and `git_decoys` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` and `lures` (for the four standard places) also give the exact text each planting helper makes, and `git_decoys` every file of the decoy repository, byte for byte, in base64. `git_decoy_replies` gives what `decoy_reply` answers, with `git_decoy_secret` set to `secret` (`replies`) and unset (`replies_off`): status, headers in order, and body. A case's `honeytokens` leaves out the values of its `lure_tokens`, and its `lure_tokens` the ones `git_decoy_secret` adds: the port adds them itself, as below. `tripwires` checks the tripwire (see "Tripwire"): the token `tripwire_token` makes for each secret, place, address and time (`tokens`); what `read_tripwire` reads back from each token in `reads` with its secret (`expect`, `null` for a token it refuses); for one token (`token`), the field under each name (`fields`, `error` for a name refused), the fake openapi.json (`openapi`), and the fake openapi.json with a callback domain (`openapi_callback`: `domain` and `openapi`); and, for a shield with `config` at `t0 + at`, the field it makes for each address (`shield.fields`) and what `decoy_reply` answers (`shield.replies`). `callback_domains` gives what `callback_domain` makes of each `given` value, or `error` where it refuses it (see "Callback names"). `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
 
 Header names are case-insensitive. `query` is the raw query string, without the `?`.
 
@@ -79,6 +81,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
 | `client_check_points` | 20 | `decoy_surfaces` | `[]` (any of `admin`, `api`, `backup`; refused without `tripwire_secret`; see "Decoy surfaces") |
+| `callback_domain` | `""`: off (a domain name, refused without `tripwire_secret`; see "Callback names") | | |
 
 ## Who a client is
 
@@ -302,7 +305,7 @@ Like any hard signal, on an induced request they refuse the request and block no
 - PHP's guard as `$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']`;
 - the proxy and OpenResty as the request header `X-Artex-Tripwire-Field`. They first remove every header the client sent whose name, in any case and with `_` read as `-`, is that one.
 
-**Fake openapi.json** (`tripwire_openapi(token)`). The vectors' `openapi`, byte for byte, with the vectors' `token` replaced by the new token. It appears twice, each time after `svc_`. `Shield.tripwire_openapi(ip)` makes one with an `openapi` token for `ip` at the clock's time, or `""` as for the field.
+**Fake openapi.json** (`tripwire_openapi(token, callback_domain)`). The vectors' `openapi`, byte for byte, with the vectors' `token` replaced by the new token. It appears twice, each time after `svc_`. With a callback domain it is the vectors' `openapi_callback.openapi` with that domain in place of `cb.example.net`, and the token appears a third time, as the staging server's name (see "Callback names"). `Shield.tripwire_openapi(ip)` makes one with an `openapi` token for `ip` at the clock's time, or `""` as for the field.
 
 **Answers** for `decoy: "openapi"` (`decoy_reply(method, path, ip)`):
 - The method, upper-cased, is not `GET` or `HEAD`: 405, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow: GET, HEAD`, `Cache-Control: no-store`, and the body `Method not allowed\n`.
@@ -325,7 +328,7 @@ A request is on a surface when its normalised path equals the surface's path or 
 **Answers** (`decoy_reply(method, path, ip, query, headers, body)`):
 - With the tripwire off, or `ip` unidentified: the fake openapi.json's 404, body included whatever the method (see "Tripwire").
 - Otherwise the request is **signed in** when it carries a honeytoken or tripwire token, found as in step 5 with `ip`'s track key (any place, any client's, any of the planted credentials). `token(n)` is `tripwire_token(tripwire_secret, <surface>, ip, now + n)`, `now` the clock: the n-th credential in an answer, made as if n seconds later so that each one differs.
-- The texts are `decoys.py`'s templates (`_ADMIN_*`, `_API_*`, `_BACKUP_FILES`, `_NGINX_404`), with each `@Tn@` replaced by `token(n)`. The vectors' `reply` gives each one byte for byte.
+- The texts are `decoys.py`'s templates (`_ADMIN_*`, `_API_*`, `_BACKUP_FILES`, `_NGINX_404`), with their callback parts kept or left out (see "Callback names") and then each `@Tn@` replaced by `token(n)`; `n` may have more than one digit. The vectors' `reply` gives each one byte for byte.
 - A page or data answer carries, in this order, `Content-Type`, `Content-Length`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, then for `text/html; charset=utf-8` `Content-Security-Policy: default-src 'none'; form-action 'self'; frame-ancestors 'none'`, then any extra header below. A redirect carries `Location`, `Content-Length: 0`, `Cache-Control: no-store`, then any `Set-Cookie`, and no body. A 405 carries `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow`, `Cache-Control: no-store` and `Method not allowed\n`. `HEAD` gets the headers a `GET` would and no body.
 
 The method is upper-cased. For `admin` (the cookie is `ops_session`):
@@ -341,11 +344,31 @@ For `api`:
 
 For `backup`, only GET and HEAD (else 405, `Allow: GET, HEAD`):
 - `rel` `""`: 301 to `/backup/`.
-- `rel` `/`: 200 with the listing: `app.env.bak`, `config-export.json` and `users-export.csv`, as nginx's autoindex writes them. Each is dated the UTC day before `now` (`floor(now / 86400) − 1`, at least 0) at 02:30, 02:31 and 02:32, as `DD-Mon-YYYY HH:MM`, and sized as its text is with every credential 44 characters long.
+- `rel` `/`: 200 with the listing: `app.env.bak`, `config-export.json` and `users-export.csv`, as nginx's autoindex writes them. Each is dated the UTC day before `now` (`floor(now / 86400) − 1`, at least 0) at 02:30, 02:31 and 02:32, as `DD-Mon-YYYY HH:MM`, and sized as its text is, callback parts included or not, with every credential 44 characters long.
 - `/<one of those names>`: 200 with the file (`text/plain`, `application/json` or `text/csv`).
 - Anything else: 404 with nginx's 404 page.
 
 **Events.** A `decoy` event (step 4) and a `block` or `throttle` that gives a surface's decoy carry, when the request is signed in, what it sent: `query`, its first 1024 characters, and `body`, its first 1024 bytes read one character per byte, each character outside `0x20`–`0x7e` written as `.`. Events are not in the vectors; the ports' tests check this with one case each (`a=%00é` gives `a=%00.`; `name=\x00\x1b[31m\xff` and 2000 `x` give `name=..[31m.` and 1012 `x`).
+
+## Callback names
+
+Off unless `callback_domain` is set, and then only with `tripwire_secret`. `callback_domain(value)` makes the setting from what was given:
+- `""` stays `""`: off. Anything that is not a string is refused.
+- ASCII `A`–`Z` become `a`–`z`, and nothing else changes case (the Kelvin sign `K`, U+212A, stays as it is, and is refused).
+- Trailing dots are dropped.
+- What is left must be two or more labels separated by `.`, each matching `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`, and be at most 208 characters long (253, DNS's limit, less a 44-digit token and its dot). Anything else is refused: an empty label, a scheme, a port, a path, a space, `*`, `_`, non-ASCII letters, a newline.
+
+The vectors' `callback_domains` gives the cases, and `config_errors` the same refusals at start-up.
+
+**Where names go.** The templates mark a callback part as `@[` ... `]@` (never nested), and `@D@` inside one is the domain. With the domain `""`, each part is removed with its markers. Otherwise each part is kept without its markers, and every `@D@` becomes the domain. This happens before the tokens are put in. The parts:
+- the fake openapi.json, after `{"url":"/api/internal"}`: `,{"url":"https://@TOKEN@.@D@/api/internal","description":"Staging (same keys)"}`, so its token appears a third time;
+- `app.env.bak`, after the `DATABASE_URL` line: `DATABASE_REPLICA_HOST=@T9@.@D@` and a newline; after the `STORAGE_ACCESS_KEY` line: `DEPLOY_WEBHOOK_URL=https://@T10@.@D@/hooks/deploy` and a newline;
+- `config-export.json`, before its last `}`: `,"backup_upload_url":"https://@T11@.@D@/v1/upload"`;
+- the API's `/config`, after `"database_url":...,`: `"replica_host":"@T10@.@D@",`; before its last `}`: `,"monitoring":{"heartbeat_url":"https://@T11@.@D@/v1/beat"}`.
+
+The vectors' `reply` and `openapi_callback` give them byte for byte.
+
+**Reading them back** is outside the shield: `artex-shield callbacks` (`src/artex_shield/callbacks.py`) finds `<token>.<domain>` in a request's `Host`, an absolute request target, a TLS handshake's server name or a DNS query log line, and reads the token with `read_tripwire`. No port needs it. A name that reaches the shield itself, in any header or body it reads, is a tripwire token like any other (step 5).
 
 ## Cloud probes
 

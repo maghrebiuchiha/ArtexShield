@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ArtexShield\WordPress;
 
+use ArtexShield\Decoys;
 use ArtexShield\Ip;
 use ArtexShield\Util;
 
@@ -89,6 +90,11 @@ final class Admin
             $out['cloud_ignore_hosts'] = Util::hosts(self::lines($in['cloud_ignore_hosts'] ?? ''), 'Host names that take AWS requests');
         } catch (\InvalidArgumentException $e) {
             add_settings_error(Plugin::OPTION, 'cloud_ignore_hosts', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
+        }
+        try {
+            $out['callback_domain'] = Decoys::callbackDomain(trim((string) ($in['callback_domain'] ?? '')));
+        } catch (\InvalidArgumentException $e) {
+            add_settings_error(Plugin::OPTION, 'callback_domain', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
         }
         $out['store'] = in_array($in['store'] ?? '', ['auto', 'files', 'cache'], true) ? $in['store'] : $old['store'];
         if ($out['mode'] === 'enforce') {
@@ -186,6 +192,9 @@ final class Admin
         $area('cloud_ignore_prefixes', __('Paths that take AWS requests', 'artex-shield'), __('With cloud credentials on: where your site really takes requests signed for AWS or carrying X-Amz-* headers, one per line, such as /storage. They never count there.', 'artex-shield'));
         $area('cloud_ignore_hosts', __('Host names that take AWS requests', 'artex-shield'), __('With cloud credentials on: host names, with the names under them, that really serve such requests, one per line, such as s3.example.com.', 'artex-shield'));
         $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
+        echo '<tr><th scope="row"><label for="artex-callback-domain">' . esc_html__('Callback domain', 'artex-shield') . '</label></th><td>'
+            . '<input type="text" class="regular-text code" id="artex-callback-domain" name="' . esc_attr($name) . '[callback_domain]" value="' . esc_attr((string) $s['callback_domain']) . '">'
+            . '<p class="description">' . esc_html__('With the tripwire or the decoy surfaces on: a domain of yours where nothing real lives, such as cb.example.com. The fake openapi.json and the decoy configs then name hosts under it, one per visitor. Point the domain at artex-shield callbacks serve, or log its DNS queries and read them with artex-shield callbacks read, to see who reaches one (see the README). Empty: off.', 'artex-shield') . '</p></td></tr>';
         echo '<tr><th scope="row">' . esc_html__('State', 'artex-shield') . '</th><td><select name="' . esc_attr($name) . '[store]">';
         foreach (['auto' => __('Automatic: the object cache if it is persistent, else files', 'artex-shield'),
                      'files' => __('Files', 'artex-shield'), 'cache' => __('The object cache', 'artex-shield')] as $value => $label) {

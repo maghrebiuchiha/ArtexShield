@@ -244,6 +244,16 @@ check('configs the reference refuses are refused', function () use ($data) {
     }
 });
 
+check('callback domains: the name kept, or refused', function () use ($data) {
+    foreach ($data['callback_domains'] as $item) {
+        if (!empty($item['error'])) {
+            throws(fn () => Decoys::callbackDomain($item['given']), json_encode($item));
+        } else {
+            same($item['domain'], Decoys::callbackDomain($item['given']));
+        }
+    }
+});
+
 check('canary and honeytoken derivations', function () use ($data) {
     foreach ($data['canaries'] as $item) {
         same($item['paths'], Decoys::canaries($item['secret'], $item['count']));
@@ -308,6 +318,7 @@ check('tripwire tokens, the hidden field and the fake openapi.json', function ()
         }
     }
     same($w['openapi'], Decoys::tripwireOpenapi($w['token']));
+    same($w['openapi_callback']['openapi'], Decoys::tripwireOpenapi($w['token'], $w['openapi_callback']['domain']));
     $sh = $w['shield'];
     $at = (float) $data['t0'] + $sh['at'];
     $s = new Shield(options($sh['config'], (float) $data['t0']), null, fn (): float => $at);

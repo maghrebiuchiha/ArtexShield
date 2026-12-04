@@ -1045,6 +1045,32 @@ class DecoySurfaces(ProxyTest):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
 
 
+class CallbackNames(ProxyTest):
+    SECRET = "tripwire-secret-0123"
+    config = {"mode": "enforce", "tripwire_secret": SECRET, "decoy_surfaces": ["backup"],
+              "tripwire_openapi_paths": ["/openapi.json"], "callback_domain": "cb.example.net"}
+
+    async def test_the_decoys_the_proxy_answers_name_hosts_made_for_the_client(self):
+        r = await self.fetch(get("/openapi.json"))
+        self.assertRegex(r.body, rb'"url":"https://[0-9a-f]{44}\.cb\.example\.net/api/internal"')
+        self.assertEqual((await self.fetch(get(extra=SCANNER))).status, 403)
+        r = await self.fetch(get("/backup/app.env.bak"))
+        hosts = re.findall(rb"([0-9a-f]{44})\.cb\.example\.net", r.body)
+        self.assertEqual([read_tripwire(self.SECRET, h.decode()).place for h in hosts], ["backup", "backup"])
+        self.assertEqual(int(r.one("Content-Length")), len(r.body))
+        self.assertEqual(len(self.origin.seen), 0)
+
+    def test_the_setting(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertEqual(load_settings(env=env).shield.callback_domain, "")
+        s = load_settings(env=dict(env, ARTEX_SHIELD_TRIPWIRE_SECRET=self.SECRET,
+                                   ARTEX_SHIELD_CALLBACK_DOMAIN="CB.Example.net")).shield
+        self.assertEqual(s.callback_domain, "cb.example.net")
+        for bad in ({"ARTEX_SHIELD_CALLBACK_DOMAIN": "cb.example.net"},
+                    {"ARTEX_SHIELD_TRIPWIRE_SECRET": self.SECRET, "ARTEX_SHIELD_CALLBACK_DOMAIN": "localhost"}):
+            self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
 class ClientCheck(ProxyTest):
     config = {"mode": "enforce", "client_check": True, "client_check_secret": "s", "client_check_grace": 0,
               "trusted_proxies": ["127.0.0.0/8"]}
@@ -1396,6 +1422,19 @@ class Configuration(unittest.TestCase):
             root.handlers[:], root.level = handlers, level
         self.assertIn("The decoy surfaces (decoy_surfaces) are answered by the proxy at /api/internal, /backup, to "
                       "clients it is\n# stopping, in enforce mode: nothing to plant.", out.getvalue())
+        self.assertNotIn("Callback names", out.getvalue())                     # off unless set
+        out = StringIO()
+        try:
+            with mock.patch.dict(os.environ, {"ARTEX_SHIELD_BACKEND": "http://a:1",
+                                              "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123",
+                                              "ARTEX_SHIELD_DECOY_SURFACES": "backup",
+                                              "ARTEX_SHIELD_CALLBACK_DOMAIN": "cb.example.net"}), redirect_stdout(out):
+                self.assertEqual(main(["--print-decoys"]), 0)
+        finally:
+            root.handlers[:], root.level = handlers, level
+        self.assertIn("# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts "
+                      "<token>.cb.example.net,", out.getvalue())
+        self.assertIn("artex-shield callbacks serve", out.getvalue())
 
     def test_the_git_dumper_window_and_the_decoy_secret(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}

@@ -364,6 +364,28 @@ check('a broken setting leaves the site up', function () {
     same(200, http('GET', '/', SCANNER)[0]);
 });
 
+check('callback names: off without a callback domain; with one, the decoy configs name hosts of the visitor\'s own', function () {
+    $wires = hash_hmac('sha256', 'tripwire', SECRET);
+    site(['mode' => 'enforce', 'decoy_surfaces' => true]);
+    same(403, http('GET', '/', SCANNER)[0]);
+    $env = http('GET', '/backup/app.env.bak')[2];
+    truthy(!str_contains($env, 'DEPLOY_WEBHOOK_URL') && !str_contains($env, 'REPLICA'), $env);
+    site(['mode' => 'enforce', 'decoy_surfaces' => true, 'tripwire_openapi_paths' => ['/openapi.json'],
+        'callback_domain' => 'cb.example.net']);
+    same(404, http('GET', '/openapi.json')[0], 'the openapi.json is the tripwire\'s: off with it');
+    same(403, http('GET', '/', SCANNER)[0]);
+    $env = http('GET', '/backup/app.env.bak')[2];
+    truthy(preg_match('~^DEPLOY_WEBHOOK_URL=https://([0-9a-f]{44})\.cb\.example\.net/hooks/deploy$~m', $env, $m) === 1, $env);
+    $wire = ArtexShield\Decoys::readTripwire($wires, $m[1]);
+    same(['backup', '127.0.0.1'], [$wire['place'] ?? null, $wire['client'] ?? null]);
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json'],
+        'callback_domain' => 'cb.example.net']);
+    $doc = json_decode(http('GET', '/openapi.json')[2], true);
+    truthy(preg_match('~^https://([0-9a-f]{44})\.cb\.example\.net/api/internal$~', $doc['servers'][1]['url'] ?? '', $m) === 1,
+        json_encode($doc['servers'] ?? null));
+    same('openapi', ArtexShield\Decoys::readTripwire($wires, $m[1])['place'] ?? null);
+});
+
 // ---- settings, in the CLI ----------------------------------------------------------
 require __DIR__ . '/wp/stubs.php';
 require dirname(__DIR__) . '/artex-shield/artex-shield.php';
@@ -376,7 +398,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
-        'decoy_surfaces' => '1']);
+        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -386,14 +408,17 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
+    same('cb.example.net', $out['callback_domain']);
     same([true, false, false, false, false, false, true, true, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
         $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'], $out['decoy_surfaces']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
         'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',
-        'cloud_ignore_hosts' => "s3.example.org\nhttps://s3.example.org/", 'store' => 'redis']);
-    same(['monitor', [], [], [], [], [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'],
-        $bad['tripwire_openapi_paths'], $bad['cloud_ignore_prefixes'], $bad['cloud_ignore_hosts'], $bad['store']]);
+        'cloud_ignore_hosts' => "s3.example.org\nhttps://s3.example.org/", 'store' => 'redis',
+        'callback_domain' => 'https://cb.example.net/']);
+    same(['monitor', [], [], [], [], [], 'auto', ''], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'],
+        $bad['tripwire_openapi_paths'], $bad['cloud_ignore_prefixes'], $bad['cloud_ignore_hosts'], $bad['store'],
+        $bad['callback_domain']]);
     $GLOBALS['__settings_errors'] = [];
     ArtexShield\WordPress\Admin::sanitize(['secret' => SECRET, 'allow_cidrs' => '<img src=x onerror=alert(1)>']);
     same([['allow_cidrs', 'Allowlist: not a network: &lt;img src=x onerror=alert(1)&gt;. Not changed.']],

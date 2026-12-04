@@ -497,7 +497,8 @@ final class Shield
             $secret = $this->tripwire;
             $now = $this->now();
             return Decoys::surfaceReply($surface, $method, substr($npath, strlen(Decoys::SURFACE_PATHS[$surface])),
-                $signedIn, static fn (int $n): string => Decoys::tripwireToken($secret, $surface, $ip, $now + $n), $now);
+                $signedIn, static fn (int $n): string => Decoys::tripwireToken($secret, $surface, $ip, $now + $n), $now,
+                $this->cfg['callback_domain']);
         }
         if ($this->gitOn && $this->git === null) {
             $this->git = Decoys::gitDecoy((string) $this->cfg['git_decoy_secret']);
@@ -949,7 +950,8 @@ final class Shield
         if ($this->tripwire === null || !$this->identified($ip)) {
             return '';
         }
-        return Decoys::tripwireOpenapi(Decoys::tripwireToken($this->tripwire, 'openapi', $ip, $this->now()));
+        return Decoys::tripwireOpenapi(Decoys::tripwireToken($this->tripwire, 'openapi', $ip, $this->now()),
+            $this->cfg['callback_domain']);
     }
 
     /** Whether check() looks at the body: for honeytokens and tripwire tokens. Guard reads the first
