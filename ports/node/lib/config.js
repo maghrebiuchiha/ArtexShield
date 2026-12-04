@@ -4,7 +4,7 @@
 // what each one means.
 const ip = require("./ip");
 const py = require("./py");
-const { prefixes } = require("./util");
+const { hosts, prefixes } = require("./util");
 const { GIT_DECOY_PLACES, LURE_NAME, lureTokens, makeLures } = require("./decoys");
 
 const DEFAULTS = {
@@ -97,6 +97,18 @@ const DEFAULTS = {
   // the app: ones the site does not serve, such as /openapi.json or
   // /api/v2/swagger.json. Needs tripwireSecret.
   tripwireOpenapiPaths: [],
+  // Cloud-credential misuse, off unless true: for a site that is no cloud
+  // service. A request whose Authorization holds an AWS signature
+  // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+  // id>:<signature>"), that carries an X-Amz-* header, or whose Host names an
+  // S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+  // signal, once however many of these it shows. AWS's own X-Amz-Cf-*,
+  // X-Amz-Sns-* and X-Amz-Firehose-* never count. A site that does take such
+  // requests says where: cloudIgnorePrefixes (paths, and what is under them)
+  // and cloudIgnoreHosts (host names, and the names under them).
+  cloudProbes: false,
+  cloudIgnorePrefixes: [],
+  cloudIgnoreHosts: [],
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -145,6 +157,8 @@ function makeConfig(options = {}) {
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
   c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
+  c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");
+  c.cloudIgnoreHosts = hosts(c.cloudIgnoreHosts, "cloudIgnoreHosts");
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");
   }

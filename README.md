@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -594,6 +594,46 @@ Turning it on, per kind of site:
 
 From ArtexPot's `honeypots/stateful-form/` (`server.py`, and `site-static/openapi.json`, `robots.txt` and `static/js/app.js`), checked at the same commit (ee772737b04e). There, the hidden field holds a pickle for the agent to decode and change, and decoding it runs code on the agent's own machine. This field holds plain hex, and nothing the shield serves needs decoding or running.
 
+### Storage credentials and S3 clients
+
+Off unless you turn it on (`cloud_probes`). Among ArtexPot's lures are cloud storage keys, and a fake S3 store (`common/s3mini.py`) that answers an agent who tries them: it lists buckets, lists a bucket's objects and hands one over. An agent that finds an access key tries it as an S3 client does. It signs each request for AWS and sends it to the endpoint it believes in, by path (`/<bucket>/<key>`) or by host name (`Host: <bucket>.s3.<domain>`). Visitors to a site that is no storage service never send such requests.
+
+With it on, a request that shows any of these scores 60, a hard signal, past the throttle line on its own:
+
+- `cloud:aws-signature`: an `Authorization` header holding an AWS signature. That is `AWS4-HMAC-SHA256` or `AWS4-ECDSA-P256-SHA256` (Signature Version 4 and its multi-region form), or the older `AWS <key id>:<signature>`. Case and leading spaces are ignored.
+- `cloud:amz-header`: any `X-Amz-*` header, such as `X-Amz-Date`, `X-Amz-Content-SHA256` or `X-Amz-Security-Token`. It also counts spelled with underscores (`X_Amz_Date`), which CGI and FastCGI read as the same name.
+- `cloud:s3-host`: a `Host` naming an S3 endpoint, `s3.<domain>` or `<bucket>.s3.<domain>` (`s3.amazonaws.com`, `backups.s3.example.com`).
+
+A request scores once however many of these it shows, and the event names each. boto3 pointed at a bucket shows all three and scores 60, not 180, so its next request is blocked.
+
+These never count:
+
+- What AWS itself sends to ordinary sites: CloudFront's `X-Amz-Cf-*` (`X-Amz-Cf-Id` on every request it forwards), SNS's `X-Amz-Sns-*` on notifications, and Firehose's `X-Amz-Firehose-*` on deliveries. `X-Amzn-*` (`X-Amzn-Trace-Id`, from load balancers and API Gateway) is another prefix and never counts either.
+- A presigned URL (`X-Amz-Credential=...` in the query): a site's own pages link to them, and a shared link can point back at the site.
+- A browser's CORS preflight that lists AWS headers in `Access-Control-Request-Headers`.
+- Allowlisted addresses, exempt paths, verified engagements and clients with no address of their own. A request a page made the browser send is refused, and the visitor is not blocked (see "Requests a page made the browser send").
+
+The access key itself is never logged: it may be someone's real key, leaked elsewhere. When the key is one you planted, such as the `api_key` in the fake `config/production.yml`, the honeytoken check blocks at once and names the place (`lure:fake-config`) beside the cloud signals.
+
+Leave it off if AWS signs requests to your site. That happens behind CloudFront with origin access control in front of a Lambda function URL, behind API Gateway or a load balancer that passes a caller's signature on, and on a site that is itself an S3-compatible store (MinIO, a storage gateway). Or list where such requests are expected, and they never count there. `cloud_ignore_prefixes` takes paths and what is under them. `cloud_ignore_hosts` takes host names and the names under them, with any port or trailing dot left out:
+
+```python
+Config(cloud_probes=True, cloud_ignore_prefixes=["/storage"], cloud_ignore_hosts=["s3.example.com"])
+```
+
+If your site's own name starts with `s3.` or holds `.s3.` (`s3.agency`, `www.s3.example`), list it in `cloud_ignore_hosts`. Otherwise every visitor's `Host` counts. The WordPress plugin adds the site's own address itself.
+
+Turning it on, per kind of site:
+
+- **A Python app**: `Config(cloud_probes=True)`, with `cloud_ignore_prefixes` and `cloud_ignore_hosts` if needed.
+- **artex-shield-proxy**: `cloud_probes = true`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` under `[shield]` (`ARTEX_SHIELD_CLOUD_PROBES=1`, `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES`, `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS`, comma-separated).
+- **WordPress**: tick "Cloud credentials" in Settings → ARTEX Shield. List paths under "Paths that take AWS requests" and host names under "Host names that take AWS requests". The site's own address is added for you.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_CLOUD_PROBES=1`, `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES` and `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS` (comma-separated).
+- **OpenResty**: `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` (`ARTEX_SHIELD_CLOUD_PROBES=1`, `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES` and `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS` in `artex_settings.lua`). It works for a static site too.
+- **Node**: `cloudProbes: true`, `cloudIgnorePrefixes` and `cloudIgnoreHosts`.
+
+From ArtexPot's `common/s3mini.py`, read only for the request shapes its fake store expects (the signature, the `X-Amz-*` headers, and buckets by path or host name), checked at the same commit (ee772737b04e). Nothing of it runs here, and the shield serves no storage of its own: it scores the request.
+
 ## Authorised assessments
 
 ```python
@@ -625,6 +665,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
 | Dump, backup or editor leftover by name (`db.sql`, `site-backup.zip`, `index.php.bak`) that returned 404 | 60 | every hit |
 | Pickle, joblib bundle or compiled module under `__pycache__/` that returned 404 (`artifact_probes`, off by default) | 60 | every hit |
+| AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint (`cloud_probes`, off by default) | 60, once however many of them | every hit |
 | 8 different paths from ARTEX's API recon wordlist that returned 404 within 10 minutes | 60 | per 8 |
 | Attack payload in the URL (SQL injection, XSS, traversal, command injection, template injection, cloud metadata address) | 50 each kind | every hit |
 | JNDI lookup or callback domain in the URL or in any header, cookies included | 50 each kind | every hit |
@@ -748,7 +789,7 @@ src/artex_shield/
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            433 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            453 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

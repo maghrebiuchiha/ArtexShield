@@ -358,7 +358,8 @@ check('every pattern reads the probe texts as Python does', function () use ($da
         $table["oob:$label"] = $rx;
     }
     foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
-                 'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing', 'tripwire_token'] as $name) {
+                 'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing', 'tripwire_token',
+                 'aws_signature', 's3_host'] as $name) {
         $table[$name] = $sig[$name];
     }
     $wrong = [];

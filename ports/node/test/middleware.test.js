@@ -347,6 +347,23 @@ test("tripwire: the fake openapi.json is answered here, and the key it offers bl
   await s.close();
 });
 
+test("cloud probes: an S3 client's request is stopped before the app, the Host and signature read", async () => {
+  const events = [];
+  const s = await site({ mode: "enforce", cloudProbes: true, onEvent: (e) => events.push(e) });
+  try {
+    let r = await request(s.port, { headers: { ...BROWSER, "X-Amz-Cf-Id": "4WK5o7RzZCJr0xPbRCI7nZ7mEoPnAqPw3RKnF9SU==" } });
+    assert.strictEqual(r.status, 200);                   // CloudFront's own header: nothing
+    const sig = "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, Signature=5d5d";
+    r = await request(s.port, { headers: { "User-Agent": "Boto3/1.35.36", Host: "backups.s3.example.org",
+      "X-Amz-Date": "20261204T101500Z", Authorization: sig } });
+    assert.strictEqual(r.status, 429);
+    assert.deepStrictEqual(events.at(-1).hits, ["cloud:aws-signature", "cloud:amz-header", "cloud:s3-host"]);
+    assert.strictEqual(s.reached.length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
 test("a WebSocket handshake to the decoy .git/ gets the decoy's answer, not an upgrade", async () => {
   const shield = new Shield({ mode: "monitor", gitDecoySecret: "node-git-secret", logger: null });
   const guard = upgradeGuard(shield);

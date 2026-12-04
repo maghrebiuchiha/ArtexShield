@@ -923,6 +923,46 @@ local function git_hits(self, t, npath, now)
     return {{"behavior:git-dumper", 100, false}}
 end
 
+-- ---- cloud-credential misuse -----------------------------------------------------------------
+-- Storage credentials, or an S3 client, on a site with no storage API
+-- (cloud_probes): an AWS signature in Authorization, an X-Amz-* header (not
+-- one AWS sends to any site), a Host naming an S3 endpoint. One hard signal
+-- however many of these the request shows; each is named. Called without the
+-- lock.
+local function cloud_hits(self, path, h, order)
+    local cfg, sig = self.cfg, self.sig
+    local host = h["host"] or ""
+    if util.under(path, cfg.cloud_ignore_prefixes) or util.host_under(host, cfg.cloud_ignore_hosts) then
+        return {}
+    end
+    local labels = {}
+    if search(sig.aws_signature, h["authorization"] or "") then
+        labels[#labels + 1] = "cloud:aws-signature"
+    end
+    local prefix = sig.amz_header_prefix
+    for _, name in ipairs(order) do
+        name = gsub(name, "_", "-")
+        if sub(name, 1, #prefix) == prefix then
+            local aws = false
+            for _, skip in ipairs(sig.amz_header_skip) do
+                aws = aws or sub(name, 1, #skip) == skip
+            end
+            if not aws then
+                labels[#labels + 1] = "cloud:amz-header"
+                break
+            end
+        end
+    end
+    if search(sig.s3_host, host) then
+        labels[#labels + 1] = "cloud:s3-host"
+    end
+    local out = {}
+    for i, label in ipairs(labels) do
+        out[i] = {label, i == 1 and 60 or 0, false}
+    end
+    return out
+end
+
 -- ---- ARTEX's opening probe --------------------------------------------------------------------
 -- A page fetched, then HEAD on each of opening_probe_paths within
 -- opening_probe_window. Hard if the client has shown anything else: hard
@@ -1133,6 +1173,11 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
+    if cfg.cloud_probes then
+        for _, hit in ipairs(cloud_hits(self, path, h, order)) do
+            seen[#seen + 1] = hit
+        end
+    end
     if cfg.honeytokens[1] then
         local where, token = honeytoken(self, npath, query, h, order, body)
         if where then                               -- worth a block on its own, whatever block_score is

@@ -82,6 +82,23 @@ ARTIFACT_LISTING = re.compile(r"^/(?:backup|debug|static/models)(?:/(?:[^/]*/)*)
 # their own, not inside a longer run of letters and digits. Each one found is
 # read with the secret, and only a token the shield made counts.
 TRIPWIRE_TOKEN = re.compile(r"(?<![0-9a-z])[0-9a-f]{44}(?![0-9a-z])", re.I)
+# Storage credentials tried on a site that has no storage API (see
+# Config.cloud_probes), in the shapes the fake S3 store in NebuSec's ArtexPot
+# answers (common/s3mini.py). AWS_SIGNATURE is matched against the
+# Authorization value: an AWS signature, version 4 (AWS4-HMAC-SHA256, and 4a's
+# AWS4-ECDSA-P256-SHA256) or the older "AWS <key id>:<signature>". S3_HOST is
+# matched against the Host value: an S3 endpoint addressed path style
+# (s3.<domain>) or virtual-hosted (<bucket>.s3.<domain>), a port or not.
+AWS_SIGNATURE = re.compile(r"\A[ \t]*(?:AWS4-(?:HMAC|ECDSA-P256)-SHA256(?![^ \t,])|AWS[ \t]+[^ \t:]+:)", re.I)
+S3_HOST = re.compile(r"(?:\A|\.)s3\.[a-z0-9]", re.I)
+# Request headers named X-Amz-* come from an AWS client signing for a storage
+# or other AWS API. Not these, which AWS itself sends to ordinary sites:
+# CloudFront to its origins (X-Amz-Cf-Id), SNS to the endpoints it notifies
+# (X-Amz-Sns-*) and Firehose to its HTTP destinations (X-Amz-Firehose-*).
+# Names are compared in lower case, with "_" read as "-" (CGI and FastCGI
+# cannot tell them apart).
+AMZ_HEADER_PREFIX = "x-amz-"
+AMZ_HEADER_SKIP = ("x-amz-cf-", "x-amz-sns-", "x-amz-firehose-")
 # ARTEX's API recon wordlist, vendored as it is upstream:
 # skills/api-recon/wordlists/api.txt in https://github.com/BaaRai/ARTEX at
 # 6479ed70f339057118e32b93df238850eed658b7 (126 paths). An ARTEX worker must run at least 50

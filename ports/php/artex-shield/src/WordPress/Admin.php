@@ -63,7 +63,7 @@ final class Admin
         } else {
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
-        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'tripwire', 'client_check'] as $flag) {
+        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'cloud', 'tripwire', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -76,12 +76,18 @@ final class Admin
             }
         }
         foreach (['exempt_paths' => 'Exempt paths', 'artifact_ignore_prefixes' => 'Paths that serve such files',
+                     'cloud_ignore_prefixes' => 'Paths that take AWS requests',
                      'tripwire_openapi_paths' => 'Fake openapi.json'] as $field => $label) {
             try {
                 $out[$field] = Util::prefixes(self::lines($in[$field] ?? ''), $label);
             } catch (\InvalidArgumentException $e) {
                 add_settings_error(Plugin::OPTION, $field, esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
             }
+        }
+        try {
+            $out['cloud_ignore_hosts'] = Util::hosts(self::lines($in['cloud_ignore_hosts'] ?? ''), 'Host names that take AWS requests');
+        } catch (\InvalidArgumentException $e) {
+            add_settings_error(Plugin::OPTION, 'cloud_ignore_hosts', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
         }
         $out['store'] = in_array($in['store'] ?? '', ['auto', 'files', 'cache'], true) ? $in['store'] : $old['store'];
         if ($out['mode'] === 'enforce') {
@@ -159,6 +165,8 @@ final class Admin
             . esc_html__('Decoy .git/: answer /.git/ with a fake repository of plain text files holding lure credentials (git-config, git-repo, git-history), even to a blocked client. Your web server must pass /.git/ to WordPress', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[artifacts]" value="1"' . $checked((bool) $s['artifacts']) . '> '
             . esc_html__('Serialized and bytecode artifacts: a "not found" for a pickle, a joblib bundle or a compiled Python module (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc), or for a listing of /backup/, /debug/ or /static/models/, is a hard signal', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[cloud]" value="1"' . $checked((bool) $s['cloud']) . '> '
+            . esc_html__('Cloud credentials: a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header, or addressed to an S3 endpoint (Host s3.<domain> or <bucket>.s3.<domain>) is a hard signal. The headers CloudFront, SNS and Firehose send never count, nor does your site\'s own address. Leave it off if AWS signs requests to your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
             . esc_html__('Hidden-field tripwire: put a hidden field of each visitor\'s own in the login, registration and lost-password forms. Browsers never send it; whoever sends it back is blocked', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[client_check]" value="1"' . $checked((bool) $s['client_check']) . '> '
@@ -172,6 +180,8 @@ final class Admin
         $area('allow_cidrs', __('Allowlist', 'artex-shield'), __('Addresses never scored (monitoring, partners), one CIDR per line.', 'artex-shield'));
         $area('exempt_paths', __('Exempt paths', 'artex-shield'), __('Paths never scored, with everything under them, one per line, such as /healthz.', 'artex-shield'));
         $area('artifact_ignore_prefixes', __('Paths that serve such files', 'artex-shield'), __('Where your site really serves pickles, joblib bundles, compiled modules or those listings, one per line, such as /static/models: a "not found" there never counts.', 'artex-shield'));
+        $area('cloud_ignore_prefixes', __('Paths that take AWS requests', 'artex-shield'), __('With cloud credentials on: where your site really takes requests signed for AWS or carrying X-Amz-* headers, one per line, such as /storage. They never count there.', 'artex-shield'));
+        $area('cloud_ignore_hosts', __('Host names that take AWS requests', 'artex-shield'), __('With cloud credentials on: host names, with the names under them, that really serve such requests, one per line, such as s3.example.com.', 'artex-shield'));
         $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
         echo '<tr><th scope="row">' . esc_html__('State', 'artex-shield') . '</th><td><select name="' . esc_attr($name) . '[store]">';
         foreach (['auto' => __('Automatic: the object cache if it is persistent, else files', 'artex-shield'),

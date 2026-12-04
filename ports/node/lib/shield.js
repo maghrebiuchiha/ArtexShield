@@ -9,8 +9,8 @@ const S = require("./signatures");
 const { makeConfig, nets } = require("./config");
 const { TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, tripwireField, tripwireOpenapi,
   tripwireOpenapiReply, tripwireToken } = require("./decoys");
-const { decode, normPath, prefixes, under, extension, induced: isInduced, ownPage, paramNames, stripSqlComments,
-  urlText } = require("./util");
+const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
+  stripSqlComments, urlText } = require("./util");
 
 const MISSING_MEMORY = 128;
 const MATRIX_MEMORY = 64;          // paths per client whose methods are being watched
@@ -147,6 +147,8 @@ class Shield {
     this.enumSkip = this.cfg.enumIgnorePrefixes;
     this.enumSkipExt = new Set(this.cfg.enumIgnoreExtensions.map((e) => String(e).toLowerCase().replace(/^\.+/, "")));
     this.artifactSkip = this.cfg.artifactIgnorePrefixes;
+    this.cloudSkip = this.cfg.cloudIgnorePrefixes;
+    this.cloudHosts = this.cfg.cloudIgnoreHosts;
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
     // Honeytokens in the order they are looked for: lure values first, by code
     // point (UTF-8 byte order), so a request with two names the same place in
@@ -259,6 +261,7 @@ class Shield {
     }
 
     const seen = this.scan(method, npath, query, h, ua);
+    if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
     if (cfg.honeytokens.length) {
       const found = this.honeytoken(npath, query, h, body);
       if (found) {                         // worth a block on its own, whatever blockScore is
@@ -735,6 +738,26 @@ class Shield {
   }
 
   // ---- sensors -----------------------------------------------------------------------
+  /** Storage credentials, or an S3 client, on a site with no storage API
+   * (cloudProbes): an AWS signature in Authorization, an X-Amz-* header (not
+   * one AWS sends to any site), a Host naming an S3 endpoint. One hard signal
+   * however many of these the request shows; each is named. */
+  cloudHits(path, h) {
+    const host = h.get("host") || "";
+    if (under(path, this.cloudSkip) || hostUnder(host, this.cloudHosts)) return [];
+    const labels = [];
+    if (S.AWS_SIGNATURE.test(h.get("authorization") || "")) labels.push("cloud:aws-signature");
+    for (const key of h.keys()) {
+      const name = key.replace(/_/g, "-");
+      if (name.startsWith(S.AMZ_HEADER_PREFIX) && !S.AMZ_HEADER_SKIP.some((p) => name.startsWith(p))) {
+        labels.push("cloud:amz-header");
+        break;
+      }
+    }
+    if (S.S3_HOST.test(host)) labels.push("cloud:s3-host");
+    return labels.map((label, i) => [label, i ? 0 : 60, false]);
+  }
+
   scan(method, npath, query, h, ua) {
     const cfg = this.cfg;
     const hits = [];

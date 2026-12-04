@@ -78,6 +78,19 @@ local DEFAULTS = {
     -- where in artifact_ignore_prefixes: 404s there never count.
     artifact_probes = false,
     artifact_ignore_prefixes = list(),
+    -- Cloud-credential misuse, off unless true: for a site that is no cloud
+    -- service. A request whose Authorization holds an AWS signature
+    -- (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+    -- id>:<signature>"), that carries an X-Amz-* header, or whose Host names an
+    -- S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+    -- signal, once however many of these it shows. The headers AWS sends to
+    -- ordinary sites never count: CloudFront's X-Amz-Cf-*, SNS's X-Amz-Sns-*
+    -- and Firehose's X-Amz-Firehose-*. A site that does take such requests says
+    -- where: cloud_ignore_prefixes (paths, and what is under them) and
+    -- cloud_ignore_hosts (host names, and the names under them).
+    cloud_probes = false,
+    cloud_ignore_prefixes = list(),
+    cloud_ignore_hosts = list(),
     -- git-dumper and the like: two of /.git/ (git-dumper's listing check),
     -- /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
     -- within this many seconds score 100, a hard signal, on the second
@@ -142,6 +155,14 @@ end
 
 local function prefixes(v, field)
     local out, err = util.prefixes(v, field)
+    if not out then
+        fail(err)
+    end
+    return out
+end
+
+local function hosts(v, field)
+    local out, err = util.hosts(v, field)
     if not out then
         fail(err)
     end
@@ -251,6 +272,8 @@ function _M.make(options)
     c.exempt_paths = prefixes(c.exempt_paths, "exempt_paths")
     c.enum_ignore_prefixes = prefixes(c.enum_ignore_prefixes, "enum_ignore_prefixes")
     c.artifact_ignore_prefixes = prefixes(c.artifact_ignore_prefixes, "artifact_ignore_prefixes")
+    c.cloud_ignore_prefixes = prefixes(c.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+    c.cloud_ignore_hosts = hosts(c.cloud_ignore_hosts, "cloud_ignore_hosts")
     local lures = c.lure_tokens
     if type(lures) ~= "table" then
         fail("lure_tokens must map each planted value to its place (decoys.lure_tokens(decoys.lures(...)))")
@@ -375,7 +398,7 @@ function _M.make(options)
             ["end"] = seconds(e["end"])}
     end
     c.engagements = engagements
-    for _, name in ipairs({"score_induced", "client_check", "artifact_probes"}) do
+    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

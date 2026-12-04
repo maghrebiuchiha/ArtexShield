@@ -120,7 +120,12 @@ function esc_html__(string $text, string $domain = 'default'): string
 
 function home_url(string $path = ''): string
 {
-    return 'https://shop.example' . $path;
+    return rtrim((string) get_option('home', 'https://shop.example'), '/') . $path;
+}
+
+function site_url(string $path = ''): string
+{
+    return rtrim((string) get_option('siteurl', home_url()), '/') . $path;
 }
 
 /** As wp-settings.php does once plugins are loaded: slashes added to the request's superglobals, $_SERVER included. */

@@ -100,6 +100,19 @@ final class Config
         // never the site: ones the site does not serve, such as /openapi.json.
         // Needs tripwire_secret.
         'tripwire_openapi_paths' => [],
+        // Cloud-credential misuse, off unless true: for a site that is no cloud
+        // service. A request whose Authorization holds an AWS signature
+        // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+        // id>:<signature>"), that carries an X-Amz-* header, or whose Host names
+        // an S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+        // signal, once however many of these it shows. The headers AWS sends to
+        // ordinary sites never count: CloudFront's X-Amz-Cf-*, SNS's X-Amz-Sns-*
+        // and Firehose's X-Amz-Firehose-*. A site that does take such requests
+        // says where: cloud_ignore_prefixes (paths, and what is under them) and
+        // cloud_ignore_hosts (host names, and the names under them).
+        'cloud_probes' => false,
+        'cloud_ignore_prefixes' => [],
+        'cloud_ignore_hosts' => [],
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -171,6 +184,8 @@ final class Config
         $c['exempt_paths'] = Util::prefixes($c['exempt_paths'], 'exempt_paths');
         $c['enum_ignore_prefixes'] = Util::prefixes($c['enum_ignore_prefixes'], 'enum_ignore_prefixes');
         $c['artifact_ignore_prefixes'] = Util::prefixes($c['artifact_ignore_prefixes'], 'artifact_ignore_prefixes');
+        $c['cloud_ignore_prefixes'] = Util::prefixes($c['cloud_ignore_prefixes'], 'cloud_ignore_prefixes');
+        $c['cloud_ignore_hosts'] = Util::hosts($c['cloud_ignore_hosts'], 'cloud_ignore_hosts');
         if (is_string($c['honeytokens'])) {
             throw new \InvalidArgumentException('honeytokens must be a list of values, not one string');
         }

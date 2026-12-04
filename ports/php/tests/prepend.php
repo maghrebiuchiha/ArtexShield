@@ -55,9 +55,11 @@ function server(string $name, array $env, bool $everyPath = false): array
 function http(int $port, string $method, string $path, array $headers = BROWSER, string $body = ''): array
 {
     $sock = stream_socket_client("tcp://127.0.0.1:$port", $errno, $error, 5);
-    $head = "$method $path HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\n";
+    $head = "$method $path HTTP/1.1\r\nHost: " . ($headers['Host'] ?? 'shop.example') . "\r\nConnection: close\r\n";
     foreach ($headers as $k => $v) {
-        $head .= "$k: $v\r\n";
+        if ($k !== 'Host') {
+            $head .= "$k: $v\r\n";
+        }
     }
     if ($body !== '' || $method === 'POST') {
         $head .= 'Content-Length: ' . strlen($body) . "\r\n";
@@ -230,6 +232,34 @@ check('artifact probes are off unless turned on; on, a missing pickle is a hard 
     same(429, http($port, 'GET', '/', from('203.0.113.96'))[0], '60 points: throttled');
     usleep(100000);
     truthy(str_contains((string) @file_get_contents($errors), '"recon:serialized-artifact"'), 'named in the log');
+});
+
+check('cloud probes are off unless turned on; on, an S3 client is stopped before the site, except where the site takes it', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    // What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+    $s3 = ['User-Agent' => 'Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36',
+        'Host' => 'backups.s3.example.org',
+        'Authorization' => 'AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, '
+            . 'SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=' . str_repeat('5d', 32),
+        'X-Amz-Date' => '20261204T101500Z',
+        'X-Amz-Content-SHA256' => 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'];
+    [$port] = server('cloud-off', $env, true);
+    same(200, http($port, 'GET', '/', from('203.0.113.110', $s3))[0], 'off by default');
+    [$port, $site, $errors] = server('cloud-on', $env + ['CLOUD_PROBES' => '1', 'CLOUD_IGNORE_PREFIXES' => '/api/storage',
+        'CLOUD_IGNORE_HOSTS' => 's3.media.example'], true);
+    same(200, http($port, 'GET', '/', from('203.0.113.111', BROWSER + ['X-Amz-Cf-Id' => 'f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u==']))[0],
+        "CloudFront's own header never counts");
+    same(200, http($port, 'PUT', '/api/storage/backups/db.sql.gz', from('203.0.113.111', $s3))[0], 'a path where the site takes them');
+    same(200, http($port, 'GET', '/', from('203.0.113.111', ['Host' => 'files.s3.media.example'] + $s3))[0], 'a host it serves');
+    same(3, served($site, '203.0.113.111'));
+    same(429, http($port, 'GET', '/', from('203.0.113.111', $s3))[0], '60 points: throttled');
+    same(429, http($port, 'GET', '/', from('203.0.113.111'))[0]);
+    same(3, served($site, '203.0.113.111'), 'the site never saw them');
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    foreach (['cloud:aws-signature', 'cloud:amz-header', 'cloud:s3-host'] as $label) {
+        truthy(str_contains($log, "\"$label\""), "the log names $label");
+    }
 });
 
 check('tripwire: off unless ARTEX_SHIELD_TRIPWIRE is on; on, a token sent back blocks, from the form or the fake openapi.json', function () {

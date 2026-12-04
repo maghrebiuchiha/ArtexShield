@@ -22,14 +22,14 @@ from . import client_check as _cc
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire, git_decoy_reply,
                      lure_tokens, make_git_decoy, make_lures, read_tripwire, tripwire_field, tripwire_openapi,
                      tripwire_openapi_reply, tripwire_token)
-from .signatures import (ARTIFACT_LISTING, ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS,
-                         CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS,
-                         PAYLOADS, RECON_PATHS, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT,
-                         SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN,
-                         WORDLIST_PATHS)
-from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
-                   _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under,
-                   _url_text, _usable_ip, _wider, _write_atomic)
+from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
+                         BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS,
+                         MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RECON_PATHS, S3_HOST,
+                         SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS, SOFT_UA,
+                         TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
+from .util import (_decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced, _is_network,
+                   _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments,
+                   _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
 _MISSING_MEMORY = 128                # missing paths remembered per client, so repeats are not recounted
@@ -241,6 +241,20 @@ class Config:
     # exempt paths, verified engagements, requests a page induced and clients
     # with no address of their own are never given it.
     tripwire_openapi_paths: List[str] = field(default_factory=list)
+    # Cloud-credential misuse, off unless switched on: for a site that is no
+    # cloud service. A request whose Authorization holds an AWS signature
+    # (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+    # id>:<signature>"), that carries an X-Amz-* header, or whose Host names an
+    # S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+    # signal, once however many of these it shows: someone is trying storage
+    # credentials, or an S3 client, on a site with no storage API. The headers
+    # AWS sends to ordinary sites never count: CloudFront's X-Amz-Cf-*, SNS's
+    # X-Amz-Sns-* and Firehose's X-Amz-Firehose-*. A site that does take such
+    # requests says where: cloud_ignore_prefixes (paths, and what is under
+    # them) and cloud_ignore_hosts (host names, and the names under them).
+    cloud_probes: bool = False
+    cloud_ignore_prefixes: List[str] = field(default_factory=list)
+    cloud_ignore_hosts: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -270,6 +284,8 @@ class Config:
         _prefixes(self.exempt_paths, "exempt_paths")
         _prefixes(self.enum_ignore_prefixes, "enum_ignore_prefixes")
         _prefixes(self.artifact_ignore_prefixes, "artifact_ignore_prefixes")
+        _prefixes(self.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+        _hosts(self.cloud_ignore_hosts, "cloud_ignore_hosts")
         if isinstance(self.honeytokens, str):
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
         if isinstance(self.debug_build_paths, str):
@@ -417,6 +433,8 @@ class Shield:
         self._enum_skip = _prefixes(self.cfg.enum_ignore_prefixes, "enum_ignore_prefixes")
         self._enum_skip_ext = {str(e).lower().lstrip(".") for e in self.cfg.enum_ignore_extensions}
         self._artifact_skip = _prefixes(self.cfg.artifact_ignore_prefixes, "artifact_ignore_prefixes")
+        self._cloud_skip = _prefixes(self.cfg.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+        self._cloud_hosts = _hosts(self.cfg.cloud_ignore_hosts, "cloud_ignore_hosts")
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
@@ -581,6 +599,8 @@ class Shield:
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
         seen = self._scan(method, npath, query, h, ua)
+        if cfg.cloud_probes:
+            seen += self._cloud_hits(path, h)
         if cfg.honeytokens:
             found = self._honeytoken(npath, query, h, body)
             if found:                                # worth a block on its own, whatever block_score is
@@ -788,6 +808,28 @@ class Shield:
         if npath in self._openapi:
             return tripwire_openapi_reply(method, self.tripwire_openapi(ip))
         return git_decoy_reply(self._git, method, npath[6:] if npath.startswith("/.git/") else None)
+
+    # ---- cloud-credential misuse -------------------------------------------------
+    def _cloud_hits(self, path: str, h: Dict[str, str]) -> List[_Hit]:
+        """Storage credentials, or an S3 client, on a site with no storage API
+        (Config.cloud_probes): an AWS signature in Authorization, an X-Amz-*
+        header (not one AWS sends to any site), a Host naming an S3 endpoint.
+        One hard signal however many of these the request shows; each is
+        named. Called without the lock."""
+        host = h.get("host", "")
+        if _under(path, self._cloud_skip) or _host_under(host, self._cloud_hosts):
+            return []
+        labels = []
+        if AWS_SIGNATURE.search(h.get("authorization", "")):
+            labels.append("cloud:aws-signature")
+        for name in h:
+            name = name.replace("_", "-")
+            if name.startswith(AMZ_HEADER_PREFIX) and not name.startswith(AMZ_HEADER_SKIP):
+                labels.append("cloud:amz-header")
+                break
+        if S3_HOST.search(host):
+            labels.append("cloud:s3-host")
+        return [(label, 60.0 if not i else 0.0, False) for i, label in enumerate(labels)]
 
     # ---- ARTEX's opening probe -------------------------------------------------
     def _probe_hits(self, t: _Track, method: str, npath: str, hits: List[_Hit], now: float) -> List[_Hit]:

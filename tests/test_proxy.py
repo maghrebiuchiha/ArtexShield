@@ -909,6 +909,41 @@ class ArtifactProbes(ProxyTest):
         self.assertRaises(ValueError, load_settings, env=dict(env, ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES="static"))
 
 
+class CloudProbes(ProxyTest):
+    config = {"mode": "enforce", "cloud_probes": True, "cloud_ignore_prefixes": ["/storage"],
+              "cloud_ignore_hosts": ["s3.media.example"]}
+
+    @staticmethod
+    def s3(host, path="/"):
+        """What boto3 sends with an endpoint_url pointed at the site."""
+        return (b"GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Boto3/1.35.36 md/Botocore#1.35.36 Botocore/1.35.36\r\n"
+                b"X-Amz-Date: 20261204T101500Z\r\n"
+                b"X-Amz-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\r\n"
+                b"Authorization: AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, "
+                b"SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=%s\r\n\r\n" % (path.encode(), host, b"5d" * 32))
+
+    async def test_an_s3_client_is_stopped_before_the_site_and_awss_own_headers_pass(self):
+        cloudfront = b"X-Amz-Cf-Id: f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u==\r\n"
+        self.assertEqual((await self.fetch(get("/", extra=cloudfront))).status, 200)
+        self.assertEqual((await self.fetch(self.s3(b"files.s3.media.example"))).status, 200)       # a host it serves
+        self.assertEqual((await self.fetch(self.s3(b"backups.s3.example.org", "/storage/db.sql.gz"))).status, 200)
+        r = await self.fetch(self.s3(b"backups.s3.example.org"))
+        self.assertEqual(r.status, 429)
+        self.assertEqual(sorted(self.decisions[-1][4].hits), ["cloud:amz-header", "cloud:aws-signature", "cloud:s3-host"])
+        self.assertEqual(self.asked_headers[-1]["host"], "backups.s3.example.org")
+        self.assertEqual([req.target for req in self.origin.seen], ["/", "/", "/storage/db.sql.gz"])
+
+    async def test_the_settings_are_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        s = load_settings(env=env).shield
+        self.assertEqual((s.cloud_probes, s.cloud_ignore_prefixes, s.cloud_ignore_hosts), (False, [], []))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_CLOUD_PROBES="1", ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES="/storage, /api/sigv4",
+                                   ARTEX_SHIELD_CLOUD_IGNORE_HOSTS="s3.example.org, localhost")).shield
+        self.assertEqual((s.cloud_probes, s.cloud_ignore_prefixes, s.cloud_ignore_hosts),
+                         (True, ["/storage", "/api/sigv4"], ["s3.example.org", "localhost"]))
+        self.assertRaises(ValueError, load_settings, env=dict(env, ARTEX_SHIELD_CLOUD_IGNORE_HOSTS="https://s3.example.org"))
+
+
 class Tripwire(ProxyTest):
     SECRET = "tripwire-secret-0123"
     config = {"mode": "enforce", "tripwire_secret": SECRET, "tripwire_openapi_paths": ["/openapi.json"]}

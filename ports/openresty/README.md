@@ -190,6 +190,7 @@ Two more suites run against real nginx, started with `openresty -c tests/nginx/<
   - 404s fed back to a block;
   - internal redirects decided on once;
   - bodies read from memory and from a temporary file;
+  - an S3 client's signed request stopped before the origin, while CloudFront's own header and the path and host name the site takes AWS requests at count for nothing;
   - the tripwire field the site is handed, with a client's own dropped in either spelling; the field posted back, and the fake openapi.json's key, blocked;
   - the client check and the admin location;
   - hostile header text read in linear time;

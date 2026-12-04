@@ -13,10 +13,12 @@ use ArtexShield\Decoys;
 use ArtexShield\Guard;
 use ArtexShield\Request;
 use ArtexShield\Shield;
+use ArtexShield\Signatures;
 use ArtexShield\Store\FileStore;
 use ArtexShield\Store\MemoryStore;
 use ArtexShield\Store\ObjectCacheStore;
 use ArtexShield\Store\Store;
+use ArtexShield\Util;
 
 final class Plugin
 {
@@ -31,6 +33,9 @@ final class Plugin
         'git_decoy' => false,           // answer /.git/ with an inert decoy repository holding lure credentials
         'artifacts' => false,           // a 404 for a pickle, joblib bundle, compiled module or a listing of where they are kept: hard
         'artifact_ignore_prefixes' => [],   // where the site really serves such files: its 404s there never count
+        'cloud' => false,               // an AWS signature, an X-Amz-* header or an S3 endpoint's Host, on a site with no storage API: hard
+        'cloud_ignore_prefixes' => [],  // paths that do take such requests
+        'cloud_ignore_hosts' => [],     // host names that do, with the names under them (the site's own are added)
         'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
         'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
         'client_check' => false,
@@ -96,6 +101,9 @@ final class Plugin
             'git_dumper_window' => $s['git_dumper'] ? 3600.0 : 0.0,
             'artifact_probes' => (bool) $s['artifacts'],
             'artifact_ignore_prefixes' => array_values((array) $s['artifact_ignore_prefixes']),
+            'cloud_probes' => (bool) $s['cloud'],
+            'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
+            'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),
             'on_event' => [self::class, 'record'],
         ];
         if ($secret !== '') {
@@ -227,6 +235,20 @@ final class Plugin
         if ($s['client_check']) {
             add_action('wp_head', static fn () => print(self::shield()->clientCheckTag() . "\n"), 1);
         }
+    }
+
+    /** The site's own host names that look like an S3 endpoint (s3.example.com), which every visitor sends:
+     * the cloud probes leave them alone. */
+    private static function ownS3Hosts(): array
+    {
+        $out = [];
+        foreach ([home_url('/'), site_url('/')] as $url) {
+            $host = rtrim(Util::asciiLower((string) parse_url($url, PHP_URL_HOST)), '.');
+            if (preg_match('/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/D', $host) && Signatures::search(Signatures::get()['s3_host'], $host)) {
+                $out[] = $host;
+            }
+        }
+        return array_values(array_unique($out));
     }
 
     /** Where the fake config lure is served: config/production.yml under the site's address. */

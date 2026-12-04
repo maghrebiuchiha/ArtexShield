@@ -32,7 +32,8 @@ test("every pattern scans in linear time", () => {
   for (const [rx, , label] of S.SOFT_UA) patterns.push([`SOFT_UA ${label}`, rx]);
   for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) patterns.push([label, rx]);
   for (const name of ["ASSESSMENT_UA", "BROWSER_UA", "CRAWLER_UA", "SENSITIVE_PATHS", "MISSING_SENSITIVE",
-    "RECON_PATHS", "CACHE_BUSTER_NAME", "SEARCH_PATH", "SERIALIZED_ARTIFACT", "ARTIFACT_LISTING", "TRIPWIRE_TOKEN"]) {
+    "RECON_PATHS", "CACHE_BUSTER_NAME", "SEARCH_PATH", "SERIALIZED_ARTIFACT", "ARTIFACT_LISTING", "TRIPWIRE_TOKEN",
+    "AWS_SIGNATURE", "S3_HOST"]) {
     patterns.push([name, S[name]]);
   }
   assert.ok(patterns.length >= 26);
@@ -43,7 +44,7 @@ test("every pattern scans in linear time", () => {
     "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
     "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
     ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "0123456789abcdef", "a".repeat(43) + "-",
-    "é", "ı", " "];
+    "AWS ", "AWS a", "AWS4-HMAC-SHA256", ".s3", "s3.", "s3", "é", "ı", " "];
   const slow = [];
   for (const [name, rx] of patterns) {
     for (const atom of atoms) {
@@ -93,6 +94,9 @@ test("oversized requests are checked quickly", () => {
       Referer: "https://" + "a.".repeat(4000) }),
     "a 64 KB body with honeytokens set": () => new Shield({ honeytokens: ["api_live_0123456789abcdef"], logger: null })
       .check("192.0.2.96", "POST", "/", "", BROWSER, Buffer.alloc(65536, "%")),
+    "huge cloud headers": () => new Shield({ cloudProbes: true, cloudIgnoreHosts: ["s3.example.org"], logger: null })
+      .check("192.0.2.98", "GET", "/" + "storage-x/".repeat(1000), "", { ...BROWSER, Authorization: "AWS " + "a".repeat(60000),
+        Host: "a.".repeat(30000) + "s3", ...Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`X-Amz-Cf-Pad-${i}`, "x"])) }),
   };
   for (const [name, fn] of Object.entries(cases)) assert.ok(timed(fn) < BUDGET, name);
 });

@@ -237,6 +237,9 @@ final class Shield
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
+        if ($cfg['cloud_probes']) {
+            array_push($seen, ...$this->cloudHits($path, $h));
+        }
         if ($cfg['honeytokens']) {
             $found = $this->honeytoken($npath, $query, $h, $body);
             if ($found !== null) {                  // worth a block on its own, whatever block_score is
@@ -486,6 +489,47 @@ final class Shield
         }
         $npath = Util::normPath($path);
         return Decoys::gitDecoyReply($this->git, $method, str_starts_with($npath, '/.git/') ? substr($npath, 6) : null);
+    }
+
+    // ---- cloud-credential misuse -----------------------------------------------------------
+    /**
+     * Storage credentials, or an S3 client, on a site with no storage API (cloud_probes): an AWS signature in
+     * Authorization, an X-Amz-* header (not one AWS sends to any site), a Host naming an S3 endpoint. One hard
+     * signal however many of these the request shows; each is named. Called without the lock.
+     */
+    private function cloudHits(string $path, array $h): array
+    {
+        $cfg = $this->cfg;
+        $host = $h['host'] ?? '';
+        if (Util::under($path, $cfg['cloud_ignore_prefixes']) || Util::hostUnder($host, $cfg['cloud_ignore_hosts'])) {
+            return [];
+        }
+        $sig = Signatures::get();
+        $labels = [];
+        if (Signatures::search($sig['aws_signature'], $h['authorization'] ?? '')) {
+            $labels[] = 'cloud:aws-signature';
+        }
+        foreach ($h as $name => $_) {
+            $name = str_replace('_', '-', (string) $name);
+            if (str_starts_with($name, $sig['amz_header_prefix'])) {
+                $aws = false;
+                foreach ($sig['amz_header_skip'] as $skip) {
+                    $aws = $aws || str_starts_with($name, $skip);
+                }
+                if (!$aws) {
+                    $labels[] = 'cloud:amz-header';
+                    break;
+                }
+            }
+        }
+        if (Signatures::search($sig['s3_host'], $host)) {
+            $labels[] = 'cloud:s3-host';
+        }
+        $out = [];
+        foreach ($labels as $i => $label) {
+            $out[] = [$label, $i === 0 ? 60.0 : 0.0, false];
+        }
+        return $out;
     }
 
     // ---- ARTEX's opening probe --------------------------------------------------------

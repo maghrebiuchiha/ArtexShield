@@ -1,7 +1,8 @@
 """Write spec/vectors.json from the Python test suite.
 
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
-test_honeytokens.py, test_git_decoy.py and test_tripwire.py) with Shield instrumented, and records every decision they
+test_honeytokens.py, test_git_decoy.py, test_tripwire.py and test_cloud.py)
+with Shield instrumented, and records every decision they
 make: each test's shield becomes one case (its config, then every request,
 status fed back, client check call, unblock and blocklist check, in order,
 with the outcome). The canary and honeytoken derivations and the client check
@@ -49,7 +50,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
-MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire")
+MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -408,6 +409,13 @@ def patterns() -> Dict[str, Any]:
         "artifact_listing": src(sig.ARTIFACT_LISTING),
         # Config.tripwire_secret: a token-shaped string, read with the secret before it counts.
         "tripwire_token": src(sig.TRIPWIRE_TOKEN),
+        # Config.cloud_probes: an AWS signature in the Authorization value, and a Host value naming an S3
+        # endpoint; then header names, compared in lower case with "_" read as "-": the prefix that counts,
+        # and the prefixes AWS sends to any site, which do not.
+        "aws_signature": src(sig.AWS_SIGNATURE),
+        "s3_host": src(sig.S3_HOST),
+        "amz_header_prefix": sig.AMZ_HEADER_PREFIX,
+        "amz_header_skip": list(sig.AMZ_HEADER_SKIP),
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
         "matrix_methods": list(sig.MATRIX_METHODS),
@@ -463,6 +471,13 @@ PROBES = [
     _HEX44 + "é", "٣" + _HEX44, "\u00a0" + _HEX44 + "\n", "Å" + _HEX44, "-" + _HEX44 + "-", _HEX44 + "\n" + _HEX44,
     "".join(chr(0xFEE0 + ord(c)) for c in _HEX44), _HEX44[:20] + "-" + _HEX44[20:],
     '{"__state":"' + _HEX44 + '"}', "a" * 44, "g" * 44,
+    "AWS4-HMAC-SHA256 Credential=AKIA/x", "aws4-hmac-sha256", "AWS4-HMAC-SHA256,x", " \tAWS4-HMAC-SHA256 x",
+    "AWS4-HMAC-SHA256X", "AWS4-HMAC-SHA256\n", "AWS4-HMAC-SHA256\u00a0x", "\u00a0AWS4-HMAC-SHA256",
+    "AW\u017f4-HMAC-SHA256", "AWS4-ECDSA-P256-SHA256 x", "AWS4-ECDSA-P384-SHA384 x", "x AWS4-HMAC-SHA256",
+    "AWS key:sig", "AWS\tkey:sig", "aws k:", "AWS :sig", "AWS key", "AWS\u00a0k:s", "AWS k\u2028:s", "AWSk:s",
+    "s3.example.org", "S3.EXAMPLE.ORG:9000", "bucket.s3.amazonaws.com", "\u017f3.example.org", "s3.\u212a",
+    "s3.\u0131", "s3.\u0130", "s3.\u00e9", "s3.", "s3.-x", "s3.:80", "xs3.example.org", "s3x.example.org",
+    "a.S3.b", "example.s3", "a\n.s3.b", "s3\n.x", "s\u0663.x",
 ]
 
 
@@ -474,7 +489,7 @@ def pattern_probes() -> Dict[str, Any]:
                                                               "sensitive_paths", "missing_sensitive", "recon_paths",
                                                               "cache_buster_name", "search_path",
                                                               "serialized_artifact", "artifact_listing",
-                                                              "tripwire_token")]
+                                                              "tripwire_token", "aws_signature", "s3_host")]
     named += [(f"payloads:{label}", rx) for rx, label in sig.PAYLOADS]
     named += [(f"oob:{label}", rx) for rx, label in sig.OOB]
     for name, rx in named:

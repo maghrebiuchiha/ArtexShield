@@ -15,6 +15,14 @@
 --                                   listing of /backup/, /debug/ or /static/models/, a hard signal
 --   ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES  where the site really serves such files, paths separated by commas
 --                                   or spaces: its 404s there never count
+--   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
+--                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
+--                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
+--                                   headers never count
+--   ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES  where the site really takes such requests, paths separated by commas or
+--                                   spaces
+--   ARTEX_SHIELD_CLOUD_IGNORE_HOSTS host names that really take them, with the names under them, separated by
+--                                   commas or spaces; list the site's own if it starts with s3. or holds .s3.
 --   ARTEX_SHIELD_TRIPWIRE_SECRET    another secret, to turn on the hidden-field tripwire: each request the site
 --                                   gets carries the client's own hidden field in X-Artex-Tripwire-Field
 --   ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS  where the edge answers with the fake openapi.json, paths separated by
@@ -52,6 +60,9 @@ function _M.from_env()
         git_decoy_secret = set("ARTEX_SHIELD_GIT_DECOY_SECRET"),
         artifact_probes = on("ARTEX_SHIELD_ARTIFACT_PROBES"),
         artifact_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES")),
+        cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
+        cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
+        cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),
         tripwire_secret = set("ARTEX_SHIELD_TRIPWIRE_SECRET"),
         tripwire_openapi_paths = list(os.getenv("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS")),
         admin_token = set("ARTEX_SHIELD_ADMIN_TOKEN"),

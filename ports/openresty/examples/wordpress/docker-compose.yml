@@ -34,6 +34,10 @@ services:
       # Serialized and bytecode artifacts (1 to turn on), and the paths where the site really serves such files.
       ARTEX_SHIELD_ARTIFACT_PROBES: ${ARTEX_SHIELD_ARTIFACT_PROBES:-}
       ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES: ${ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES:-}
+      # Cloud-credential misuse (1 to turn on), and the paths and host names that really take AWS requests.
+      ARTEX_SHIELD_CLOUD_PROBES: ${ARTEX_SHIELD_CLOUD_PROBES:-}
+      ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES: ${ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES:-}
+      ARTEX_SHIELD_CLOUD_IGNORE_HOSTS: ${ARTEX_SHIELD_CLOUD_IGNORE_HOSTS:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

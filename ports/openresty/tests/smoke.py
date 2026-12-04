@@ -4,7 +4,9 @@ it. What the vector harness cannot show: blocks shared by every worker, the
 statuses fed back after the response (in a timer) building a block, internal
 redirects decided on once, bodies read from memory and from a temporary file,
 the fake config lure, a repository dumper and the decoy .git/, serialized
-artifacts the origin does not have, the hidden-field tripwire (the field the
+artifacts the origin does not have, an S3 client's signed request (stopped
+before the origin; CloudFront's own header never counts, nor a path or host
+name the site takes them at), the hidden-field tripwire (the field the
 site is handed, a client's own dropped in either spelling) and the fake
 openapi.json, the client check's endpoints and the admin location.
 
@@ -64,8 +66,9 @@ def raw(request: bytes, host=None, port=None):
 
 
 def fetch(path, ip, headers=BROWSER, method="GET", body=None, target=None):
-    lines = [f"{method} {target or path} HTTP/1.1", "Host: shop.example", f"X-Forwarded-For: {ip}", "Connection: close"]
-    lines += [f"{k}: {v}" for k, v in headers.items()]
+    lines = [f"{method} {target or path} HTTP/1.1", f"Host: {headers.get('Host', 'shop.example')}",
+             f"X-Forwarded-For: {ip}", "Connection: close"]
+    lines += [f"{k}: {v}" for k, v in headers.items() if k != "Host"]
     if body is not None:
         lines.append(f"Content-Length: {len(body)}")
     return raw(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + (body or b""))
@@ -252,6 +255,25 @@ expect(f"a missing pickle and compiled module, fed back from any worker, get the
        f"{status})", codes == [404, 404] and status == 403
        and sorted(e["path"] for e in seen if "recon:serialized-artifact" in e["hits"])
        == ["/missing/app/__pycache__/views.cpython-312.pyc", "/missing/session_store.pkl"], seen)
+
+# ---- cloud-credential misuse: an S3 client pointed at the site ------------------------------------
+# What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+s3 = {"User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36",
+      "Host": "backups.s3.example.org", "X-Amz-Date": "20261204T101500Z",
+      "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, "
+                       "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + "5d" * 32}
+codes = [fetch("/", "203.0.113.87", {**BROWSER, "X-Amz-Cf-Id": "f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u=="})[0],
+         fetch("/storage/backups/db.sql.gz", "203.0.113.87", s3, "PUT", b"")[0],
+         fetch("/", "203.0.113.87", {**s3, "Host": "files.s3.media.example"})[0]]
+seen = [e for e in events() if e.get("ip") == "203.0.113.87"]
+expect(f"CloudFront's own header, and a path and host name the site takes AWS requests at, count for nothing ({codes})",
+       codes == [200, 200, 200] and seen == [] and origin_saw("203.0.113.87") == 3, seen)
+status, headers, _ = fetch("/", "203.0.113.88", s3)
+seen = [e for e in events() if e.get("ip") == "203.0.113.88"]
+expect(f"an S3 client's signed request is stopped before the origin ({status})",
+       status == 429 and origin_saw("203.0.113.88") == 0
+       and seen and sorted(seen[0]["hits"]) == ["cloud:amz-header", "cloud:aws-signature", "cloud:s3-host"], seen)
 
 # ---- the hidden-field tripwire, and the fake openapi.json answered by the edge ---------------------
 # The client sends a field of its own in both spellings: CGI and FastCGI would read either as the edge's.

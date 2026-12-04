@@ -259,9 +259,11 @@ function _M.get()
     end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
                            "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
-                           "artifact_listing", "tripwire_token"}) do
+                           "artifact_listing", "tripwire_token", "aws_signature", "s3_host"}) do
         c[name] = _M.compile(p[name])
     end
+    c.amz_header_prefix = p.amz_header_prefix       -- header names, and AWS's own that never count
+    c.amz_header_skip = p.amz_header_skip
     for _, name in ipairs({"odd_methods", "soft_methods"}) do
         c[name] = {}
         for _, m in ipairs(p[name]) do

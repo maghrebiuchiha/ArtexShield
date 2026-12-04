@@ -136,6 +136,15 @@ return array (
   'serialized_artifact' => '~(*LF)\\.(?:pkl|p[iI\\x{131}\\x{130}]ckle|jobl[iI\\x{131}\\x{130}]b)$|/__pycache__/[^/]+\\.pyc$~iu',
   'artifact_listing' => '~(*LF)^/(?:backup|debug|stat[iI\\x{131}\\x{130}]c/models)(?:/(?:[^/]*/)*)?$~iu',
   'tripwire_token' => '~(*LF)(?<![0-9a-z\\x{131}\\x{130}])[0-9a-f]{44}(?![0-9a-z\\x{131}\\x{130}])~iu',
+  'aws_signature' => '~(*LF)\\A[ \\t]*(?:AWS4-(?:HMAC|ECDSA-P256)-SHA256(?![^ \\t,])|AWS[ \\t]+[^ \\t:]+:)~iu',
+  's3_host' => '~(*LF)(?:\\A|\\.)s3\\.[a-z0-9\\x{131}\\x{130}]~iu',
+  'amz_header_prefix' => 'x-amz-',
+  'amz_header_skip' => 
+  array (
+    0 => 'x-amz-cf-',
+    1 => 'x-amz-sns-',
+    2 => 'x-amz-firehose-',
+  ),
   'odd_methods' => 
   array (
     'CONNECT' => 0,

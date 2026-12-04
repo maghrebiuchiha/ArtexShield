@@ -6,6 +6,7 @@ missing files must reach the shield as an app's would.
       -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret \\
       -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 \\
       -e ARTEX_SHIELD_ARTIFACT_PROBES=1 -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models \\
+      -e ARTEX_SHIELD_CLOUD_PROBES=1 -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example \\
       -e ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json \\
       -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \\
       -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \\
@@ -13,7 +14,8 @@ missing files must reach the shield as an app's would.
       -v "$PWD/ports/openresty/tests/static-site:/var/www/site:ro" openresty/openresty:1.27.1.2-bookworm-fat
     ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret ARTEX_SHIELD_ARTIFACT_PROBES=1 \\
       ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret \\
-      ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json python3 ports/openresty/tests/static.py http://127.0.0.1:8085
+      ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_CLOUD_PROBES=1 \\
+      ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example python3 ports/openresty/tests/static.py http://127.0.0.1:8085
 
 Visitors' addresses travel in X-Forwarded-For from Docker's bridge, which
 the container trusts. Standard library only; the canary paths come from the
@@ -37,6 +39,8 @@ ARTIFACTS = os.environ.get("ARTEX_SHIELD_ARTIFACT_PROBES", "") in ("1", "true", 
 SERVED = (os.environ.get("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES", "").replace(",", " ").split() or [""])[0]
 TRIPWIRE = os.environ.get("ARTEX_SHIELD_TRIPWIRE_SECRET", "")
 OPENAPI = (os.environ.get("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS", "").replace(",", " ").split() or [""])[0]
+CLOUD = os.environ.get("ARTEX_SHIELD_CLOUD_PROBES", "") in ("1", "true", "yes")
+CLOUD_HOST = (os.environ.get("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS", "").replace(",", " ").split() or [""])[0]
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
 failures = []
@@ -120,6 +124,22 @@ if TRIPWIRE and OPENAPI:
     expect(f"and costs the client nothing ({status})", status == 200)
     status, _, body = fetch("/", "203.0.113.61", {**BROWSER, "X-API-Key": "svc_" + (key.group(1) if key else "")})
     expect(f"its key, presented, is a block ({status})", status == 403 and body.startswith("Request blocked. Reference: "))
+
+expect("cloud probes were turned on, with a host name the site takes AWS requests at", CLOUD and bool(CLOUD_HOST))
+if CLOUD and CLOUD_HOST:
+    # What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+    s3 = {"User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36",
+          "Host": "backups.s3.example.org", "X-Amz-Date": "20261204T101500Z",
+          "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, "
+                           "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + "5d" * 32}
+    codes = [fetch("/", "203.0.113.70", {**BROWSER, "X-Amz-Cf-Id": "f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u=="})[0],
+             fetch("/", "203.0.113.70", {**s3, "Host": "files." + CLOUD_HOST})[0], fetch("/", "203.0.113.70")[0]]
+    expect(f"CloudFront's own header, and a host name the site takes AWS requests at, cost nothing ({codes})",
+           codes == [200, 200, 200])
+    status, _, body = fetch("/", "203.0.113.71", s3)
+    expect(f"an S3 client's signed request is stopped ({status})",
+           status == 429 and body.startswith("Too many requests. Reference: "), body)
 
 status, _, body = fetch("/", "203.0.113.40", {"User-Agent": "sqlmap/1.8.4#stable"})
 expect(f"a scanner gets no page ({status})", status == 403 and "A static site" not in body)

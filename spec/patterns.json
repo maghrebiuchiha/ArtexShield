@@ -73,6 +73,14 @@
  "serialized_artifact": "\\.(?:pkl|pickle|joblib)$|/__pycache__/[^/]+\\.pyc$",
  "artifact_listing": "^/(?:backup|debug|static/models)(?:/(?:[^/]*/)*)?$",
  "tripwire_token": "(?<![0-9a-z])[0-9a-f]{44}(?![0-9a-z])",
+ "aws_signature": "\\A[ \\t]*(?:AWS4-(?:HMAC|ECDSA-P256)-SHA256(?![^ \\t,])|AWS[ \\t]+[^ \\t:]+:)",
+ "s3_host": "(?:\\A|\\.)s3\\.[a-z0-9]",
+ "amz_header_prefix": "x-amz-",
+ "amz_header_skip": [
+  "x-amz-cf-",
+  "x-amz-sns-",
+  "x-amz-firehose-"
+ ],
  "payloads": [
   [
    "union\\s+(?:all\\s+|distinct\\s+)?select\\s*(?:null\\b|\\d+\\s*(?:[,)#;'\\\"\\x00]|--|/\\*|from\\b|into\\b|$)|\\*|@@|0x[0-9a-f]|['\\\"(]|[\\w$]+(?:\\(|\\s*(?:\\)+\\s*)?(?:,|--|#|/\\*|;))|[\\w$.]+\\s+from\\b)|(?:['\\\")]|\\b\\d+)\\s*union\\s+(?:all\\s+|distinct\\s+)?select\\b|\\binto\\s+(?:out|dump)file\\b|from\\s+information_schema\\b|(?<![\\w.])sleep\\(\\s*\\d|(?<![\\w.])pg_sleep\\s*\\(\\s*\\d|(?<![\\w.])benchmark\\(\\s*\\d+\\s*,|waitfor\\s+(?:delay|time)\\s+['\\\"]|['\\\"]\\s*(?:\\)\\s*)?(?:or|and)\\s+(?:\\(\\s*)?(?:(?:['\\\"][^'\\\"]{0,20}['\\\"]|\\d+)\\s*(?:=|<>|!=|[<>]\\s*\\d)|\\d+\\s*(?:\\)+\\s*)?(?:--|#|/\\*|;)|\\d+\\s+(?:or|and)\\s|\\d+\\s+like\\s+\\d|['\\\"][^'\\\"\\s]{0,20}['\\\"]\\s+like\\s+['\\\"]|(?:true|false)\\s*(?:\\)+\\s*)?(?:--|#|/\\*|;|\\x00|$)|[\\w$]+\\(|['\\\"]\\d+[^'\\\"\\x00]{0,20}(?:\\x00|$))|xp_cmdshell|extractvalue\\s*\\(|updatexml\\s*\\(|\\b(?:or|and)(?:\\s+\\d+\\s*=\\s*\\d+|\\s*(?P<q>['\\\"])[^'\\\"]{0,20}(?P=q)\\s*=\\s*(?P=q))",

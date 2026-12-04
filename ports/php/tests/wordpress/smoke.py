@@ -7,6 +7,7 @@
     python3 smoke.py tripwire http://wordpress                # from another address: the login form's hidden field sent back
     python3 smoke.py openapi http://localhost:8090            # unblocked again: the fake openapi.json and its key
     python3 smoke.py artifacts http://localhost:8090          # unblocked again: a pickle WordPress does not have
+    python3 smoke.py cloud http://wordpress                   # from another address: an S3 client signs a request for AWS
 
 Each part prints what it checks and exits 1 on the first failure. Standard library only.
 """
@@ -21,6 +22,12 @@ PART, BASE = sys.argv[1], sys.argv[2].rstrip("/")
 ARG = sys.argv[3] if len(sys.argv) > 3 else ""
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
+# What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+S3_CLIENT = {"User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36",
+             "Host": "backups.s3.example.org", "X-Amz-Date": "20261204T101500Z",
+             "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+             "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, "
+                              "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + "5d" * 32}
 jar = http.cookiejar.CookieJar()
 
 
@@ -79,8 +86,9 @@ if PART == "admin":
     expect("it shows the mode, the secret and the allowlists",
            all(f'name="artex_shield_settings[{f}]"' in page for f in ("mode", "secret", "trusted_proxies", "allow_cidrs", "exempt_paths",
                                                                         "git_dumper", "git_decoy", "artifacts",
-                                                                        "artifact_ignore_prefixes", "tripwire",
-                                                                        "tripwire_openapi_paths")))
+                                                                        "artifact_ignore_prefixes", "cloud",
+                                                                        "cloud_ignore_prefixes", "cloud_ignore_hosts",
+                                                                        "tripwire", "tripwire_openapi_paths")))
     expect("it lists the scanner's event", "tool:sqlmap" in page)
     settings_form = page.split('action="options.php"', 1)[-1].split("</form>", 1)[0]     # not the unblock forms below it
     form = dict(re.findall(r"""<input type=["']hidden["'] (?:id=["'][^"']*["'] )?name=["']([^"']+)["'] value=["']([^"']*)["']""",
@@ -92,6 +100,7 @@ if PART == "admin":
                  "artex_shield_settings[git_dumper]": "1", "artex_shield_settings[git_decoy]": "1",
                  "artex_shield_settings[artifacts]": "1",
                  "artex_shield_settings[artifact_ignore_prefixes]": "/wp-content/uploads/models",
+                 "artex_shield_settings[cloud]": "1", "artex_shield_settings[cloud_ignore_hosts]": "s3.media.example",
                  "artex_shield_settings[tripwire]": "1", "artex_shield_settings[tripwire_openapi_paths]": "/openapi.json",
                  "artex_shield_settings[trusted_proxies]": "not-a-network", "artex_shield_settings[allow_cidrs]": "",
                  "artex_shield_settings[exempt_paths]": "/healthz", "artex_shield_settings[store]": "auto"})
@@ -178,5 +187,18 @@ elif PART == "artifacts":
            headers.get("Location", ""))
     status, headers, body = fetch("/")
     expect(f"which gets the client throttled ({status})", status == 429 and "Retry-After" in headers, body[:300])
+
+elif PART == "cloud":
+    # Ticked in the admin part. wp-login.php is asked for because WordPress answers it at any host name;
+    # the home page would redirect to the address it was installed at.
+    status, _, page = fetch("/wp-login.php", headers={**BROWSER, "X-Amz-Cf-Id": "f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u=="})
+    expect(f"CloudFront's own header never counts ({status})", status == 200 and 'id="loginform"' in page, page[:300])
+    status, _, page = fetch("/wp-login.php", headers={**BROWSER, "Host": "files.s3.media.example"})
+    expect(f"nor does a host the site serves ({status})", status == 200 and 'id="loginform"' in page, page[:300])
+    status, headers, body = fetch("/wp-login.php", headers=S3_CLIENT)
+    expect(f"an S3 client's signed request is throttled before WordPress ({status})",
+           status == 429 and "Retry-After" in headers and 'id="loginform"' not in body, body[:300])
+    status, _, _ = fetch("/wp-login.php")
+    expect(f"and its address with it ({status})", status == 429)
 
 print("all good")

@@ -60,6 +60,8 @@ The same as the Python `Config`, in camelCase: `throttleScore` for `throttle_sco
 
 The artifact sensor is off unless you set `artifactProbes: true`. A 404 from your app for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is then a hard signal; `artifactIgnorePrefixes: ["/static/models"]` names where your app really serves such files. See "Pickles, compiled modules and backup listings" in the main README.
 
+The cloud-credential sensor is off unless you set `cloudProbes: true`. A request with an AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint (`s3.<domain>`, `<bucket>.s3.<domain>`) is then a hard signal. `cloudIgnorePrefixes: ["/storage"]` names paths where your app really takes such requests, and `cloudIgnoreHosts: ["s3.example.com"]` host names that do, with the names under them. If your site's own name starts with `s3.` or holds `.s3.`, list it there. See "Storage credentials and S3 clients" in the main README.
+
 Engagement windows take a `Date`, Unix seconds, or an ISO string with a timezone:
 
 ```js

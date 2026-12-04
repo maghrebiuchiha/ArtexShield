@@ -4,7 +4,7 @@ What every implementation (Python, the proxy, Node, PHP, OpenResty) must do with
 
 ## Test vectors
 
-`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`), recorded as it happened. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
+`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`), recorded as it happened. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
 
 Each of these reads `vectors.json` (and `patterns.json`) from another directory when `ARTEX_SPEC` names one, so a set of cases made elsewhere, such as random ones with the reference's decisions as their expectations, can be run through every port. The HTTP runners skip cases with their own `trusted_proxies`, since they need to be the proxy the shield trusts.
 
@@ -73,7 +73,8 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | `git_dumper_window` | 0 s (off) |
 | `git_decoy_secret` | none (off; `""` is off too; see "Decoy repository") | `artifact_probes` | false |
 | `artifact_ignore_prefixes` | `[]` (see "After the app answers") | `tripwire_secret` | none (off; `""` is off too; at least 16 bytes; see "Tripwire") |
-| `tripwire_openapi_paths` | `[]` (paths, refused without `tripwire_secret`) | | |
+| `tripwire_openapi_paths` | `[]` (paths, refused without `tripwire_secret`) | `cloud_probes` | false |
+| `cloud_ignore_prefixes` | `[]` (paths; see "Cloud probes") | `cloud_ignore_hosts` | `[]` (host names; see "Cloud probes") |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
@@ -97,7 +98,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Matching an engagement's reference, source CIDR and time window: pass, `friendly`, hit `iff:engagement=<REF>`.
    - Otherwise: hit `artex:unverified-assessment-label` (100), and go on.
 4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`.
-5. **Read the request's signals** (table below), honeytokens and tripwire tokens included.
+5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
 6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals. Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
    - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site`, a `Referer` from another host than `Host`.
@@ -189,6 +190,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
 | `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
 | `decoy:tripwire-header` `-cookie` `-query` `-path` `-body` (a tripwire token, after any honeytoken hit: see "Tripwire") | `max(100, block_score)` | hard |
+| `cloud:aws-signature` `cloud:amz-header` `cloud:s3-host` (with `cloud_probes`: see "Cloud probes") | 60 for the first, 0 for the rest | hard |
 | `tripwire:form` or `tripwire:openapi`, and `tripwire:issued-to=<client>` (with a `decoy:tripwire-*` hit) | 0 | hard |
 | `ua:headless-browser` | 40 | soft |
 | `tls:denylisted-fingerprint` | 40 | soft |
@@ -302,6 +304,22 @@ Like any hard signal, on an induced request they refuse the request and block no
 - Otherwise 200, with `Content-Type: application/json`, `Content-Length`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and the document.
 - `HEAD` gets the headers a `GET` would, `Content-Length` included, and no body.
 
+## Cloud probes
+
+With `cloud_probes` on, step 5 reads three signs of an S3 client, after the other signals and before the honeytokens, without shared state.
+
+**Skipped** when the raw path (as the app will route it) is under `cloud_ignore_prefixes` (whole segments, never a path that climbs, as for `exempt_paths`), or when the `Host` header names one of `cloud_ignore_hosts` or a name below one. To compare, take the `Host` value, strip spaces and tabs at both ends, cut it at the first `:`, drop trailing dots, and lower-case the ASCII letters only. It matches an entry it equals, or one it ends with after a `.`.
+
+**Signs**, in this order:
+
+1. `cloud:aws-signature`: the `Authorization` header matches `aws_signature` in `patterns.json`.
+2. `cloud:amz-header`: a header name, lower-cased (as Python's `str.lower`) with each `_` read as `-`, starts with `amz_header_prefix` (`x-amz-`) and with none of `amz_header_skip` (`x-amz-cf-`, `x-amz-sns-`, `x-amz-firehose-`). Once, however many such headers there are.
+3. `cloud:s3-host`: the `Host` header matches `s3_host`.
+
+The first sign found scores 60 and the others 0: one hard signal per request, each sign named. The query is never read (presigned URLs carry `X-Amz-*` names there), and the event does not carry the `Authorization` value.
+
+**Settings.** `cloud_ignore_prefixes` is checked as `exempt_paths` is. Each `cloud_ignore_hosts` entry must be a string that, with its ASCII letters lower-cased and trailing dots dropped, matches `[a-z0-9-]+(\.[a-z0-9-]+)*` and is at most 253 characters long; the entry is kept in that form. A single string instead of a list is refused, for both.
+
 ## Client check
 
 Optional, off unless `client_check` is true. It needs no state beyond the score tracks.
@@ -345,5 +363,7 @@ Notes per target:
 - **PCRE (PHP, OpenResty's `ngx.re`):** `(?P<q>...)`, `(?P=q)` and `$` already mean the same. Use UTF mode with Unicode properties, then check `.`, the classes and case folding against `pattern_probes`.
 
 `pattern_probes` in the vectors checks a translation on the texts where these differ.
+
+`amz_header_prefix` and `amz_header_skip` are plain prefixes of the header names, read as "Cloud probes" says; they are not patterns.
 
 Every pattern must run in linear time on hostile input. Before adding one, read the warning at the top of `signatures.py`, and give each port's cost test the inputs the reference's has (`tests/test_shield.py`, `Cost`). An engine that can give up on a pattern (PCRE's backtrack and match limits) must count that as a match, never as no match: otherwise text built to make it give up would carry a payload past the pattern. Log it, since with linear patterns it means a bug.

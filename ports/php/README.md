@@ -22,6 +22,7 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 - **The client check's endpoints** (`/_artex/check.js` and `/_artex/check`) are answered by the plugin.
 - **Repository dumpers** (off by default): with "Repository dumpers" ticked, a client that asks for two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within an hour is blocked. With "Decoy .git/" ticked, the plugin answers `/.git/` with a fake repository of plain text files holding lure credentials, even to a blocked client, and WordPress never handles it. Both need the web server to hand `/.git/` to WordPress: Apache with WordPress's own `.htaccess` does when there is no `.git/` on disk. See "Repository dumpers" in the main README.
 - **Serialized and bytecode artifacts** (off by default): with it ticked, a "not found" for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is a hard signal. Paths listed under "Paths that serve such files" never count. See "Pickles, compiled modules and backup listings" in the main README.
+- **Cloud credentials** (off by default): with it ticked, a request with an AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint (`s3.<domain>`, `<bucket>.s3.<domain>`) is a hard signal. Paths listed under "Paths that take AWS requests" and host names under "Host names that take AWS requests" never count, and the plugin leaves out the site's own address when it looks like an S3 endpoint. See "Storage credentials and S3 clients" in the main README.
 - **A fake openapi.json** (off by default, with the tripwire): the plugin answers the paths listed under "Fake openapi.json" (`/openapi.json`) with a fake API description whose service key is the visitor's own, even to a blocked client. Whoever uses the key is blocked. Keep the pages that hold the hidden field out of shared caches. See "A hidden-field tripwire" in the main README.
 - **Honeytokens in bodies.** With honeytokens or the tripwire on, the first 64 KiB of a request body is read for them. PHP keeps `php://input` readable, so WordPress still gets the whole body. A multipart form never reaches `php://input` (PHP parses it into `$_POST`), so its fields are read instead.
 
@@ -29,8 +30,8 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 
 - the mode (monitor, the default, or enforce);
 - the secret;
-- the decoy, honeytoken, lure, repository-dumper, decoy `.git/`, artifact, tripwire and client-check switches;
-- trusted proxies, the allowlist, exempt paths, the paths that serve artifacts and the fake openapi.json's paths, one per line, each checked before it is saved;
+- the decoy, honeytoken, lure, repository-dumper, decoy `.git/`, artifact, cloud-credential, tripwire and client-check switches;
+- trusted proxies, the allowlist, exempt paths, the paths that serve artifacts, the paths and host names that take AWS requests, and the fake openapi.json's paths, one per line, each checked before it is saved;
 - where state is kept.
 
 The page also lists what is blocked now, with an Unblock button for each entry, and the last 25 events. Every event also goes to the PHP error log as one JSON line.
@@ -83,6 +84,8 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | `ARTEX_SHIELD_GIT_DECOY` | `1` to answer `/.git/` with the decoy repository (with the secret) |
 | `ARTEX_SHIELD_ARTIFACT_PROBES` | `1` to make a 404 for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, a hard signal |
 | `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES` | where the site really serves such files, separated by commas or spaces: its 404s there never count |
+| `ARTEX_SHIELD_CLOUD_PROBES` | `1` to make a request with an AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint a hard signal |
+| `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES`, `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS` | the paths, and the host names (with the names under them), where the site really takes such requests, separated by commas or spaces; list the site's own name if it starts with `s3.` or holds `.s3.` |
 | `ARTEX_SHIELD_TRIPWIRE` | `1` to turn on the hidden-field tripwire (with the secret): each visitor's own field is then in `$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']`, to print inside your forms (`<?= $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>`) |
 | `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` | where it answers with the fake openapi.json (`/openapi.json`), separated by commas or spaces; needs `ARTEX_SHIELD_TRIPWIRE` |
 | `ARTEX_SHIELD_DATA_DIR` | where scores and blocks are kept, shared by every PHP worker; by default a directory in the system's temporary directory |

@@ -113,6 +113,34 @@ def _prefixes(entries: Iterable[str], field: str) -> List[str]:
     return out
 
 
+_HOST_NAME = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*")
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _hosts(entries: Iterable[str], field: str) -> List[str]:
+    """Validate a list of host names: letters, digits, hyphens and dots, as
+    in s3.example.com. Returned in lower case, without a trailing dot."""
+    if isinstance(entries, str):
+        raise ValueError(f"{field} must be a list of host names, not one string")
+    out = []
+    for entry in entries:
+        name = entry.translate(_ASCII_LOWER).rstrip(".") if isinstance(entry, str) else ""
+        if len(name) > 253 or not _HOST_NAME.fullmatch(name):
+            raise ValueError(f"{field}: {entry!r} must be a host name, such as s3.example.com")
+        out.append(name)
+    return out
+
+
+def _host_under(host: str, names: List[str]) -> bool:
+    """True when the name a Host header holds is one of `names` or lies below
+    one: "s3.example.com" covers "bucket.s3.example.com". Its port and a
+    trailing dot are left out, and letters compared in ASCII lower case."""
+    if not names:
+        return False
+    name = host.strip(" \t").split(":", 1)[0].rstrip(".").translate(_ASCII_LOWER)
+    return any(name == n or name.endswith("." + n) for n in names)
+
+
 def _climbs(segment: str) -> bool:
     """Is this path segment a step up, as some server reads it? "..", and also
     "..;param" (Tomcat, Jetty and Spring drop the parameter), ".." cut short by

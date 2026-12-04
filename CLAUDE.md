@@ -18,6 +18,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `tests/test_git_decoy.py` - the repository-dumper sensor and the decoy `.git/`, read back with git itself when installed
 - `tests/test_tripwire.py` - the hidden-field tripwire and the fake openapi.json: tokens, detection, the decoy, and the
   WSGI and ASGI adapters (the proxy's part is in `tests/test_proxy.py`)
+- `tests/test_cloud.py` - the cloud-credential sensor: AWS signatures, `X-Amz-*` headers and S3 host names, what AWS
+  itself sends that never counts, and the paths and hosts a site takes them at
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them

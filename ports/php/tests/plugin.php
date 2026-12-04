@@ -25,10 +25,10 @@ putenv("ARTEX_TEST_OPTIONS=$optionsFile");
 putenv("ARTEX_TEST_CONTENT=$content");
 
 /** Settings for the next requests, and a clean slate of scores and blocks. */
-function site(array $settings = []): void
+function site(array $settings = [], array $options = []): void
 {
     global $optionsFile, $content;
-    file_put_contents($optionsFile, json_encode(['artex_shield_settings' => $settings + ['secret' => SECRET]]));
+    file_put_contents($optionsFile, json_encode(['artex_shield_settings' => $settings + ['secret' => SECRET]] + $options));
     exec('rm -rf ' . escapeshellarg("$content/artex-shield-data"));
 }
 
@@ -46,9 +46,11 @@ function http(string $method, string $path, array $headers = BROWSER, string $bo
 {
     global $port;
     $sock = stream_socket_client("tcp://127.0.0.1:$port", $errno, $error, 5);
-    $head = "$method $path HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\n";
+    $head = "$method $path HTTP/1.1\r\nHost: " . ($headers['Host'] ?? 'shop.example') . "\r\nConnection: close\r\n";
     foreach ($headers as $k => $v) {
-        $head .= "$k: $v\r\n";
+        if ($k !== 'Host') {
+            $head .= "$k: $v\r\n";
+        }
     }
     if ($chunked) {
         $head .= "Transfer-Encoding: chunked\r\n";
@@ -211,6 +213,35 @@ check('artifact probes are off unless turned on; on, a hunt for pickles is stopp
     truthy(str_contains($log(), '"recon:artifact-listing"'), 'the event names it');
 });
 
+check("cloud probes are off unless turned on; on, an S3 client is stopped, except where the site takes it and at its own address", function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    // What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+    $s3 = ['User-Agent' => 'Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36',
+        'Authorization' => 'AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, '
+            . 'SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=' . str_repeat('5d', 32),
+        'X-Amz-Date' => '20261204T101500Z',
+        'X-Amz-Content-SHA256' => 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'];
+    site(['mode' => 'enforce']);
+    same(200, http('GET', '/', ['Host' => 'backups.s3.example.org'] + $s3)[0], 'off by default');
+    site(['mode' => 'enforce', 'cloud' => true, 'cloud_ignore_prefixes' => ['/echo'], 'cloud_ignore_hosts' => ['s3.media.example']]);
+    same(200, http('GET', '/', BROWSER + ['X-Amz-Cf-Id' => 'f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u=='])[0],
+        "CloudFront's own header never counts");
+    same(200, http('POST', '/echo', $s3)[0], 'a path where the site takes such requests');
+    same(200, http('GET', '/', ['Host' => 'files.s3.media.example'] + BROWSER)[0], 'a host the site serves');
+    same(429, http('GET', '/', ['Host' => 'backups.s3.example.org'] + $s3)[0]);      // 60, however many signs
+    same(429, http('GET', '/')[0]);
+    $logged = $log();
+    foreach (['cloud:aws-signature', 'cloud:amz-header', 'cloud:s3-host'] as $label) {
+        truthy(str_contains($logged, "\"$label\""), "the event names $label");
+    }
+    truthy(!str_contains($logged, 'AKIAEXAMPLEKEY000001'), 'the access key ID is not logged');
+    // A site whose own address looks like an S3 endpoint: every visitor sends it.
+    site(['mode' => 'enforce', 'cloud' => true], ['home' => 'https://s3.shop.example', 'siteurl' => 'https://wp.s3.shop.example']);
+    same(200, http('GET', '/', ['Host' => 'S3.shop.example'] + BROWSER)[0], "the site's own address never counts");
+    same(200, http('GET', '/wp-login.php', ['Host' => 'wp.s3.shop.example'] + BROWSER)[0], 'nor does the WordPress address');
+    same(429, http('GET', '/', ['Host' => 's3.example.org'] + BROWSER)[0], 'another one does');
+});
+
 check("the tripwire is off unless turned on; on, wp-login.php's forms carry a field of the visitor's own, and it blocks", function () use ($content) {
     $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
     $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
@@ -312,7 +343,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     $out = ArtexShield\WordPress\Admin::sanitize(['mode' => 'enforce', 'secret' => 'short', 'decoys' => '1',
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
-        'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json"]);
+        'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
+        'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -320,13 +352,16 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/healthz', '/status'], $out['exempt_paths']);
     same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
     same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
-    same([true, false, false, false, false, false, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
-        $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire']]);
+    same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
+    same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
+    same([true, false, false, false, false, false, true, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
+        $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
-        'tripwire_openapi_paths' => 'openapi.json', 'store' => 'redis']);
-    same(['monitor', [], [], [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'],
-        $bad['tripwire_openapi_paths'], $bad['store']]);
+        'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',
+        'cloud_ignore_hosts' => "s3.example.org\nhttps://s3.example.org/", 'store' => 'redis']);
+    same(['monitor', [], [], [], [], [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'],
+        $bad['tripwire_openapi_paths'], $bad['cloud_ignore_prefixes'], $bad['cloud_ignore_hosts'], $bad['store']]);
     $GLOBALS['__settings_errors'] = [];
     ArtexShield\WordPress\Admin::sanitize(['secret' => SECRET, 'allow_cidrs' => '<img src=x onerror=alert(1)>']);
     same([['allow_cidrs', 'Allowlist: not a network: &lt;img src=x onerror=alert(1)&gt;. Not changed.']],

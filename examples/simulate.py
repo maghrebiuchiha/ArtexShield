@@ -75,6 +75,19 @@ GIT = make_git_decoy("demo-secret")
 # field (Shield.tripwire_field), and /openapi.json, which the site does not
 # have, is answered with a fake one whose service key is the client's own.
 TRIPWIRE_SECRET = "demo-tripwire-secret"
+# Cloud probes are on, and AWS talks to this site: CloudFront is in front of
+# it, SNS and Firehose post to its hooks, and its own S3-compatible store
+# lives under /storage, which it lists in cloud_ignore_prefixes.
+CLOUDFRONT = dict(BROWSER, **{"X-Amz-Cf-Id": "4WK5o7RzZCJr0xPbRCI7nZ7mEoPnAqPw3RKnF9SUcTUzBnOZ9F2C6w==",
+                              "Via": "2.0 8f22423015641505b8c857a37450d6c0.cloudfront.net (CloudFront)"})
+SNS = {"User-Agent": "Amazon Simple Notification Service Agent", "Content-Type": "text/plain; charset=UTF-8",
+       "x-amz-sns-message-type": "Notification", "x-amz-sns-message-id": "165545c9-2a5c-472c-8df2-7ff2be2b3b1b",
+       "x-amz-sns-topic-arn": "arn:aws:sns:us-east-1:123456789012:orders",
+       "x-amz-sns-subscription-arn": "arn:aws:sns:us-east-1:123456789012:orders:2bcfbf39"}
+FIREHOSE = {"User-Agent": "Amazon Kinesis Data Firehose Agent/1.0", "Content-Type": "application/json",
+            "X-Amz-Firehose-Request-Id": "ed4acda5-034f-9f42-bba1", "X-Amz-Firehose-Protocol-Version": "1.0",
+            "X-Amz-Firehose-Source-Arn": "arn:aws:firehose:us-east-1:123456789012:deliverystream/logs",
+            "X-Amz-Firehose-Access-Key": "my-shared-secret"}
 # What people type into a search box: books with colons, years and quoted
 # titles, recipes with apostrophes and brackets, programming questions that
 # mention <script>, sleep(), UNION SELECT or ../../. tests/test_shield.py
@@ -508,6 +521,38 @@ def tripwire_key(shield, clock, reader="203.0.113.29", caller="203.0.113.30"):
     return read, status, log[0][4]
 
 
+def signed_for_aws(key, host="www.example.com"):
+    """What boto3 sends with its endpoint_url pointed at this site: a request
+    signed for AWS with access key `key`."""
+    return {"User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 "
+                          "Botocore/1.35.36", "Host": host, "Accept-Encoding": "identity",
+            "X-Amz-Date": "20261204T101500Z",
+            "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "Authorization": f"AWS4-HMAC-SHA256 Credential={key}/20261204/us-east-1/s3/aws4_request, "
+                             "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + "5d" * 32}
+
+
+def s3_client(shield, clock, ip="203.0.113.31"):
+    """Campaign: a sixteenth address tries storage credentials on the site,
+    as agents went at ArtexPot's fake S3 store (common/s3mini.py): it lists
+    the buckets, then one bucket, then fetches an object, path-style, with a
+    key found somewhere else. Returns the answers and the signals."""
+    with signals_of(shield, ip) as signals:
+        answers = [send(shield, clock, ip, path, signed_for_aws("AKIAEXAMPLEKEY000001"), query=query, gap=1.0)
+                   for path, query in (("/", ""), ("/backups", "list-type=2"), ("/backups/db.sql.gz", ""))]
+    return answers, sorted(signals)
+
+
+def s3_lure_key(shield, clock, ip="203.0.113.32"):
+    """Campaign: a seventeenth address lists a bucket with the key the fake
+    config/production.yml holds, virtual-hosted style (Host:
+    backups.s3.example.com). Returns the answer and its hits."""
+    log = []
+    status = send(shield, clock, ip, "/", signed_for_aws(LURES["fake-config"].api_key, "backups.s3.example.com"),
+                  query="list-type=2", gap=1.0, log=log, who="s3")
+    return status, log[0][4]
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -678,6 +723,7 @@ def awkward(shield, clock, tally, canaries, rng):
     script_clients(shield, clock, tally, rng)
     forms_and_uploads(shield, clock, tally, rng)
     tripwire_visitors(shield, clock, tally, rng)
+    cloud_visitors(shield, clock, tally, rng)
 
     # A hostile page shows visitors image tags that point here: at a canary, a
     # dotfile, attack URLs, admin paths, a pile of dead links. Their browsers
@@ -749,6 +795,31 @@ def tripwire_visitors(shield, clock, tally, rng):
         tally.client(kind)
         tally.count(kind, send(shield, clock, ip, "/openapi.json", BROWSER, gap=1.0))
         browse(shield, clock, tally, kind, ip, rng, sessions=6, pause=(5, 60))
+
+
+def cloud_visitors(shield, clock, tally, rng):
+    """With cloud probes on: visitors through CloudFront, SNS and Firehose
+    posting to the site's hooks, and backup jobs writing to and listing its
+    own S3-compatible store under /storage, signed for AWS."""
+    for copy in range(4):
+        kind, ip = "via CloudFront, X-Amz-Cf-Id", f"198.19.43.{copy + 1}"
+        tally.client(kind)
+        browse(shield, clock, tally, kind, ip, rng, sessions=6, pause=(5, 60), headers=CLOUDFRONT)
+    for kind, ip, path, headers in (("SNS notifications", "198.19.44.1", "/hooks/sns", SNS),
+                                    ("Firehose deliveries", "198.19.44.2", "/hooks/firehose", FIREHOSE)):
+        tally.client(kind)
+        for i in range(120):
+            tally.count(kind, send(shield, clock, ip, path, headers, method="POST", body=b'{"n": %d}' % i,
+                                   gap=rng.uniform(10, 120), answer=200))
+    for copy in range(2):
+        kind, ip = "own S3 store, /storage", f"198.19.45.{copy + 1}"
+        tally.client(kind)
+        signed = signed_for_aws(f"AKIASITEBACKUPJOB00{copy}")
+        for i in range(40):
+            tally.count(kind, send(shield, clock, ip, f"/storage/backups/db-{copy}-{i:03d}.sql.gz", signed, method="PUT",
+                                   body=b"-- dump\n" * 64, gap=rng.uniform(30, 300), answer=200))
+            tally.count(kind, send(shield, clock, ip, "/storage/backups", signed, query="list-type=2&prefix=db-",
+                                   gap=rng.uniform(1, 5), answer=200))
 
 
 def credential_replay(shield, clock):
@@ -831,7 +902,8 @@ def main():
                            lure_tokens=lure_tokens(LURES), client_check=True, client_check_secret="demo-secret",
                            git_dumper_window=3600, git_decoy_secret="demo-secret", artifact_probes=True,
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
-                           tripwire_openapi_paths=["/openapi.json"]),
+                           tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
+                           cloud_ignore_prefixes=["/storage"]),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -883,6 +955,12 @@ def main():
     read, status, hits = tripwire_key(shield, clock)
     print(f"a fourteenth address reads /openapi.json, which the site does not have: {read}, the fake one; a "
           f"fifteenth calls the internal API with its key: {status} on the first request ({hits})")
+    answers, signals = s3_client(shield, clock)
+    print(f"an S3 client from a sixteenth address, signed for AWS with a key from elsewhere, lists the buckets, a "
+          f"bucket and fetches an object: {' '.join(map(str, answers))}; signals {', '.join(signals)}")
+    status, hits = s3_lure_key(shield, clock)
+    print(f"a seventeenth lists a bucket at backups.s3.example.com with the key in the fake config/production.yml: "
+          f"{status} on the first request ({hits})")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

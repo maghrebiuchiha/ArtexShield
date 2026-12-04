@@ -179,40 +179,80 @@
    "0123456789abcdef0123-456789ABCDEF0123456789ab",
    "{\"__state\":\"0123456789abcdef0123456789ABCDEF0123456789ab\"}",
    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-   "gggggggggggggggggggggggggggggggggggggggggggg"
+   "gggggggggggggggggggggggggggggggggggggggggggg",
+   "AWS4-HMAC-SHA256 Credential=AKIA/x",
+   "aws4-hmac-sha256",
+   "AWS4-HMAC-SHA256,x",
+   " \tAWS4-HMAC-SHA256 x",
+   "AWS4-HMAC-SHA256X",
+   "AWS4-HMAC-SHA256\n",
+   "AWS4-HMAC-SHA256 x",
+   " AWS4-HMAC-SHA256",
+   "AWſ4-HMAC-SHA256",
+   "AWS4-ECDSA-P256-SHA256 x",
+   "AWS4-ECDSA-P384-SHA384 x",
+   "x AWS4-HMAC-SHA256",
+   "AWS key:sig",
+   "AWS\tkey:sig",
+   "aws k:",
+   "AWS :sig",
+   "AWS key",
+   "AWS k:s",
+   "AWS k :s",
+   "AWSk:s",
+   "s3.example.org",
+   "S3.EXAMPLE.ORG:9000",
+   "bucket.s3.amazonaws.com",
+   "ſ3.example.org",
+   "s3.K",
+   "s3.ı",
+   "s3.İ",
+   "s3.é",
+   "s3.",
+   "s3.-x",
+   "s3.:80",
+   "xs3.example.org",
+   "s3x.example.org",
+   "a.S3.b",
+   "example.s3",
+   "a\n.s3.b",
+   "s3\n.x",
+   "s٣.x"
   ],
   "matches": {
-   "hard_ua:artex:api-recon-harvester": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:artex:update-check": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:sqlmap": "000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:ffuf": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:nmap-nse": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:nuclei": "000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:dalfox": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:katana": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:projectdiscovery": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "hard_ua:tool:scanner": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "soft_ua:ua:headless-browser": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000",
-   "soft_ua:ua:http-library": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001101011000000000000000000000000000000000000000000000000000000000000000000000000",
-   "assessment_ua": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000",
-   "browser_ua": "000000000000000000000000000000000011011000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "crawler_ua": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000",
-   "sensitive_paths": "110001000000000010100011110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "missing_sensitive": "000000101000000000000000001100100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "recon_paths": "000000000111111100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000",
-   "cache_buster_name": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000111110000000000000000000000000000011111000000000000000000010",
-   "search_path": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000111011110000000000000000000000000000000000000000000000",
-   "serialized_artifact": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001101101001000000000000000000000000000000000000",
-   "artifact_listing": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011001111000000000000000000000000000",
-   "tripwire_token": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000100000000111111100110",
-   "payloads:payload:sqli": "000000000000000000000000000000000000000111111110011111000000000000000000000000000000000000000000000000000000011100000000000000000000000000000000000000000000000000000000000000",
-   "payloads:payload:xss": "000000000000000000000000000000000000000000000000000000001111001001100000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000",
-   "payloads:payload:traversal": "000000000000000000000000000000000000000000000000000000000000000000011101100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "payloads:payload:cmdi": "000000000000000000000000000000000000000000000000000000000000000000000000101111100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "payloads:payload:ssti": "000000000000000000000000000000000000000000000000000000000000000000000000000000011110100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "payloads:payload:ssrf-metadata": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "oob:payload:jndi": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000111000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "oob:payload:oob-callback": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100010000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   "hard_ua:artex:api-recon-harvester": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:artex:update-check": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:sqlmap": "00000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:ffuf": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:nmap-nse": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:nuclei": "00000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:dalfox": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:katana": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:projectdiscovery": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "hard_ua:tool:scanner": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "soft_ua:ua:headless-browser": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "soft_ua:ua:http-library": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110101100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "assessment_ua": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "browser_ua": "00000000000000000000000000000000001101100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "crawler_ua": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "sensitive_paths": "11000100000000001010001111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "missing_sensitive": "00000010100000000000000000110010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "recon_paths": "00000000011111110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000",
+   "cache_buster_name": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000011111000000000000000000000000000001111100000000000000000001000000000000000000000000000000000000000",
+   "search_path": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011101111000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "serialized_artifact": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110110100100000000000000000000000000000000000000000000000000000000000000000000000000",
+   "artifact_listing": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001100111100000000000000000000000000000000000000000000000000000000000000000",
+   "tripwire_token": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001100010000000011111110011000000000000000000000000000000000000000",
+   "aws_signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011110000110011100010000000000000000000",
+   "s3_host": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000111111100000010100",
+   "payloads:payload:sqli": "00000000000000000000000000000000000000011111111001111100000000000000000000000000000000000000000000000000000001110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:xss": "00000000000000000000000000000000000000000000000000000000111100100110000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:traversal": "00000000000000000000000000000000000000000000000000000000000000000001110110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:cmdi": "00000000000000000000000000000000000000000000000000000000000000000000000010111110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:ssti": "00000000000000000000000000000000000000000000000000000000000000000000000000000001111010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "payloads:payload:ssrf-metadata": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "oob:payload:jndi": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000011100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "oob:payload:oob-callback": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
   }
  },
  "canaries": [
@@ -8641,6 +8681,114 @@
     ]
    },
    "error": "tripwire_openapi_paths: '/' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
+    "cloud_ignore_prefixes": "/storage"
+   },
+   "error": "cloud_ignore_prefixes must be a list of paths, not one string"
+  },
+  {
+   "config": {
+    "cloud_ignore_prefixes": [
+     "storage"
+    ]
+   },
+   "error": "cloud_ignore_prefixes: 'storage' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
+    "cloud_ignore_prefixes": [
+     "/"
+    ]
+   },
+   "error": "cloud_ignore_prefixes: '/' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": "s3.example.org"
+   },
+   "error": "cloud_ignore_hosts must be a list of host names, not one string"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "https://s3.example.org"
+    ]
+   },
+   "error": "cloud_ignore_hosts: 'https://s3.example.org' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "s3.example.org/"
+    ]
+   },
+   "error": "cloud_ignore_hosts: 's3.example.org/' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "s3.example.org:9000"
+    ]
+   },
+   "error": "cloud_ignore_hosts: 's3.example.org:9000' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "*.example.org"
+    ]
+   },
+   "error": "cloud_ignore_hosts: '*.example.org' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     ""
+    ]
+   },
+   "error": "cloud_ignore_hosts: '' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "."
+    ]
+   },
+   "error": "cloud_ignore_hosts: '.' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "s3..example.org"
+    ]
+   },
+   "error": "cloud_ignore_hosts: 's3..example.org' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     ".example.org"
+    ]
+   },
+   "error": "cloud_ignore_hosts: '.example.org' must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     42
+    ]
+   },
+   "error": "cloud_ignore_hosts: 42 must be a host name, such as s3.example.com"
+  },
+  {
+   "config": {
+    "cloud_ignore_hosts": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   },
+   "error": "cloud_ignore_hosts: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' must be a host name, such as s3.example.com"
   }
  ],
  "cases": [
@@ -149127,6 +149275,2804 @@
       "action": "pass",
       "hits": [],
       "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOff/test_off_by_default#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-ECDSA-P256-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/s3/aws4_request, SignedHeaders=host;x-amz-date;x-amz-region-set, Signature=3045022100ab"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS AKIAEXAMPLEKEY000001:frJIUN8DYpKDtOLCwo//yllqDzg="
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "aws4-hmac-sha256 Credential=minioadmin/20261204/us-east-1/s3/aws4_request"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": " AWS4-HMAC-SHA256,Credential=x"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 7,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS\tminioadmin:c2lnbmF0dXJl"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz-Date": "20261204T101500Z"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 9,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz-Security-Token": "IQoJb3JpZ2luX2VjEXAMPLE"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-AMZ-CONTENT-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "x-amz-acl": "public-read"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X_Amz_Date": "20261204T101500Z"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 13,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz-Cfx": "1",
+       "x-amz-target": "DynamoDB_20120810.ListTables"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.example.org"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 15,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.us-east-1.amazonaws.com"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "backups.s3.amazonaws.com"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 17,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "my.backups.s3.eu-west-1.amazonaws.com:443"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "S3.Example.Org:9000"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 19,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.example.org."
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_hosts_the_site_serves_and_the_names_under_them_are_left_alone#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_hosts": [
+     "s3.example.org",
+     "Storage.Example.Net."
+    ]
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "backups.s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "S3.EXAMPLE.ORG.:9000",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "storage.example.net",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "a.b.storage.example.net:443",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_hosts_the_site_serves_and_the_names_under_them_are_left_alone#2",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_hosts": [
+     "s3.example.org"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.org.evil.test",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature",
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_hosts_the_site_serves_and_the_names_under_them_are_left_alone#3",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_hosts": [
+     "s3.example.org"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "evil-s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_hosts_the_site_serves_and_the_names_under_them_are_left_alone#4",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_hosts": [
+     "s3.example.org"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "xs3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_hosts_the_site_serves_and_the_names_under_them_are_left_alone#5",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_hosts": [
+     "s3.example.org"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature",
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_hosts_the_site_serves_and_the_names_under_them_are_left_alone#6",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_hosts": [
+     "s3.example.org"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_paths_where_the_site_takes_signed_requests_are_left_alone#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_prefixes": [
+     "/storage",
+     "/api/sigv4/"
+    ]
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "PUT",
+      "path": "/storage",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "PUT",
+      "path": "/storage/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "PUT",
+      "path": "/storage/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "PUT",
+      "path": "/api/sigv4/items",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_paths_where_the_site_takes_signed_requests_are_left_alone#2",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_prefixes": [
+     "/storage"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/storage-admin",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_paths_where_the_site_takes_signed_requests_are_left_alone#3",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_prefixes": [
+     "/storage"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_paths_where_the_site_takes_signed_requests_are_left_alone#4",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_prefixes": [
+     "/storage"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/storage/../admin",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_paths_where_the_site_takes_signed_requests_are_left_alone#5",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_prefixes": [
+     "/storage"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/storage/%2e%2e/admin",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudOptOut/test_paths_where_the_site_takes_signed_requests_are_left_alone#6",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true,
+    "cloud_ignore_prefixes": [
+     "/storage"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/Storage/x",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_a_cors_preflight_naming_amz_headers_does_not_count#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "OPTIONS",
+      "path": "/uploads/x.txt",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Origin": "https://app.example.com",
+       "Access-Control-Request-Method": "PUT",
+       "Access-Control-Request-Headers": "authorization,x-amz-content-sha256,x-amz-date"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0,
+      "method": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_a_page_that_makes_a_browser_send_one_gets_no_one_blocked#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/api/items",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "cors",
+       "Sec-Fetch-Dest": "empty",
+       "X-Amz-Date": "20261204T101500Z"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": []
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_a_presigned_url_is_left_alone#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/reports/q3.pdf",
+      "query": "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLEKEY000001%2F20261204%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261204T101500Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/download",
+      "query": "to=https://files.example.com/q3.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLEKEY000001%2F20261204%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261204T101500Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_allowlisted_exempt_and_unidentified_clients_are_not_looked_at#1",
+   "config": {
+    "mode": "enforce",
+    "allow_cidrs": [
+     "192.0.2.0/24"
+    ],
+    "exempt_paths": [
+     "/healthz"
+    ],
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.9",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/healthz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "config:unidentified-client"
+      ],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_an_s3_client_with_credentials_is_throttled_then_blocked#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    },
+    {
+     "at": 200,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups",
+      "query": "list-type=2&prefix=&delimiter=%2F&encoding-type=url",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 107.622031559
+     }
+    },
+    {
+     "at": 200,
+     "expect_blocklist": [
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_any_method_and_path#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "HEAD",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_any_method_and_path#2",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "PUT",
+      "path": "/uploads/x.txt",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_any_method_and_path#3",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "DELETE",
+      "path": "/backups/a",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_any_method_and_path#4",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "POST",
+      "path": "/?delete",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#2",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-ECDSA-P256-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/s3/aws4_request, SignedHeaders=host;x-amz-date;x-amz-region-set, Signature=3045022100ab"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#3",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS AKIAEXAMPLEKEY000001:frJIUN8DYpKDtOLCwo//yllqDzg="
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#4",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "aws4-hmac-sha256 Credential=minioadmin/20261204/us-east-1/s3/aws4_request"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#5",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": " AWS4-HMAC-SHA256,Credential=x"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#6",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#7",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS\tminioadmin:c2lnbmF0dXJl"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#8",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz-Date": "20261204T101500Z"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#9",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz-Security-Token": "IQoJb3JpZ2luX2VjEXAMPLE"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#10",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-AMZ-CONTENT-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#11",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "x-amz-acl": "public-read"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#12",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X_Amz_Date": "20261204T101500Z"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#13",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz-Cfx": "1",
+       "x-amz-target": "DynamoDB_20120810.ListTables"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#14",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.example.org"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#15",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.us-east-1.amazonaws.com"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#16",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "backups.s3.amazonaws.com"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#17",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "my.backups.s3.eu-west-1.amazonaws.com:443"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#18",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "S3.Example.Org:9000"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_each_sign_on_its_own_is_a_hard_signal#19",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.example.org."
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_lookalikes_never_count#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "Bearer AWS4-HMAC-SHA256 Credential=x"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA256X"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS4-HMAC-SHA512 Credential=x"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS token"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWSX key:signature"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 6,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "AWS :signature"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 7,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Authorization": "Basic QVdTNC1ITUFDLVNIQTI1Ng=="
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Auth": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 9,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3cure.example.org"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "mys3.example.org"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3-backup.example.org"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 12,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "example.s3"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 13,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 14,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3."
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 15,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "s3.:9000"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 16,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "203.0.113.5"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 17,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "[2001:db8::53]:443"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 18,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.s3x.example.org"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 19,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amzn-Trace-Id": "Root=1-67891233-abcdef012345678912345678"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 20,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amzn-Oidc-Data": "eyJhbGciOiJFUzI1NiJ9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 21,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amz": "1"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 22,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Amzdate": "1"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 23,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Amz-Sdk-Invocation-Id": "7b8e1c52"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 24,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Cookie": "x-amz-date=1; X-Amz-Security-Token=2"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 25,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "Referer": "https://backups.s3.amazonaws.com/?X-Amz-Date=1"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 26,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Host": "www.example.com",
+       "X-Original-Host": "s3.example.org"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_monitor_mode_records_it_and_stops_nothing#1",
+   "config": {
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_one_signal_however_many_signs_a_request_shows#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/backups/db.sql.gz",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "backups.s3.example.org",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature",
+       "cloud:s3-host"
+      ],
+      "score": 60,
+      "retry_after": 159
+     }
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_what_aws_sends_to_ordinary_sites_never_counts#1",
+   "config": {
+    "mode": "enforce",
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "repeat": 30,
+     "at": 7,
+     "dt": [
+      7
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "*/*",
+         "Accept-Language": "en-US",
+         "Host": "www.example.com",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+         "Via": "2.0 8f22423015641505b8c857a37450d6c0.cloudfront.net (CloudFront)",
+         "X-Amz-Cf-Id": "4WK5o7RzZCJr0xPbRCI7nZ7mEoPnAqPw3RKnF9SUcTUzBnOZ9F2C6w=="
+        },
+        "ip": "203.0.113.80",
+        "method": "GET",
+        "path": "/products/{i}"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 30,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 30,
+     "at": 221,
+     "dt": [
+      11,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Content-Type": "text/plain; charset=UTF-8",
+         "Host": "www.example.com",
+         "User-Agent": "Amazon Simple Notification Service Agent",
+         "x-amz-sns-message-id": "165545c9-2a5c-472c-8df2-7ff2be2b3b1b",
+         "x-amz-sns-message-type": "Notification",
+         "x-amz-sns-subscription-arn": "arn:aws:sns:us-east-1:123456789012:orders:2bcfbf39",
+         "x-amz-sns-topic-arn": "arn:aws:sns:us-east-1:123456789012:orders"
+        },
+        "ip": "198.51.100.81",
+        "method": "POST",
+        "path": "/hooks/sns"
+       }
+      },
+      {
+       "request": {
+        "headers": {
+         "Content-Type": "application/json",
+         "Host": "www.example.com",
+         "User-Agent": "Amazon Kinesis Data Firehose Agent/1.0",
+         "X-Amz-Firehose-Access-Key": "my-shared-secret",
+         "X-Amz-Firehose-Protocol-Version": "1.0",
+         "X-Amz-Firehose-Request-Id": "ed4acda5-034f-9f42-bba1",
+         "X-Amz-Firehose-Source-Arn": "arn:aws:firehose:us-east-1:123456789012:deliverystream/logs"
+        },
+        "ip": "198.51.100.82",
+        "method": "POST",
+        "path": "/hooks/firehose"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 30,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "CloudProbes/test_with_a_lure_key_the_lure_block_names_the_place#1",
+   "config": {
+    "mode": "enforce",
+    "lure_tokens": {
+     "api_live_dGETSLSkt9xjKbWFnIdRssNnBoIp2pfT": "html-comment",
+     "j$rrRhzKXNKQ5pu9": "html-comment",
+     "api_live_OyWIW8wyVyHHVpJ2c2fDalX3JPCW433A": "js-bundle",
+     "EYZX14v3$p3Ia2E6": "js-bundle",
+     "api_live_pK24jWpuOFeBa1Zabow1DfZEgvcKmvKV": "robots-txt",
+     "G!VJgj0keb7xFs62": "robots-txt",
+     "api_live_AJSjjOR1jPOXekS1m4MHiuN1T6R7f9k8": "fake-config",
+     "QJjf*YjyblUyHji0": "fake-config"
+    },
+    "cloud_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 md/arch#x86_64 lang/python#3.12.3 md/pyimpl#CPython cfg/retry-mode#legacy Botocore/1.35.36",
+       "Host": "www.example.com",
+       "Accept-Encoding": "identity",
+       "X-Amz-Date": "20261204T101500Z",
+       "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+       "Authorization": "AWS4-HMAC-SHA256 Credential=api_live_AJSjjOR1jPOXekS1m4MHiuN1T6R7f9k8/20261204/us-east-1/s3/aws4_request, Signature=5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+       "amz-sdk-invocation-id": "7b8e1c52-6f0a-4d47-9d0e-2f1c8a1b5e33",
+       "amz-sdk-request": "attempt=1; max=5"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "cloud:amz-header",
+       "cloud:aws-signature",
+       "decoy:honeytoken-header",
+       "lure:fake-config"
+      ],
+      "score": 160
      }
     }
    ]

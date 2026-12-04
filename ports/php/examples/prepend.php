@@ -44,6 +44,16 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // serves such files, list it in ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES.
         'artifact_probes' => $on('ARTIFACT_PROBES'),
         'artifact_ignore_prefixes' => $list('ARTIFACT_IGNORE_PREFIXES'),     // e.g. /static/models
+        // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
+        // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
+        // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard
+        // signal. CloudFront's, SNS's and Firehose's own headers never count. Where the
+        // site really takes such requests, list its paths in ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES
+        // and its host names (with the names under them) in ARTEX_SHIELD_CLOUD_IGNORE_HOSTS;
+        // list the site's own name there too if it starts with s3. or holds .s3.
+        'cloud_probes' => $on('CLOUD_PROBES'),
+        'cloud_ignore_prefixes' => $list('CLOUD_IGNORE_PREFIXES'),           // e.g. /storage
+        'cloud_ignore_hosts' => $list('CLOUD_IGNORE_HOSTS'),                 // e.g. s3.example.com
         // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them.
         'on_event' => static fn (array $event) => error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES)),
     ];
