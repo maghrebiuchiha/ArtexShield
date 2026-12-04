@@ -40,7 +40,7 @@ http {
 - **Mode.** `configure()` starts in monitor mode: it logs what it would stop and stops nothing. Leave it there until a week of events shows no visitor you would have stopped, then set `mode = "enforce"`.
 - **Bad settings.** Anything the reference would refuse stops nginx from starting, with the reason in the error log.
 - **Which locations are covered.** Every location in the server inherits the two phase handlers. A location with its own `access_by_lua` must call `require("resty.artex_shield").access()` first, or the shield does not run there.
-- **Answers from the edge.** In enforce mode, a stopped request gets a 403, or a 429 with `Retry-After`. The plain-text body names a reference that is also logged. The client check's script and endpoint (`/_artex/check.js`, `/_artex/check`) are answered here too, never by the site. So is `/.git/` when `git_decoy_secret` is set: the decoy repository answers it, in either mode and even for a blocked client (see "Repository dumpers" in the main README). The paths in `tripwire_openapi_paths` get the fake openapi.json the same way. nginx's `allow` and `deny` run before the access handler, so a `deny` for dot-paths in that location answers first.
+- **Answers from the edge.** In enforce mode, a stopped request gets a 403, or a 429 with `Retry-After`. The plain-text body names a reference that is also logged. The client check's script and endpoint (`/_artex/check.js`, `/_artex/check`) are answered here too, never by the site. So is `/.git/` when `git_decoy_secret` is set: the decoy repository answers it, in either mode and even for a blocked client (see "Repository dumpers" in the main README). The paths in `tripwire_openapi_paths` get the fake openapi.json the same way. With `decoy_surfaces` set, a client `access()` is stopping that asks for `/admin`, `/api/internal` or `/backup` gets the decoy surface instead of the 403 or 429, static site or not (see "Decoy surfaces" in the main README). nginx's `allow` and `deny` run before the access handler, so a `deny` for dot-paths in that location answers first.
 - **The hidden-field tripwire.** With `tripwire_secret` set, each request `access()` lets through carries the client's own hidden field to the site in `X-Artex-Tripwire-Field`. It is HTML for the site to print inside its forms: `$_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD']` in PHP, through `proxy_pass` or `fastcgi_pass` alike. Any header of that name the client sent is removed first, in any case and spelling. That includes `X_Artex_Tripwire_Field`, which nginx drops by itself unless `underscores_in_headers` is on. Trust the header only if the site cannot be reached except through OpenResty. See "A hidden-field tripwire" in the main README.
 
 **Settings.** The settings are the reference's, under the same snake_case names (`throttle_score`, `exempt_paths`, `client_check`, ...; see `spec/SPEC.md`). These are added, as for `artex-shield-proxy`:
@@ -75,6 +75,7 @@ It prints:
 - with `lure_secret`, the lures: an HTML comment, a JS object, `robots.txt` comment lines and the fake config file;
 - with `git_decoy_secret`, a note that the decoy `.git/` needs nothing planted, and the places its lures are logged under;
 - with `tripwire_secret`, how the site gets each client's hidden field, and where the fake openapi.json is answered;
+- with `decoy_surfaces`, where the decoy surfaces are answered (nothing to plant);
 - the client check's `<script>` tag, when the check is on.
 
 To serve the fake config file, add a location; the access phase checks the request first, as for any other:
@@ -192,6 +193,7 @@ Two more suites run against real nginx, started with `openresty -c tests/nginx/<
   - bodies read from memory and from a temporary file;
   - an S3 client's signed request stopped before the origin, while CloudFront's own header and the path and host name the site takes AWS requests at count for nothing;
   - the tripwire field the site is handed, with a client's own dropped in either spelling; the field posted back, and the fake openapi.json's key, blocked;
+  - the decoy surfaces across workers: a blocked client lists `/backup/`, signs in with the password it took, acts in the console, and the origin sees none of it; another address using that password is blocked;
   - the client check and the admin location;
   - hostile header text read in linear time;
   - every pattern on the 30 KB hostile inputs, inside nginx with the JIT stack `configure()` sets.

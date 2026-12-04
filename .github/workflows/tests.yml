@@ -127,6 +127,12 @@ jobs:
           $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
           docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
             python /smoke/smoke.py cloud http://wordpress
+      - name: A client the plugin is stopping gets the fake console, API and backups; visitors get WordPress
+        run: |
+          # The parts before leave clients throttled, not only blocked: forget every client the events name.
+          $COMPOSE run --rm -T cli eval '$s = ArtexShield\WordPress\Plugin::shield(); foreach (array_merge(array_map(fn($n) => explode("/", $n)[0], array_keys($s->blocklist())), array_column(ArtexShield\WordPress\Plugin::events(), "ip")) as $ip) { $s->unblock($ip); }'
+          docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
+            python /smoke/smoke.py surfaces http://wordpress
       - name: The events record each of them, and PHP logged no warnings
         run: |
           events=$($COMPOSE run --rm -T cli eval 'echo json_encode(ArtexShield\WordPress\Plugin::events());')
@@ -137,6 +143,7 @@ jobs:
           echo "$events" | grep -q 'cloud:aws-signature'
           echo "$events" | grep -q 'tripwire:form'
           echo "$events" | grep -q 'tripwire:openapi'
+          echo "$events" | grep -q 'surface:admin'
           if $COMPOSE logs wordpress | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)'; then exit 1; fi
       - name: Logs
         if: always()
@@ -228,11 +235,12 @@ jobs:
           ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS: /openapi.json
           ARTEX_SHIELD_CLOUD_PROBES: "1"
           ARTEX_SHIELD_CLOUD_IGNORE_HOSTS: s3.media.example
+          ARTEX_SHIELD_DECOY_SURFACES: admin,api,backup
         run: |
           docker run -d --name static -p 8085:8080 -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET \
             -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 -e ARTEX_SHIELD_ARTIFACT_PROBES -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES \
             -e ARTEX_SHIELD_TRIPWIRE_SECRET -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS \
-            -e ARTEX_SHIELD_CLOUD_PROBES -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS \
+            -e ARTEX_SHIELD_CLOUD_PROBES -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS -e ARTEX_SHIELD_DECOY_SURFACES \
             -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
             -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
             -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \

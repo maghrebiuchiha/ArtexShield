@@ -118,10 +118,20 @@ function Runner:step(where, step, expect, full)
     local s = self.shield
     if not null(step.request) then
         local r = step.request
-        local d = s:check(r.ip, null(r.method) and "GET" or r.method, r.path, null(r.query) and "" or r.query,
-            null(r.headers) and {} or ojson.pairs_of(r.headers), body(r))
+        local method, query = null(r.method) and "GET" or r.method, null(r.query) and "" or r.query
+        local headers = null(r.headers) and {} or ojson.pairs_of(r.headers)
+        local d = s:check(r.ip, method, r.path, query, headers, body(r))
         if not null(expect) then
-            self:compare(where, d, expect, full, null(r.method) and "GET" or r.method)
+            self:compare(where, d, expect, full, method)
+            -- What a decoy surface answers, byte for byte.
+            if not null(expect.reply) then
+                local reply = s:decoy_reply(method, r.path, r.ip, query, headers, body(r))
+                local got = {status = reply.status, headers = reply.headers, body = reply.body}
+                local want = {status = expect.reply.status, headers = expect.reply.headers, body = expect.reply.body}
+                if not t.equal(got, want) then
+                    self:fail(where, "the surface answered " .. t.show(got) .. ", expected " .. t.show(want))
+                end
+            end
         end
     elseif not null(step.observe) then
         local o = step.observe
@@ -314,6 +324,25 @@ t.check("tripwire tokens, the hidden field and the fake openapi.json", function(
         local r = s:decoy_reply(item.method, item.path, item.ip)
         t.same({item.status, item.headers, item.body}, {r.status, r.headers, r.body}, t.show(item))
     end
+end)
+
+t.check("a decoy surface's event keeps what a signed-in client sent: printable ASCII, 1024 characters or bytes", function()
+    -- The same request as the reference's tests/test_decoy_surfaces.py.
+    fresh()
+    local secret, addr, now, events = "tripwire-secret-0123", "203.0.113.90", data.t0, {}
+    local s = core.new({mode = "enforce", tripwire_secret = secret, decoy_surfaces = {"admin", "api", "backup"},
+        on_event = function(e)
+            events[#events + 1] = e
+        end}, {clock = function()
+            return now
+        end})
+    s:check(addr, "GET", "/", "", {{"User-Agent", "sqlmap/1.8.4#stable"}})
+    now = now + 1
+    local d = s:check(addr, "POST", "/admin/users", "a=%00\195\169", {{"Content-Type", "application/x-www-form-urlencoded"},
+        {"Cookie", "ops_session=" .. decoys.tripwire_token(secret, "admin", addr, data.t0)}},
+        "name=\0\27[31m\255" .. string.rep("x", 2000))
+    local e = events[#events]
+    t.same({"admin", "decoy", "a=%00.", "name=..[31m." .. string.rep("x", 1012)}, {d.decoy, e.action, e.query, e.body})
 end)
 
 t.check("the client check script", function()

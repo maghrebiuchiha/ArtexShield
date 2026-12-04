@@ -8,6 +8,7 @@ missing files must reach the shield as an app's would.
       -e ARTEX_SHIELD_ARTIFACT_PROBES=1 -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models \\
       -e ARTEX_SHIELD_CLOUD_PROBES=1 -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example \\
       -e ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json \\
+      -e ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup \\
       -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \\
       -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \\
       -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \\
@@ -15,11 +16,13 @@ missing files must reach the shield as an app's would.
     ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret ARTEX_SHIELD_ARTIFACT_PROBES=1 \\
       ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret \\
       ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_CLOUD_PROBES=1 \\
-      ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example python3 ports/openresty/tests/static.py http://127.0.0.1:8085
+      ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup \\
+      python3 ports/openresty/tests/static.py http://127.0.0.1:8085
 
 Visitors' addresses travel in X-Forwarded-For from Docker's bridge, which
 the container trusts. Standard library only; the canary paths come from the
-Python reference in src/, which also reads back the fake openapi.json's key.
+Python reference in src/, which also reads back the fake openapi.json's key
+and the credentials a decoy surface hands out.
 Exits 1 on any failure.
 """
 import os
@@ -41,6 +44,7 @@ TRIPWIRE = os.environ.get("ARTEX_SHIELD_TRIPWIRE_SECRET", "")
 OPENAPI = (os.environ.get("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS", "").replace(",", " ").split() or [""])[0]
 CLOUD = os.environ.get("ARTEX_SHIELD_CLOUD_PROBES", "") in ("1", "true", "yes")
 CLOUD_HOST = (os.environ.get("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS", "").replace(",", " ").split() or [""])[0]
+SURFACES = os.environ.get("ARTEX_SHIELD_DECOY_SURFACES", "").replace(",", " ").split()
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
 failures = []
@@ -140,6 +144,20 @@ if CLOUD and CLOUD_HOST:
     status, _, body = fetch("/", "203.0.113.71", s3)
     expect(f"an S3 client's signed request is stopped ({status})",
            status == 429 and body.startswith("Too many requests. Reference: "), body)
+
+expect("the decoy surfaces were turned on, with the tripwire's secret", "backup" in SURFACES and bool(TRIPWIRE))
+if "backup" in SURFACES and TRIPWIRE:
+    status = fetch("/backup/", "198.51.100.3")[0]
+    expect(f"a visitor the edge is not stopping gets the site's own answer at /backup/ ({status})", status == 404)
+    fetch("/", "203.0.113.80", {"User-Agent": "sqlmap/1.8.4#stable"})
+    status, ctype, body = fetch("/backup/", "203.0.113.80")
+    expect(f"a client it has blocked gets a fake listing there instead ({status})", status == 200
+           and ctype == "text/html; charset=utf-8" and '<a href="app.env.bak">app.env.bak</a>' in body, body[:300])
+    status, _, body = fetch("/backup/app.env.bak", "203.0.113.80")
+    saved = re.search(r"BREAKGLASS_PASSWORD=([0-9a-f]{44})", body)
+    wire = read_tripwire(TRIPWIRE, saved.group(1)) if saved else None
+    expect(f"and files in it holding credentials made for that client ({status})", status == 200 and wire is not None
+           and (wire.place, wire.client) == ("backup", "203.0.113.80"), body[:300])
 
 status, _, body = fetch("/", "203.0.113.40", {"User-Agent": "sqlmap/1.8.4#stable"})
 expect(f"a scanner gets no page ({status})", status == 403 and "A static site" not in body)

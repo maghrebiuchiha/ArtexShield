@@ -310,11 +310,48 @@ status = fetch("/openapi.json", "203.0.113.93", method="POST", body=b"{}")[0]
 expect(f"to GET and HEAD only ({status})", status == 405)
 expect("from the edge, not the origin", origin_saw("203.0.113.93") == 0)
 api = {**BROWSER, "Accept": "application/json", "X-API-Key": "svc_" + (key.group(1).decode() if key else "")}
-status = fetch("/api/internal/users", "203.0.113.94", api)[0]
-expect(f"its key, presented, is blocked ({status})", status == 403)
+status, headers, body = fetch("/api/internal/users", "203.0.113.94", api)
+expect(f"its key, presented, blocks: on the API it describes, the decoy surface answers ({status})",
+       status == 200 and headers.get("content-type") == "application/json" and b'"api_key":"usr_' in body, body[:200])
+status = fetch("/", "203.0.113.94")[0]
+expect(f"and the site is closed to it ({status})", status == 403)
 seen = [e for e in events() if e.get("ip") in ("203.0.113.93", "203.0.113.94")]
 expect("the event says it came from the openapi.json given to another client", [e["hits"] for e in seen] == [
-    ["decoy:tripwire-header", "tripwire:openapi", "tripwire:issued-to=203.0.113.93"]], seen)
+    ["decoy:tripwire-header", "tripwire:openapi", "tripwire:issued-to=203.0.113.93", "surface:api"]], seen)
+
+# ---- the decoy surfaces, for a client every worker is stopping -----------------------------------------------
+status = fetch("/admin/", "198.51.100.100")[0]
+expect(f"a visitor the edge is not stopping gets the site's /admin/ ({status})",
+       status == 200 and origin_saw("198.51.100.100") == 1)
+status = fetch("/", "203.0.113.100", {"User-Agent": "sqlmap/1.8.4#stable"})[0]
+expect(f"a scanner is blocked ({status})", status == 403)
+answers, workers = set(), set()
+for _ in range(12):
+    status, headers, listing = fetch("/backup/", "203.0.113.100")
+    answers.add((status, b'<a href="app.env.bak">app.env.bak</a>' in listing))
+    workers.add(headers.get("x-worker"))
+expect(f"then every worker answers /backup/ with the fake listing ({sorted(answers)}, {len(workers)} of 4)",
+       answers == {(200, True)} and len(workers) >= 3)
+status, _, saved = fetch("/backup/app.env.bak", "203.0.113.100")
+password = re.search(rb"BREAKGLASS_PASSWORD=([0-9a-f]{44})", saved)
+expect(f"a backup in it holds a password made for the client ({status})", status == 200 and password is not None, saved)
+login = urllib.parse.urlencode({"username": "ops-breakglass", "password": password.group(1).decode() if password else ""})
+status, headers, _ = fetch("/admin/login", "203.0.113.100", form, "POST", login.encode())
+session = re.fullmatch(r"(ops_session=[0-9a-f]{44}); Path=/admin; HttpOnly; SameSite=Lax", headers.get("set-cookie", ""))
+expect(f"which signs in to the fake console ({status})", status == 303 and headers.get("location") == "/admin/"
+       and session is not None, headers)
+inside = {**form, "Cookie": session.group(1) if session else ""}
+status, headers, page = fetch("/admin/", "203.0.113.100", inside)
+expect(f"the console, from any worker, with the cookie it set ({status})", status == 200
+       and b"Signed in as ops-breakglass." in page and headers.get("content-security-policy")
+       == "default-src 'none'; form-action 'self'; frame-ancestors 'none'", headers)
+status = fetch("/admin/users", "203.0.113.100", inside, "POST", b"username=zq7user&role=admin")[0]
+expect(f"an action is taken ({status})", status == 303)
+expect("the origin saw none of it", origin_saw("203.0.113.100") == 0)
+seen = [e for e in events() if e.get("ip") == "203.0.113.100" and e["action"] == "decoy"]
+expect("each request there is a decoy event, and what it did in the console is kept",
+       len(seen) == 16 and seen[-1]["path"] == "/admin/users" and seen[-1]["body"] == "username=zq7user&role=admin"
+       and "surface:admin" in seen[-1]["hits"], seen[-3:])
 
 # ---- the client check, answered by the edge ---------------------------------------------------------
 status, headers, body = fetch("/_artex/check.js", "198.51.100.60")

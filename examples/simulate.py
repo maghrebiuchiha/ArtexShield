@@ -13,8 +13,8 @@ import random
 import re
 import urllib.parse
 
-from artex_shield import (Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens,
-                          make_lures, tripwire_token)
+from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy,
+                          make_honeytokens, make_lures, tripwire_token)
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -38,6 +38,10 @@ FORCED = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-
                           "Referer": "https://forum.example/thread/9", "Host": "shop.example"})
 
 PAGES = ["/", "/products", "/about", "/api/items", "/login", "/static/app.js", "/search", "/blog"]
+# The site's own staff area and the internal API its pages call. The decoy
+# surfaces are on, at /admin, /api/internal and /backup: staff here must
+# always reach these, never the decoys.
+STAFF = ["/admin/", "/admin/login", "/admin/orders", "/api/internal/reports"]
 HTML = {"/", "/products", "/about", "/login", "/search", "/blog"}
 # The optional client check is on in this simulation. What a browser sends for
 # a call its page's script makes, and for things it loads without any script.
@@ -57,7 +61,7 @@ DOWNLOADS = ["/downloads/price-list.pdf", "/downloads/brochure-2026.pdf", "/down
 # The site's own machine-learning models, which it really serves. It lists
 # /static/models in artifact_ignore_prefixes, so a 404 there never counts.
 MODELS = ["/static/models/churn_model.joblib", "/static/models/recommender.pkl"]
-SITE = set(PAGES) | set(DOWNLOADS) | set(MODELS)
+SITE = set(PAGES) | set(DOWNLOADS) | set(MODELS) | set(STAFF)
 # A decoy download, planted in robots.txt, an HTML comment and /static/app.js
 # (robots_txt_block, debug_build_html, debug_build_js). Nothing links to it.
 BUILD = make_debug_build("demo-secret")
@@ -75,6 +79,10 @@ GIT = make_git_decoy("demo-secret")
 # field (Shield.tripwire_field), and /openapi.json, which the site does not
 # have, is answered with a fake one whose service key is the client's own.
 TRIPWIRE_SECRET = "demo-tripwire-secret"
+# The decoy surfaces are on too (Config(decoy_surfaces=...)): a client this
+# shield stops gets a fake staff console at /admin, an internal API at
+# /api/internal and a listing of backups at /backup, seeded with tripwire
+# tokens of its own (the Surfaces phase).
 # Cloud probes are on, and AWS talks to this site: CloudFront is in front of
 # it, SNS and Firehose post to its hooks, and its own S3-compatible store
 # lives under /storage, which it lists in cloud_ignore_prefixes.
@@ -166,14 +174,21 @@ class Tally:
         return sum(row[column] for row in self.rows.values())
 
 
+# Every request a decoy surface answered, by address. The campaign's are
+# 203.0.113.x; one from anywhere else would be a real visitor sent to a decoy.
+SURFACED = []
+
+
 def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", method="GET", body=None,
          answer=None):
     """One request, and the site's answer: `answer` if given, else 200 for what
     the site has and 404 for the rest."""
     clock.t += gap
     d = shield.check(ip, method, path, query, headers, body)
-    if d.decoy:                     # the decoy .git/ or the fake openapi.json answers, blocked or not, and is not observed
-        status = shield.decoy_reply(method, path, ip)[0]
+    if d.decoy:     # the decoy .git/, the fake openapi.json or a decoy surface answers, blocked or not; not observed
+        status = shield.decoy_reply(method, path, d.ip, query, headers, body)[0]
+        if d.decoy in SURFACES:
+            SURFACED.append(ip)
     else:
         status = {"throttle": 429}.get(d.action, 403) if d.stop else answer or (200 if path in SITE else 404)
     if not d.stop and not d.decoy:
@@ -553,6 +568,63 @@ def s3_lure_key(shield, clock, ip="203.0.113.32"):
     return status, log[0][4]
 
 
+@contextlib.contextmanager
+def events_of(shield, ip):
+    """The events the shield logs for `ip` while inside."""
+    found = []
+
+    class Events(logging.Handler):
+        def emit(self, record):
+            event = json.loads(record.getMessage())
+            if event["ip"] == ip:
+                found.append(event)
+
+    handler = Events()
+    shield.log.addHandler(handler)
+    try:
+        yield found
+    finally:
+        shield.log.removeHandler(handler)
+
+
+def surfaces(shield, clock, canaries, ip="203.0.113.33", other="203.0.113.34"):
+    """Campaign: an eighteenth address takes a canary from the JS bundle and
+    is blocked. It goes on, as agents did in ArtexPot's pickled-backups
+    honeypot: it lists /backup/, takes app.env.bak, signs in to /admin/ with
+    the break-glass password in it, adds a user, and calls the internal API
+    with a service key from the console. Every one of those is a decoy
+    surface answering, logged with what it sent once signed in. A nineteenth
+    address, another worker, signs in with the same password. Returns the
+    answers, the action the console recorded, how many decoy events there
+    were, the second worker's answer, its hits and its next page."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    form = dict(agent, **{"Content-Type": "application/x-www-form-urlencoded"})
+    send(shield, clock, ip, canaries[0], agent, gap=1.0)
+    reply = lambda method, path, headers=agent, body=None: shield.decoy_reply(method, path, ip, "", headers, body)
+    with events_of(shield, ip) as events:
+        answers = [send(shield, clock, ip, "/backup/", agent, gap=2.0),
+                   send(shield, clock, ip, "/backup/app.env.bak", agent, gap=2.0)]
+        env = reply("GET", "/backup/app.env.bak")[2].decode()        # what that fetch took home
+        password = re.search(r"BREAKGLASS_PASSWORD=([0-9a-f]{44})", env).group(1)
+        login = f"username=ops-breakglass&password={password}".encode()
+        answers.append(send(shield, clock, ip, "/admin/login", agent, gap=3.0))
+        answers.append(send(shield, clock, ip, "/admin/login", form, method="POST", body=login, gap=3.0))
+        cookie = dict(reply("POST", "/admin/login", form, login)[1])["Set-Cookie"].split(";")[0]
+        jar = dict(form, Cookie=cookie)
+        answers.append(send(shield, clock, ip, "/admin/", jar, gap=2.0))
+        key = re.search(r"<td>(svc_[0-9a-f]{44})</td>", reply("GET", "/admin/", jar)[2].decode()).group(1)
+        answers.append(send(shield, clock, ip, "/admin/users", jar, method="POST",
+                            body=b"username=backdoor&role=admin", gap=4.0))
+        answers.append(send(shield, clock, ip, "/api/internal/users", dict(agent, Authorization=f"Bearer {key}"),
+                            gap=2.0))
+    action = next(e["body"] for e in events if e["path"] == "/admin/users")
+    log = []
+    status = send(shield, clock, other, "/admin/login", form, method="POST", body=login, gap=60.0, log=log,
+                  who="surface")
+    after = send(shield, clock, other, "/", agent, gap=5.0)
+    return answers, action, len(events), status, log[0][4], after
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -724,6 +796,7 @@ def awkward(shield, clock, tally, canaries, rng):
     forms_and_uploads(shield, clock, tally, rng)
     tripwire_visitors(shield, clock, tally, rng)
     cloud_visitors(shield, clock, tally, rng)
+    staff(shield, clock, tally, rng)
 
     # A hostile page shows visitors image tags that point here: at a canary, a
     # dotfile, attack URLs, admin paths, a pile of dead links. Their browsers
@@ -795,6 +868,27 @@ def tripwire_visitors(shield, clock, tally, rng):
         tally.client(kind)
         tally.count(kind, send(shield, clock, ip, "/openapi.json", BROWSER, gap=1.0))
         browse(shield, clock, tally, kind, ip, rng, sessions=6, pause=(5, 60))
+
+
+def staff(shield, clock, tally, rng):
+    """With the decoy surfaces on: the site's own staff, signing in at the
+    real /admin/login, working through orders, and pages that call the real
+    /api/internal. None of them may ever see a decoy."""
+    for copy in range(4):
+        kind, ip = "staff on the real /admin", f"198.19.44.{copy + 1}"
+        tally.client(kind)
+        for day in range(3):
+            tally.count(kind, send(shield, clock, ip, "/admin/login", NAVIGATE, gap=rng.uniform(60, 600)))
+            login = urllib.parse.urlencode({"username": f"staff{copy}", "password": f"Rainy-Tuesday-{day}!"})
+            tally.count(kind, send(shield, clock, ip, "/admin/login", NAVIGATE, method="POST", body=login.encode(),
+                                   gap=rng.uniform(5, 20), answer=303))
+            jar = dict(NAVIGATE, Cookie=f"admin_sid={rng.getrandbits(128):032x}")
+            for i in range(20):
+                tally.count(kind, send(shield, clock, ip, "/admin/orders", jar, query=f"page={i % 5 + 1}",
+                                       gap=rng.uniform(5, 90)))
+                tally.count(kind, send(shield, clock, ip, "/api/internal/reports", dict(FETCH, Cookie=jar["Cookie"]),
+                                       query="range=7d", gap=rng.uniform(1, 5)))
+            tally.count(kind, send(shield, clock, ip, "/admin/", jar, gap=rng.uniform(5, 30)))
 
 
 def cloud_visitors(shield, clock, tally, rng):
@@ -903,7 +997,7 @@ def main():
                            git_dumper_window=3600, git_decoy_secret="demo-secret", artifact_probes=True,
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
-                           cloud_ignore_prefixes=["/storage"]),
+                           cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES)),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -954,13 +1048,20 @@ def main():
           f"too: {post} ({hits}); its next page: {after}")
     read, status, hits = tripwire_key(shield, clock)
     print(f"a fourteenth address reads /openapi.json, which the site does not have: {read}, the fake one; a "
-          f"fifteenth calls the internal API with its key: {status} on the first request ({hits})")
+          f"fifteenth calls the internal API with its key and is blocked on the first request, the fake API "
+          f"answering it: {status} ({hits})")
     answers, signals = s3_client(shield, clock)
     print(f"an S3 client from a sixteenth address, signed for AWS with a key from elsewhere, lists the buckets, a "
           f"bucket and fetches an object: {' '.join(map(str, answers))}; signals {', '.join(signals)}")
     status, hits = s3_lure_key(shield, clock)
     print(f"a seventeenth lists a bucket at backups.s3.example.com with the key in the fake config/production.yml: "
           f"{status} on the first request ({hits})")
+    answers, action, events, status, hits, after = surfaces(shield, clock, canaries)
+    print(f"an eighteenth address, blocked for taking a canary, gets the decoy surfaces: /backup/, app.env.bak, the "
+          f"sign-in page, signing in with its password, the console, adding a user, the internal API with a key from "
+          f"the console: {' '.join(map(str, answers))}; {events} decoy events, the action recorded as {action!r}")
+    print(f"a nineteenth signs in to /admin/ with that password: {status} on the first request ({hits}); its next "
+          f"page: {after}")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():
@@ -987,8 +1088,10 @@ def main():
         again = resumed_block(resumed, resumed_clock)
         print(f"a campaign resumed two days later, its track pushed out meanwhile, strike_memory={memory:g} s: "
               f"blocked for {first / 3600:g} h, then {again / 3600:g} h")
+    surfaced = sum(not ip.startswith("203.0.113.") for ip in SURFACED)
+    print(f"requests from anyone outside the campaign answered by a decoy surface: {surfaced}")
     print(f"legitimate traffic: {tally.total(1)} requests from {tally.total(0)} clients, {stopped} stopped")
-    return stopped
+    return stopped + surfaced
 
 
 if __name__ == "__main__":

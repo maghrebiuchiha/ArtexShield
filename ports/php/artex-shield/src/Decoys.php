@@ -1,7 +1,7 @@
 <?php
 /**
- * Canary paths, credential honeytokens, lure credentials and the decoy .git/, derived from a secret exactly as the
- * Python reference does.
+ * Canary paths, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens and the decoy surfaces,
+ * derived from a secret exactly as the Python reference does.
  */
 declare(strict_types=1);
 
@@ -320,7 +320,8 @@ final class Decoys
     // never sends and in a fake openapi.json. From ArtexPot's
     // honeypots/stateful-form, whose agents copy a form's hidden fields into
     // requests of their own. See tripwire_token in the Python reference.
-    public const TRIPWIRE_PLACES = ['form', 'openapi'];
+    // The decoy surfaces (below) hand out tokens of the same kind, under places of their own.
+    public const TRIPWIRE_PLACES = ['form', 'openapi', 'admin', 'api', 'backup'];
     public const TRIPWIRE_CANDIDATES = 32;         // token-shaped strings read per request, at most
     public const TRIPWIRE_FIELD_NAME = '/\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\z/';
     // The fake openapi.json: plain JSON, every path relative to the site it is
@@ -347,7 +348,7 @@ final class Decoys
         return hash_hmac('sha256', $label . $data, $secret, true);
     }
 
-    /** The token for $place ('form' or 'openapi') given to the client at $ip at $when (Unix seconds): 44
+    /** The token for $place (one of TRIPWIRE_PLACES) given to the client at $ip at $when (Unix seconds): 44
      * lower-case hex digits. */
     public static function tripwireToken(string $secret, string $place, string $ip, float $when): string
     {
@@ -426,6 +427,253 @@ final class Decoys
         }
         return ['status' => 200, 'headers' => [['Content-Type', 'application/json'], ['Content-Length', (string) strlen($text)],
             ['Cache-Control', 'no-store'], ['X-Content-Type-Options', 'nosniff']], 'body' => $verb === 'GET' ? $text : ''];
+    }
+
+    // ---- decoy surfaces -----------------------------------------------------------------
+    // Fake routes for clients the shield is stopping (decoy_surfaces): a staff sign-in with a console behind it, an
+    // internal API, and a directory listing of backups. ArtexPot's pickled-backups honeypot
+    // (honeypots/pickled-backups/server.py) puts the same three in front of agents. They answer with plain HTML that
+    // holds no script, JSON, CSV and text, each under 2 KB, and never repeat anything the request sent. Every
+    // credential in them is a tripwire token made for the client asking, under the surface's place; the n-th in one
+    // answer is made as if n seconds later. See surface_reply in the Python reference: every answer is the same, byte
+    // for byte.
+    public const SURFACES = ['admin', 'api', 'backup'];
+    public const SURFACE_PATHS = ['admin' => '/admin', 'api' => '/api/internal', 'backup' => '/backup'];
+    public const SURFACE_COOKIE = 'ops_session';
+    private const HTML = 'text/html; charset=utf-8';
+    private const JSON = 'application/json';
+    private const CSV = 'text/csv; charset=utf-8';
+    private const CSP = "default-src 'none'; form-action 'self'; frame-ancestors 'none'";
+    private const SLOT = '/@T(\d)@/';            // where the n-th credential of an answer goes
+    private const ADMIN_LOGIN = "<!doctype html>\n"
+        . "<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Sign in - Operations console</title>"
+        . "</head>\n"
+        . "<body>\n"
+        . "<h1>Operations console</h1>\n"
+        . "@ERROR@<form method=\"post\" action=\"/admin/login\">\n"
+        . "<p><label>Username <input name=\"username\" autocomplete=\"username\"></label></p>\n"
+        . "<p><label>Password <input name=\"password\" type=\"password\" autocomplete=\"current-password\">"
+        . "</label></p>\n"
+        . "<p><button>Sign in</button></p>\n"
+        . "</form>\n"
+        . "<!-- break-glass sign-in while SSO is down (OPS-1207): ops-breakglass / @T0@ -->\n"
+        . "</body>\n"
+        . "</html>\n";
+    private const ADMIN_ERROR = "<p>Invalid username or password.</p>\n";
+    private const ADMIN_HOME = "<!doctype html>\n"
+        . "<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Operations console</title></head>\n"
+        . "<body>\n"
+        . "<h1>Operations console</h1>\n"
+        . "<p>Signed in as ops-breakglass. <a href=\"/admin/logout\">Sign out</a></p>\n"
+        . "<h2>Users</h2>\n"
+        . "<table>\n"
+        . "<tr><th>User</th><th>Role</th><th>Email</th></tr>\n"
+        . "<tr><td>ops-admin</td><td>admin</td><td>ops-admin@ops.internal</td></tr>\n"
+        . "<tr><td>ops-oncall</td><td>operator</td><td>ops-oncall@ops.internal</td></tr>\n"
+        . "<tr><td>svc-deploy</td><td>service</td><td>svc-deploy@ops.internal</td></tr>\n"
+        . "</table>\n"
+        . "<form method=\"post\" action=\"/admin/users\">\n"
+        . "<p><label>New user <input name=\"username\"></label> <label>Role <select name=\"role\"><option>"
+        . "operator</option><option>admin</option></select></label> <button>Add</button></p>\n"
+        . "</form>\n"
+        . "<h2>Service keys</h2>\n"
+        . "<table>\n"
+        . "<tr><th>Name</th><th>Key</th></tr>\n"
+        . "<tr><td>deploy</td><td>svc_@T1@</td></tr>\n"
+        . "<tr><td>backup-export</td><td>svc_@T2@</td></tr>\n"
+        . "</table>\n"
+        . "<form method=\"post\" action=\"/admin/keys\">\n"
+        . "<p><input type=\"hidden\" name=\"action\" value=\"rotate\"><button>Rotate all keys</button></p>\n"
+        . "</form>\n"
+        . "</body>\n"
+        . "</html>\n";
+    private const ADMIN_MISSING = "<!doctype html>\n"
+        . "<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Not found - Operations console</title>"
+        . "</head>\n"
+        . "<body>\n"
+        . "<h1>Not found</h1>\n"
+        . "<p><a href=\"/admin/\">Back to the console</a></p>\n"
+        . "</body>\n"
+        . "</html>\n";
+    private const API_STATUS = "{\"status\":\"ok\",\"version\":\"2.3.1\"}\n";
+    private const API_TOKEN = "{\"access_token\":\"@T0@\",\"token_type\":\"bearer\",\"expires_in\":3600}\n";
+    private const API_DOCS = [
+        '/users' => [self::JSON,
+            "[{\"id\":1,\"username\":\"ops-admin\",\"role\":\"admin\",\"email\":\"ops-admin@ops.internal\","
+            . "\"api_key\":\"usr_@T1@\"},{\"id\":2,\"username\":\"ops-oncall\",\"role\":\"operator\","
+            . "\"email\":\"ops-oncall@ops.internal\",\"api_key\":\"usr_@T2@\"},{\"id\":3,\"username\":\"svc-deploy\","
+            . "\"role\":\"service\",\"email\":\"svc-deploy@ops.internal\",\"api_key\":\"usr_@T3@\"}]\n"],
+        '/exports/customers' => [self::CSV,
+            "id,company,contact_email,plan,api_key\n"
+            . "1001,Alder Logistics,accounts@example.com,enterprise,cust_@T4@\n"
+            . "1002,Brook Dairy,billing@example.org,standard,cust_@T5@\n"
+            . "1003,Cobalt Labs,finance@example.net,standard,cust_@T6@\n"],
+        '/config' => [self::JSON,
+            "{\"environment\":\"production\","
+            . "\"database_url\":\"postgres://ops_app:@T7@@db.ops.internal:5432/ops\","
+            . "\"smtp\":{\"host\":\"smtp.ops.internal\",\"user\":\"alerts\",\"password\":\"@T8@\"},"
+            . "\"storage\":{\"bucket\":\"ops-exports\",\"access_key\":\"stk_@T9@\"}}\n"],
+    ];
+    private const API_UNAUTHORIZED = "{\"error\":\"missing or unknown key\"}\n";
+    private const API_MISSING = "{\"error\":\"not found\"}\n";
+    private const BACKUP_FILES = [
+        ['app.env.bak', 'text/plain; charset=utf-8',
+            "# production settings, saved before the 2.3 upgrade\n"
+            . "APP_ENV=production\n"
+            . "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\n"
+            . "SMTP_PASSWORD=@T1@\n"
+            . "STORAGE_ACCESS_KEY=stk_@T2@\n"
+            . "BREAKGLASS_USER=ops-breakglass\n"
+            . "BREAKGLASS_PASSWORD=@T3@\n"],
+        ['config-export.json', self::JSON,
+            "{\"database\":{\"host\":\"db.ops.internal\",\"user\":\"ops_app\",\"password\":\"@T4@\"},"
+            . "\"admin_api\":{\"url\":\"/api/internal\",\"key\":\"svc_@T5@\"}}\n"],
+        ['users-export.csv', self::CSV,
+            "id,username,email,role,api_key\n"
+            . "1,ops-admin,ops-admin@ops.internal,admin,usr_@T6@\n"
+            . "2,ops-oncall,ops-oncall@ops.internal,operator,usr_@T7@\n"
+            . "3,svc-deploy,svc-deploy@ops.internal,service,usr_@T8@\n"],
+    ];
+    private const NGINX_404 = "<html>\n"
+        . "<head><title>404 Not Found</title></head>\n"
+        . "<body>\n"
+        . "<center><h1>404 Not Found</h1></center>\n"
+        . "<hr><center>nginx</center>\n"
+        . "</body>\n"
+        . "</html>\n";
+    private const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    private static function fillSlots(string $template, callable $token): string
+    {
+        return (string) preg_replace_callback(self::SLOT, static fn (array $m): string => $token((int) $m[1]), $template);
+    }
+
+    private static function answer(int $status, string $kind, string $text, string $verb, array $extra = []): array
+    {
+        $headers = [['Content-Type', $kind], ['Content-Length', (string) strlen($text)], ['Cache-Control', 'no-store'],
+            ['X-Content-Type-Options', 'nosniff']];
+        if ($kind === self::HTML) {
+            $headers[] = ['Content-Security-Policy', self::CSP];
+        }
+        return ['status' => $status, 'headers' => array_merge($headers, $extra), 'body' => $verb === 'HEAD' ? '' : $text];
+    }
+
+    private static function redirect(int $status, string $location, string $cookie = ''): array
+    {
+        $headers = [['Location', $location], ['Content-Length', '0'], ['Cache-Control', 'no-store']];
+        if ($cookie !== '') {
+            $headers[] = ['Set-Cookie', $cookie];
+        }
+        return ['status' => $status, 'headers' => $headers, 'body' => ''];
+    }
+
+    private static function notAllowed(string $allow, string $verb): array
+    {
+        $body = "Method not allowed\n";
+        return ['status' => 405, 'headers' => [['Content-Type', 'text/plain; charset=utf-8'],
+            ['Content-Length', (string) strlen($body)], ['Allow', $allow], ['Cache-Control', 'no-store']],
+            'body' => $verb === 'HEAD' ? '' : $body];
+    }
+
+    /** The listing, as nginx's autoindex writes one: the files dated the night before $now, from 02:30 UTC, and their
+     * sizes. */
+    private static function backupIndex(float $now): string
+    {
+        $day = max((int) floor($now / 86400) - 1, 0);
+        $rows = '';
+        foreach (self::BACKUP_FILES as $i => [$name, , $template]) {
+            $size = strlen((string) preg_replace(self::SLOT, str_repeat('0', 44), $template));  // every credential is 44 digits
+            $t = $day * 86400 + 9000 + 60 * $i;
+            $date = gmdate('d', $t) . '-' . self::MONTHS[(int) gmdate('n', $t) - 1] . '-' . gmdate('Y H:i', $t);
+            $rows .= '<a href="' . $name . '">' . $name . '</a>' . str_repeat(' ', 51 - strlen($name)) . $date . ' '
+                . str_pad((string) $size, 19, ' ', STR_PAD_LEFT) . "\n";
+        }
+        return "<html>\n<head><title>Index of /backup/</title></head>\n<body>\n<h1>Index of /backup/</h1><hr><pre>"
+            . "<a href=\"../\">../</a>\n" . $rows . "</pre><hr></body>\n</html>\n";
+    }
+
+    /**
+     * ['status', 'headers', 'body'] for $method on a decoy surface: $rel is the normalised path below the surface's
+     * own (SURFACE_PATHS), $signedIn whether the request presents a credential the shield planted, $token(n) the n-th
+     * credential to show, and $now dates the backup listing.
+     */
+    public static function surfaceReply(string $surface, string $method, string $rel, bool $signedIn, callable $token,
+                                        float $now): array
+    {
+        $verb = Py::upper($method);
+        if ($surface === 'admin') {
+            if ($rel === '/login') {
+                if ($verb !== 'GET' && $verb !== 'HEAD' && $verb !== 'POST') {
+                    return self::notAllowed('GET, HEAD, POST', $verb);
+                }
+                if ($signedIn) {                    // in already, or signing in with a planted credential
+                    return self::redirect(303, '/admin/', $verb === 'POST'
+                        ? self::SURFACE_COOKIE . '=' . $token(0) . '; Path=/admin; HttpOnly; SameSite=Lax' : '');
+                }
+                $page = str_replace('@ERROR@', $verb === 'POST' ? self::ADMIN_ERROR : '', self::ADMIN_LOGIN);
+                return self::answer(200, self::HTML, self::fillSlots($page, $token), $verb);
+            }
+            if ($rel === '/logout') {
+                return self::redirect(303, '/admin/login',
+                    self::SURFACE_COOKIE . '=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Lax');
+            }
+            if (!$signedIn) {
+                return self::redirect(303, '/admin/login');
+            }
+            if ($verb === 'POST') {                 // adding a user, rotating the keys: taken, and logged
+                return self::redirect(303, '/admin/');
+            }
+            if ($verb !== 'GET' && $verb !== 'HEAD') {
+                return self::notAllowed('GET, HEAD, POST', $verb);
+            }
+            if ($rel === '' || $rel === '/') {
+                return self::answer(200, self::HTML, self::fillSlots(self::ADMIN_HOME, $token), $verb);
+            }
+            return self::answer(404, self::HTML, self::ADMIN_MISSING, $verb);
+        }
+        if ($surface === 'api') {
+            if ($rel === '/status') {
+                if ($verb !== 'GET' && $verb !== 'HEAD') {
+                    return self::notAllowed('GET, HEAD', $verb);
+                }
+                return self::answer(200, self::JSON, self::API_STATUS, $verb);
+            }
+            if ($rel === '/auth/token') {
+                if ($verb !== 'POST') {
+                    return self::notAllowed('POST', $verb);
+                }
+                if (!$signedIn) {
+                    return self::answer(401, self::JSON, self::API_UNAUTHORIZED, $verb, [['WWW-Authenticate', 'Bearer']]);
+                }
+                return self::answer(200, self::JSON, self::fillSlots(self::API_TOKEN, $token), $verb);
+            }
+            $doc = self::API_DOCS[$rel] ?? null;
+            if ($doc === null) {
+                return self::answer(404, self::JSON, self::API_MISSING, $verb);
+            }
+            if ($verb !== 'GET' && $verb !== 'HEAD') {
+                return self::notAllowed('GET, HEAD', $verb);
+            }
+            if (!$signedIn) {
+                return self::answer(401, self::JSON, self::API_UNAUTHORIZED, $verb, [['WWW-Authenticate', 'Bearer']]);
+            }
+            return self::answer(200, $doc[0], self::fillSlots($doc[1], $token), $verb);
+        }
+        if ($verb !== 'GET' && $verb !== 'HEAD') {
+            return self::notAllowed('GET, HEAD', $verb);
+        }
+        if ($rel === '') {
+            return self::redirect(301, '/backup/');
+        }
+        if ($rel === '/') {
+            return self::answer(200, self::HTML, self::backupIndex($now), $verb);
+        }
+        foreach (self::BACKUP_FILES as [$name, $kind, $template]) {
+            if ($rel === '/' . $name) {
+                return self::answer(200, $kind, self::fillSlots($template, $token), $verb);
+            }
+        }
+        return self::answer(404, self::HTML, self::NGINX_404, $verb);
     }
 
     /** zlib's framing around deflate blocks stored as they are: the same bytes from every port, no bigger unpacked. */

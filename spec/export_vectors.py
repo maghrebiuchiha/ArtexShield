@@ -1,12 +1,13 @@
 """Write spec/vectors.json from the Python test suite.
 
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
-test_honeytokens.py, test_git_decoy.py, test_tripwire.py and test_cloud.py)
-with Shield instrumented, and records every decision they
-make: each test's shield becomes one case (its config, then every request,
-status fed back, client check call, unblock and blocklist check, in order,
-with the outcome). The canary and honeytoken derivations and the client check
-script are written out too. Long runs of near-identical requests
+test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py and
+test_decoy_surfaces.py) with Shield instrumented, and records every decision
+they make: each test's shield becomes one case (its config, then every
+request, status fed back, client check call, unblock and blocklist check, in
+order, with the outcome, and a decoy surface's answer when one was asked
+for). The canary and honeytoken derivations and the client check script are
+written out too. Long runs of near-identical requests
 are folded into repeat blocks, and the result is checked by replaying it
 through the Python shield (tests/test_vectors.py) before it is written.
 
@@ -42,7 +43,7 @@ from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, debug_b
                           make_debug_build, make_git_decoy, make_honeytokens, make_lures, read_tripwire,
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 from artex_shield import client_check, signatures  # noqa: E402
-from artex_shield.decoys import _tripwire_mac  # noqa: E402
+from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac  # noqa: E402
 
 T0 = 1_800_000_000.0
 OUT = os.path.join(ROOT, "spec", "vectors.json")
@@ -50,7 +51,8 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
-MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud")
+MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
+           "test_decoy_surfaces")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -64,7 +66,7 @@ NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_for
 
 state: Dict[str, Any] = {"test": None, "cases": [], "client_ip": [], "config_errors": [], "routes": []}
 _orig = {name: getattr(Shield, name) for name in ("__init__", "check", "observe", "client_ip", "blocklist", "unblock",
-                                                  "client_check_reply", "client_check_route")}
+                                                  "client_check_reply", "client_check_route", "decoy_reply")}
 _orig_post_init = Config.__post_init__
 
 
@@ -194,6 +196,22 @@ def _client_check_reply(self, ip, query, headers=None, secure=False):
     return status, hdrs, body
 
 
+def _decoy_reply(self, method, path, ip="", query="", headers=None, body=None):
+    """A decoy surface's answer, kept with the request it answers: what the
+    surfaces send is part of what every port must match, byte for byte. Only
+    an answer asked for at the same instant, about the request just checked,
+    is kept."""
+    rec, at = _recording(self), self.clock()
+    out = _orig["decoy_reply"](self, method, path, ip, query, headers, body)
+    last = rec["steps"][-1] if rec is not None and rec["steps"] else {}
+    asked = {"ip": ip, "method": method, "path": path, **({"query": query} if query else {}),
+             **({"headers": dict(headers)} if headers else {}), **(_body(body) if body else {})}
+    if (last.get("request") == asked and last["at"] == _time(at) and last["expect"].get("decoy") in SURFACES
+            and "reply" not in last["expect"]):
+        last["expect"]["reply"] = {"status": out[0], "headers": [list(h) for h in out[1]], "body": out[2].decode()}
+    return out
+
+
 def _client_check_route(self, path):
     """Which client check endpoint a path is: config and path alone decide, so
     each distinct question is kept once, apart from the cases."""
@@ -257,8 +275,8 @@ _TOKEN = re.compile(r"\d+")
 def _shape(step: Dict[str, Any]) -> str:
     """The step with its time removed and every number replaced, for grouping.
     Only requests and observes fold; anything else gets a shape of its own."""
-    if "request" not in step and "observe" not in step:
-        return f"#{id(step)}"
+    if "request" not in step and "observe" not in step or "reply" in (step.get("expect") or {}):
+        return f"#{id(step)}"                   # a decoy surface's answer is kept whole, step by step
     body = {k: v for k, v in step.items() if k not in ("at", "expect")}
     return _TOKEN.sub("#", json.dumps(body, sort_keys=True))
 
@@ -560,12 +578,15 @@ def tripwires() -> Dict[str, Any]:
                                  (secret, "form", "::ffff:c0a8:1", T0), (secret, "form", "::1", T0),
                                  (secret, "form", "203.0.113.70", 0), (secret, "form", "203.0.113.70", -5.5),
                                  (secret, "form", "203.0.113.70", 2 ** 32 - 1), (secret, "form", "203.0.113.70", 2 ** 40),
-                                 ("Grüße-🔑-key", "form", "192.0.2.1", T0), ("k" * 200, "openapi", "192.0.2.1", T0)):
+                                 ("Grüße-🔑-key", "form", "192.0.2.1", T0), ("k" * 200, "openapi", "192.0.2.1", T0),
+                                 (secret, "admin", "203.0.113.70", T0), (secret, "api", "2001:db8:1:2::5", T0 + 1),
+                                 (secret, "backup", "198.51.100.71", T0 + 2)):
         tokens.append({"secret": key, "place": place, "ip": ip, "when": when,
                        "token": tripwire_token(key, place, ip, when)})
     good = tripwire_token(secret, "form", "203.0.113.70", T0)
     stamp = int(T0).to_bytes(4, "big")
     v4 = bytes([203, 0, 113, 70])
+    last = len(TRIPWIRE_PLACES)
     asks = [good, good.upper(), good[:-1], good + "0", "z" + good[1:], "", "0" * 44, " " + good[1:],
             good[:10] + ("0" if good[10] != "0" else "1") + good[11:], good[:-1] + ("0" if good[-1] != "0" else "1"),
             tripwire_token("another-secret-012345", "form", "203.0.113.70", T0),
@@ -573,7 +594,8 @@ def tripwires() -> Dict[str, Any]:
             _sealed(secret, bytes([2, 6]) + stamp + bytes(8)),                     # the /64 of ::, still a client
             _sealed(secret, bytes([1, 4]) + bytes(4) + bytes(8)),                  # 0.0.0.0, issued at 0
             _sealed(secret, bytes([0, 4]) + stamp + v4 + bytes(4)),                # no place 0
-            _sealed(secret, bytes([3, 4]) + stamp + v4 + bytes(4)),                # nor 3
+            _sealed(secret, bytes([3, 4]) + stamp + v4 + bytes(4)),                # 3 is the admin surface's
+            _sealed(secret, bytes([last + 1, 4]) + stamp + v4 + bytes(4)),         # none past the last place
             _sealed(secret, bytes([1, 5]) + stamp + v4 + bytes(4)),                # nor family 5
             _sealed(secret, bytes([1, 4]) + stamp + v4 + bytes([0, 0, 0, 1])),     # an IPv4 token is padded with 0
             _sealed("another-secret-012345", bytes([1, 4]) + stamp + v4 + bytes(4))]
@@ -633,6 +655,7 @@ def record() -> Dict[str, Any]:
     Shield.__init__, Shield.check, Shield.observe = _init, _check, _observe
     Shield.client_ip, Shield.blocklist, Shield.unblock = _client_ip, _blocklist, _unblock
     Shield.client_check_reply, Shield.client_check_route = _client_check_reply, _client_check_route
+    Shield.decoy_reply = _decoy_reply
     Config.__post_init__ = _post_init
     try:
         tests = []

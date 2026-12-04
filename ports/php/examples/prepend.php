@@ -78,6 +78,16 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
             $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
             $settings['tripwire_openapi_paths'] = $list('TRIPWIRE_OPENAPI_PATHS');
         }
+        // Decoy surfaces, off unless ARTEX_SHIELD_DECOY_SURFACES names them (admin, api,
+        // backup): in enforce mode, a client the shield is stopping that asks for /admin,
+        // /api/internal or /backup gets a fake staff console, internal API or backup
+        // listing instead of the 403: plain pages and data holding tripwire tokens of its
+        // own, sealed with the tripwire's secret. Visitors who are not stopped always get
+        // the site. The web server must hand those paths to PHP (to the front controller).
+        if ($list('DECOY_SURFACES')) {
+            $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+            $settings['decoy_surfaces'] = $list('DECOY_SURFACES');
+        }
     }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and

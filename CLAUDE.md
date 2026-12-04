@@ -9,7 +9,9 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `src/artex_shield/decoys.py` - canary paths, credential honeytokens, lure credentials (one set per place planted,
   `lure:<place>` in the event), a decoy debug build, the inert decoy `.git/` (plain text, stored zlib; its lures are
   git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
-  hidden field and the fake openapi.json that carry them, and snippets to plant them
+  hidden field and the fake openapi.json that carry them, the decoy surfaces (a fake console at /admin, API at
+  /api/internal and backup listing at /backup, plain data seeded with tripwire tokens, shown only to clients being
+  stopped in enforce mode), and snippets to plant them
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
@@ -20,6 +22,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   WSGI and ASGI adapters (the proxy's part is in `tests/test_proxy.py`)
 - `tests/test_cloud.py` - the cloud-credential sensor: AWS signatures, `X-Amz-*` headers and S3 host names, what AWS
   itself sends that never counts, and the paths and hosts a site takes them at
+- `tests/test_decoy_surfaces.py` - the decoy surfaces: who sees them, each answer, signing in with a planted
+  credential, what the events record, and the WSGI and ASGI adapters (the proxy's part is in `tests/test_proxy.py`)
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them

@@ -347,6 +347,45 @@ test("tripwire: the fake openapi.json is answered here, and the key it offers bl
   await s.close();
 });
 
+test("decoy surfaces: a stopped client explores a fake console, API and backups, and the app never sees it", async () => {
+  const events = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, decoySurfaces: ["admin", "api", "backup"],
+    onEvent: (e) => events.push(e) });
+  const form = { ...BROWSER, "Content-Type": "application/x-www-form-urlencoded" };
+  try {
+    let r = await request(s.port, { path: "/backup/" });
+    assert.strictEqual(r.status, 200);                   // not stopped: the site's own /backup/
+    r = await request(s.port, { headers: SCANNER });
+    assert.strictEqual(r.status, 403);
+    r = await request(s.port, { path: "/backup" });
+    assert.deepStrictEqual([r.status, r.headers.location], [301, "/backup/"]);
+    r = await request(s.port, { path: "/backup/" });
+    assert.match(r.body, /<a href="app\.env\.bak">app\.env\.bak<\/a> +\d\d-\w{3}-\d{4} \d\d:\d\d +\d+\n/);
+    r = await request(s.port, { path: "/backup/app.env.bak" });
+    assert.strictEqual(r.headers["content-type"], "text/plain; charset=utf-8");
+    const password = r.body.match(/BREAKGLASS_PASSWORD=([0-9a-f]{44})/)[1];
+    assert.strictEqual(readTripwire(TRIPWIRE, password).place, "backup");
+    r = await request(s.port, { method: "POST", path: "/admin/login", headers: form,
+      body: `username=ops-breakglass&password=${password}` });
+    assert.deepStrictEqual([r.status, r.headers.location], [303, "/admin/"]);
+    const cookie = r.headers["set-cookie"][0].split(";")[0];
+    r = await request(s.port, { path: "/admin/", headers: { ...BROWSER, Cookie: cookie } });
+    assert.deepStrictEqual([r.status, r.headers["content-security-policy"]],
+      [200, "default-src 'none'; form-action 'self'; frame-ancestors 'none'"]);
+    assert.match(r.body, /Signed in as ops-breakglass\./);
+    r = await request(s.port, { method: "POST", path: "/admin/users", headers: { ...form, Cookie: cookie },
+      body: "username=backdoor&role=admin" });
+    assert.strictEqual(r.status, 303);
+    assert.deepStrictEqual([events.at(-1).action, events.at(-1).query, events.at(-1).body],
+      ["decoy", "", "username=backdoor&role=admin"]);
+    r = await request(s.port, { method: "HEAD", path: "/api/internal/users" });
+    assert.deepStrictEqual([r.status, r.headers["www-authenticate"], r.body], [401, "Bearer", ""]);
+    assert.deepStrictEqual([s.reached.length, s.observed.length], [1, 1]);   // the first request alone
+  } finally {
+    await s.close();
+  }
+});
+
 test("cloud probes: an S3 client's request is stopped before the app, the Host and signature read", async () => {
   const events = [];
   const s = await site({ mode: "enforce", cloudProbes: true, onEvent: (e) => events.push(e) });

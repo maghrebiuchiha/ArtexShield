@@ -23,7 +23,8 @@ def _content_type(hdrs) -> str:
     return ""
 
 
-_STATUS = {200: "200 OK", 204: "204 No Content", 404: "404 Not Found", 405: "405 Method Not Allowed"}
+_STATUS = {200: "200 OK", 204: "204 No Content", 301: "301 Moved Permanently", 303: "303 See Other",
+           401: "401 Unauthorized", 404: "404 Not Found", 405: "405 Method Not Allowed"}
 
 
 def _reply(d: Decision) -> Tuple[int, str, List[Tuple[str, str]], bytes]:
@@ -134,9 +135,10 @@ class ShieldWSGI:
         headers = {k[5:].replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")}
         path = environ.get("PATH_INFO", "/")
         body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.reads_body else None
-        d = s.check(ip, environ.get("REQUEST_METHOD", "GET"), path, environ.get("QUERY_STRING", ""), headers, body)
+        method, query = environ.get("REQUEST_METHOD", "GET"), environ.get("QUERY_STRING", "")
+        d = s.check(ip, method, path, query, headers, body)
         if d.decoy:                                 # a decoy answers, whatever the decision
-            code, hdrs, body = s.decoy_reply(environ.get("REQUEST_METHOD", "GET"), path, ip)
+            code, hdrs, body = s.decoy_reply(method, path, ip, query, headers, body)
             start_response(_STATUS[code], hdrs)
             return [body]
         if d.stop:
@@ -208,8 +210,8 @@ class ShieldASGI:
         if kind == "http" and s.reads_body and (
                 headers.get("content-length", "0").strip() not in ("", "0") or "transfer-encoding" in headers):
             body, receive = await _asgi_body(receive, s.cfg.honeytoken_body_limit)
-        d = s.check(ip, scope.get("method", "GET"), path,
-                    (scope.get("query_string") or b"").decode("latin-1"), headers, body)
+        method, query = scope.get("method", "GET"), (scope.get("query_string") or b"").decode("latin-1")
+        d = s.check(ip, method, path, query, headers, body)
         if kind == "websocket":
             # The handshake is a GET like any other, checked before the socket
             # opens. Closing before accepting makes the server answer it 403.
@@ -218,7 +220,7 @@ class ShieldASGI:
                 return await send({"type": "websocket.close", "code": 1008})
             return await self.app(scope, receive, send)     # no status code to observe afterwards
         if d.decoy:                                 # a decoy answers, whatever the decision
-            code, hdrs, body = s.decoy_reply(scope.get("method", "GET"), path, ip)
+            code, hdrs, body = s.decoy_reply(method, path, ip, query, headers, body)
             await send({"type": "http.response.start", "status": code,
                         "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs]})
             return await send({"type": "http.response.body", "body": body})

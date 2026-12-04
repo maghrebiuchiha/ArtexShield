@@ -31,6 +31,6 @@ module.exports = {
   lureJs: decoys.lureJs, lureRobots: decoys.lureRobots, lureConfig: decoys.lureConfig,
   GIT_DECOY_PLACES: decoys.GIT_DECOY_PLACES, makeGitDecoy: decoys.makeGitDecoy,
   TRIPWIRE_PLACES: decoys.TRIPWIRE_PLACES, tripwireToken: decoys.tripwireToken, readTripwire: decoys.readTripwire,
-  tripwireField: decoys.tripwireField, tripwireOpenapi: decoys.tripwireOpenapi,
+  tripwireField: decoys.tripwireField, tripwireOpenapi: decoys.tripwireOpenapi, SURFACES: decoys.SURFACES,
   clientCheckTag, clientCheckScript: clientCheck.script,
 };

@@ -113,6 +113,17 @@ final class Config
         'cloud_probes' => false,
         'cloud_ignore_prefixes' => [],
         'cloud_ignore_hosts' => [],
+        // Decoy surfaces (Shield::decoyReply), off unless listed: "admin" (a
+        // staff sign-in at /admin/login and a console behind it), "api" (the
+        // internal API at /api/internal that the fake openapi.json describes)
+        // and "backup" (a listing at /backup/ and the files in it). Only
+        // clients the shield is stopping see them, and only in enforce mode: a
+        // request there that would be answered 403 or 429 gets the surface's
+        // answer instead. They hold plain HTML, JSON, CSV and text, seeded with
+        // tripwire tokens made for that client; a credential the shield
+        // planted signs in, and what a signed-in client sends is logged. Needs
+        // tripwire_secret.
+        'decoy_surfaces' => [],
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -210,6 +221,19 @@ final class Config
         $c['tripwire_openapi_paths'] = Util::prefixes($c['tripwire_openapi_paths'], 'tripwire_openapi_paths');
         if ($c['tripwire_openapi_paths'] && ($tripwire === null || $tripwire === '')) {
             throw new \InvalidArgumentException('tripwire_openapi_paths needs tripwire_secret');
+        }
+        if (is_string($c['decoy_surfaces'])) {
+            throw new \InvalidArgumentException('decoy_surfaces must be a list of names (admin, api, backup), not one string');
+        }
+        $c['decoy_surfaces'] = array_values((array) $c['decoy_surfaces']);
+        foreach ($c['decoy_surfaces'] as $name) {
+            if (!in_array($name, Decoys::SURFACES, true)) {
+                throw new \InvalidArgumentException('decoy_surfaces: ' . var_export($name, true) . ' is not one of '
+                    . implode(', ', Decoys::SURFACES));
+            }
+        }
+        if ($c['decoy_surfaces'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens');
         }
         $c['honeytokens'] = array_values(array_unique(array_map('strval',
             array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));

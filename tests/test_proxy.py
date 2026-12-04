@@ -998,6 +998,53 @@ class Tripwire(ProxyTest):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
 
 
+class DecoySurfaces(ProxyTest):
+    SECRET = "tripwire-secret-0123"
+    config = {"mode": "enforce", "tripwire_secret": SECRET, "decoy_surfaces": ["admin", "api", "backup"]}
+    FORM = b"Content-Type: application/x-www-form-urlencoded\r\n"
+
+    async def test_a_stopped_client_explores_them_and_the_site_never_sees_it(self):
+        r = await self.fetch(get("/admin/"))
+        self.assertEqual((r.status, len(self.origin.seen)), (200, 1))          # not stopped: the site's own
+        self.assertEqual((await self.fetch(get(extra=SCANNER))).status, 403)
+        r = await self.fetch(get("/backup"))
+        self.assertEqual((r.status, r.one("Location"), r.body), (301, "/backup/", b""))
+        r = await self.fetch(get("/backup/"))
+        self.assertEqual((r.status, r.one("Content-Security-Policy")),
+                         (200, "default-src 'none'; form-action 'self'; frame-ancestors 'none'"))
+        self.assertIn(b'<a href="app.env.bak">app.env.bak</a>', r.body)
+        r = await self.fetch(get("/backup/app.env.bak"))
+        password = re.search(rb"BREAKGLASS_PASSWORD=([0-9a-f]{44})", r.body).group(1)
+        self.assertEqual(read_tripwire(self.SECRET, password.decode()).place, "backup")
+        form = b"username=ops-breakglass&password=" + password
+        r = await self.fetch(get("/admin/login", method=b"POST", extra=self.FORM + b"Content-Length: %d\r\n" % len(form))
+                             + form)
+        self.assertEqual((r.status, r.one("Location")), (303, "/admin/"))
+        cookie = r.one("Set-Cookie").split(";")[0].encode()
+        r = await self.fetch(get("/admin/", extra=b"Cookie: %s\r\n" % cookie))
+        self.assertIn(b"Signed in as ops-breakglass.", r.body)
+        action = b"username=backdoor&role=admin"
+        r = await self.fetch(get("/admin/users", method=b"POST", extra=b"Cookie: %s\r\n%sContent-Length: %d\r\n"
+                                 % (cookie, self.FORM, len(action))) + action)
+        self.assertEqual((r.status, r.one("Location")), (303, "/admin/"))
+        d = self.decisions[-1][4]
+        self.assertEqual((d.action, d.decoy, self.asked_bodies[-1]), ("block", "admin", action))
+        self.assertEqual(sorted(d.hits), ["blocklist", "decoy:tripwire-cookie", "surface:admin", "tripwire:admin"])
+        r = await self.fetch(get("/api/internal/users", method=b"HEAD"), "HEAD")
+        self.assertEqual((r.status, r.one("WWW-Authenticate"), r.body), (401, "Bearer", b""))
+        self.assertEqual((len(self.origin.seen), len(self.observed)), (1, 1))  # the first request alone
+
+    def test_the_setting_is_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertEqual(load_settings(env=env).shield.decoy_surfaces, [])
+        s = load_settings(env=dict(env, ARTEX_SHIELD_TRIPWIRE_SECRET=self.SECRET,
+                                   ARTEX_SHIELD_DECOY_SURFACES="admin, api,backup")).shield
+        self.assertEqual(s.decoy_surfaces, ["admin", "api", "backup"])
+        for bad in ({"ARTEX_SHIELD_DECOY_SURFACES": "admin"},
+                    {"ARTEX_SHIELD_TRIPWIRE_SECRET": self.SECRET, "ARTEX_SHIELD_DECOY_SURFACES": "shell"}):
+            self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
 class ClientCheck(ProxyTest):
     config = {"mode": "enforce", "client_check": True, "client_check_secret": "s", "client_check_grace": 0,
               "trusted_proxies": ["127.0.0.0/8"]}
@@ -1338,6 +1385,17 @@ class Configuration(unittest.TestCase):
             root.handlers[:], root.level = handlers, level
         self.assertIn("in X-Artex-Tripwire-Field;", out.getvalue())
         self.assertIn("The fake openapi.json is answered by the proxy at /openapi.json", out.getvalue())
+        self.assertNotIn("decoy surfaces", out.getvalue())                     # off unless set
+        out = StringIO()
+        try:
+            with mock.patch.dict(os.environ, {"ARTEX_SHIELD_BACKEND": "http://a:1",
+                                              "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123",
+                                              "ARTEX_SHIELD_DECOY_SURFACES": "backup,api"}), redirect_stdout(out):
+                self.assertEqual(main(["--print-decoys"]), 0)
+        finally:
+            root.handlers[:], root.level = handlers, level
+        self.assertIn("The decoy surfaces (decoy_surfaces) are answered by the proxy at /api/internal, /backup, to "
+                      "clients it is\n# stopping, in enforce mode: nothing to plant.", out.getvalue())
 
     def test_the_git_dumper_window_and_the_decoy_secret(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
@@ -1536,7 +1594,7 @@ class Harness:
         return True
 
     def request(self, r, status, content_type=""):
-        """Send one vector request; return (HTTP status, headers)."""
+        """Send one vector request; return (HTTP status, headers, body)."""
         self.status, self.content_type = status, content_type
         method = r.get("method", "GET")
         target = urllib.parse.quote(r["path"], safe="/")     # encoded more than a browser would, on purpose
@@ -1561,11 +1619,10 @@ class Harness:
                 break
             k, _, v = line.decode("latin-1").partition(":")
             headers[k.strip().lower()] = v.strip()
-        if method != "HEAD":
-            self.rfile.read(int(headers.get("content-length", "0")))
+        data = b"" if method == "HEAD" else self.rfile.read(int(headers.get("content-length", "0")))
         if headers.get("connection", "").lower() == "close":
             self.hang_up()
-        return code, headers
+        return code, headers, data
 
 
 class ProxyRunner(Runner):
@@ -1633,7 +1690,7 @@ class ProxyRunner(Runner):
         self.last, self.reported, self.replied = None, [], []
         self.shield.client_check_reply = self.held_reply      # the proxy's call only; the vector's steps make theirs
         try:
-            code, headers = self.h.request(r, status, ctype)
+            code, headers, data = self.h.request(r, status, ctype)
         finally:
             del self.shield.client_check_reply
         self.h.proxied += 1
@@ -1653,13 +1710,20 @@ class ProxyRunner(Runner):
         method = r.get("method", "GET")
         route = type(self.shield).client_check_route(self.shield, r["path"])
         forwarded = not d.decoy and not d.stop and not route and method != "CONNECT"
-        decoy = self.shield.decoy_reply(method, r["path"], d.ip) if d.decoy else None
+        decoy = (self.shield.decoy_reply(method, r["path"], d.ip, self.h.query, headers_sent, read_ahead)
+                 if d.decoy else None)
         want = (decoy[0] if decoy else (403 if d.action in ("block", "refuse") else 429) if d.stop else
                 {"script": 200, "check": 204}[route] if route else 405 if not forwarded else status)
         if code != want:
             self.fail(where, f"HTTP {code}, expected {want} for {d.action} (enforced {d.enforced}, decoy {d.decoy!r})")
         if decoy and {k.lower(): v for k, v in decoy[1]} != {k: v for k, v in headers.items() if k != "connection"}:
             self.fail(where, f"the decoy answered with {headers}, expected {decoy[1]}")
+        if decoy and data != decoy[2]:
+            self.fail(where, f"the decoy answered {data[:200]!r}, expected {decoy[2][:200]!r}")
+        reply = (expect or {}).get("reply")
+        if reply is not None and (code, [list(x) for x in decoy[1]] if decoy else None,
+                                  data.decode("utf-8", "replace")) != (reply["status"], reply["headers"], reply["body"]):
+            self.fail(where, f"the decoy surface answered {code} {data[:200]!r}, expected {str(reply)[:300]}")
         if d.stop and not d.decoy and d.action == "throttle" and headers.get("retry-after") != str(d.retry_after):
             self.fail(where, f"Retry-After {headers.get('retry-after')}, expected {d.retry_after}")
         sent = ctype.strip(" \t")             # what HTTP carries of it: a header value loses its outer spaces

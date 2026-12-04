@@ -100,6 +100,16 @@ local DEFAULTS = {
     -- service key is a token of the client's own (shield:decoy_reply()), such
     -- as /openapi.json. Fetching it scores nothing; presenting the key blocks.
     tripwire_openapi_paths = list(),
+    -- Decoy surfaces (decoys.surface_reply), off unless listed: "admin" (a
+    -- staff sign-in at /admin/login and a console behind it), "api" (the
+    -- internal API at /api/internal that the fake openapi.json describes) and
+    -- "backup" (a listing at /backup/ and the files in it). Only clients the
+    -- shield is stopping see them, and only in enforce mode: a request there
+    -- that would be answered 403 or 429 gets the surface's answer instead
+    -- (decision.decoy, shield:decoy_reply()). They hold plain HTML, JSON, CSV
+    -- and text, seeded with tripwire tokens made for that client; a credential
+    -- the shield planted signs in. Needs tripwire_secret.
+    decoy_surfaces = list(),
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
 -- wiring, not behaviour: called with each event table. git_decoy_secret: an
@@ -109,8 +119,9 @@ local DEFAULTS = {
 -- lure_tokens as git-config, git-repo and git-history. tripwire_secret: the
 -- hidden-field tripwire (shield:tripwire_field()), off unless set, at least
 -- 16 bytes; a token it sealed, found anywhere in a request, is an instant
--- block, named tripwire:form or tripwire:openapi, and
--- tripwire:issued-to=<client> when it was given to another client.
+-- block, named tripwire:<place> (form, openapi, or the decoy surface that
+-- showed it), and tripwire:issued-to=<client> when it was given to another
+-- client.
 local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true,
     git_decoy_secret = true, tripwire_secret = true}
 
@@ -313,6 +324,26 @@ function _M.make(options)
     c.tripwire_openapi_paths = prefixes(c.tripwire_openapi_paths, "tripwire_openapi_paths")
     if c.tripwire_openapi_paths[1] and (wire == nil or wire == "") then
         fail("tripwire_openapi_paths needs tripwire_secret")
+    end
+    local surfaces = c.decoy_surfaces
+    if type(surfaces) == "string" then
+        fail("decoy_surfaces must be a list of names (admin, api, backup), not one string")
+    end
+    if type(surfaces) ~= "table" then
+        fail("decoy_surfaces must be a list of names (admin, api, backup)")
+    end
+    local known = {}
+    for _, name in ipairs(decoys.SURFACES) do
+        known[name] = true
+    end
+    for _, name in ipairs(surfaces) do
+        if not known[name] then
+            fail("decoy_surfaces: " .. (type(name) == "string" and "'" .. name .. "'" or tostring(name))
+                .. " is not one of " .. table.concat(decoys.SURFACES, ", "))
+        end
+    end
+    if surfaces[1] ~= nil and (wire == nil or wire == "") then
+        fail("decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens")
     end
     local tokens = c.honeytokens
     if type(tokens) == "string" then

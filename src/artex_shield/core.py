@@ -19,9 +19,9 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .decoys import (GIT_DECOY_PLACES, LURE_NAME, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire, git_decoy_reply,
-                     lure_tokens, make_git_decoy, make_lures, read_tripwire, tripwire_field, tripwire_openapi,
-                     tripwire_openapi_reply, tripwire_token)
+from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
+                     git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
+                     tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
 from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
                          BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS,
                          MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RECON_PATHS, S3_HOST,
@@ -32,6 +32,7 @@ from .util import (_decode, _extension, _file_lock, _host_under, _hosts, _hop_ip
                    _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
+_UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
 _MISSING_MEMORY = 128                # missing paths remembered per client, so repeats are not recounted
 _NOT_FOUND_MEMORY = 512              # newly missing paths' times kept for the enumeration window
 _MATRIX_MEMORY = 64                  # paths per client whose methods are being watched
@@ -45,6 +46,20 @@ _KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most on
 # a listing), HEAD, config and index; anything under objects/ is 16.
 _GIT_KINDS = {"": 1, "HEAD": 2, "config": 4, "index": 8}
 _GIT_FIRED = 32                      # behavior:git-dumper has fired in this window
+
+
+def _printable(data: "Optional[str | bytes]", limit: int = 1024) -> str:
+    """The first `limit` characters (bytes, for a body) of what a client sent,
+    each one outside printable ASCII written as ".", for an event."""
+    if not data:
+        return ""
+    text = data[:limit].decode("latin-1") if isinstance(data, bytes) else data[:limit]
+    return _UNPRINTABLE.sub(".", text)
+
+
+def _sent(query: str, body: Optional[bytes]) -> Dict[str, str]:
+    """What a client signed in to a decoy surface sent, for its event."""
+    return {"query": _printable(query), "body": _printable(body)}
 
 
 def _push(times: "array", t: float, cap: int) -> None:
@@ -255,6 +270,19 @@ class Config:
     cloud_probes: bool = False
     cloud_ignore_prefixes: List[str] = field(default_factory=list)
     cloud_ignore_hosts: List[str] = field(default_factory=list)
+    # Decoy surfaces (see decoys.surface_reply), off unless listed: "admin" (a
+    # staff sign-in at /admin/login and a console behind it), "api" (the
+    # internal API at /api/internal that the fake openapi.json describes) and
+    # "backup" (a listing at /backup/ and the files in it). Only clients the
+    # shield is stopping see them, and only in enforce mode: a request there
+    # that would be answered 403 or 429 gets the surface's answer instead, so
+    # a client that was caught goes on exploring a fake site while everyone
+    # else reaches yours. They hold plain HTML, JSON, CSV and text, seeded
+    # with tripwire tokens made for that client. A credential the shield
+    # planted signs in to the console and opens the API, and each request a
+    # blocked client makes on a surface is logged as a "decoy" event, with
+    # what it sent once it is signed in. Needs tripwire_secret.
+    decoy_surfaces: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -302,6 +330,13 @@ class Config:
         _prefixes(self.tripwire_openapi_paths, "tripwire_openapi_paths")
         if self.tripwire_openapi_paths and not self.tripwire_secret:
             raise ValueError("tripwire_openapi_paths needs tripwire_secret")
+        if isinstance(self.decoy_surfaces, str):
+            raise ValueError("decoy_surfaces must be a list of names (admin, api, backup), not one string")
+        for name in self.decoy_surfaces:
+            if name not in SURFACES:
+                raise ValueError(f"decoy_surfaces: {name!r} is not one of {', '.join(SURFACES)}")
+        if self.decoy_surfaces and not self.tripwire_secret:
+            raise ValueError("decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens")
         if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
             for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
                 self.lure_tokens.setdefault(token, place)
@@ -350,8 +385,9 @@ class Decision:
     induced: bool = False            # a web page, not the person, made the browser send it; pass on to observe()
     method: str = ""                 # the method, as observe() wants it: "" for a CORS preflight and for methods
                                      # outside the method matrix; pass on to observe()
-    decoy: str = ""                  # "git": answer with Shield.decoy_reply(), not the site and not 403/429,
-                                     # and do not call observe()
+    decoy: str = ""                  # "git", "openapi", or a decoy surface ("admin", "api", "backup"): answer
+                                     # with Shield.decoy_reply(), not the site and not 403/429, and do not call
+                                     # observe()
 
     @property
     def stop(self) -> bool:
@@ -456,6 +492,7 @@ class Shield:
         self._git: Optional[GitDecoy] = make_git_decoy(secret) if secret else None
         self._tripwire: Optional[str] = self.cfg.tripwire_secret or None
         self._openapi = frozenset(_prefixes(self.cfg.tripwire_openapi_paths, "tripwire_openapi_paths"))
+        self._surfaces = tuple((name, SURFACE_PATHS[name]) for name in SURFACES if name in self.cfg.decoy_surfaces)
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
         self._unidentified_warned: Optional[float] = None
 
@@ -548,8 +585,12 @@ class Shield:
         induced = not cfg.score_induced and _induced(h)
         decoy = "openapi" if npath in self._openapi else (
             "git" if self._git is not None and (npath == "/.git" or npath.startswith("/.git/")) else "")
+        # A decoy surface answers in enforce mode, only a client the shield is
+        # stopping, and never a request some page made a browser send.
+        surface = "" if decoy or not enforce or induced else self._surface(npath)
         m = ASSESSMENT_UA.search(ua)
         hits: List[_Hit] = []
+        cornered = False
 
         with self._state():
             self.stats["requests"] += 1
@@ -592,36 +633,30 @@ class Shield:
                 hits.append(("artex:unverified-assessment-label", 100.0, False))
 
             # Already blocked: no need to look further. (Monitor mode did not
-            # stop the client, so there it keeps looking: see below.)
+            # stop the client, so there it keeps looking: see below.) On a
+            # decoy surface the surface answers it, once out of the lock.
             if enforce and self._blocked(key, now):
-                return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
+                if not surface:
+                    return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
+                cornered = True
+        if cornered:
+            lured = self._lure_hits(npath, query, h, body, key)
+            return self._cornered(ip, method, path, query, body, ua, ref, surface, lured)
 
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
         seen = self._scan(method, npath, query, h, ua)
         if cfg.cloud_probes:
             seen += self._cloud_hits(path, h)
-        if cfg.honeytokens:
-            found = self._honeytoken(npath, query, h, body)
-            if found:                                # worth a block on its own, whatever block_score is
-                where, token = found
-                seen.append((f"decoy:honeytoken-{where}", max(100.0, cfg.block_score), False))
-                place = cfg.lure_tokens.get(token)
-                if place:                            # where it was harvested: no points, it is the event's record
-                    seen.append((f"lure:{place}", 0.0, False))
-        if self._tripwire:
-            tripped = self._tripwire_find(npath, query, h, body)
-            if tripped:                              # a block on its own too
-                where, wire = tripped
-                seen.append((f"decoy:tripwire-{where}", max(100.0, cfg.block_score), False))
-                seen.append((f"tripwire:{wire.place}", 0.0, False))
-                if wire.client != key:               # given to another client: the event names it
-                    seen.append((f"tripwire:issued-to={wire.client}", 0.0, False))
+        lured = self._lure_hits(npath, query, h, body, key)
+        seen += lured
         checked = self._client_request(path, h, now)
 
         with self._state():
             if self._blocked(key, now):
                 if enforce:                         # blocked by another request in the meantime
+                    if surface:
+                        return self._cornered(ip, method, path, query, body, ua, ref, surface, lured)
                     return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
                 # Monitor mode: enforce would be refusing this address, so its
                 # score stays frozen, but what it goes on to do is the evidence
@@ -665,7 +700,8 @@ class Shield:
                 hits.append(("behavior:ignored-retry-after", cfg.ignored_throttle_points, False))
 
             self._add(t, hits)
-            return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce, decoy)
+            return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce, decoy,
+                                surface, _sent(query, body) if surface and lured else None)
 
     # ---- after the app answered -------------------------------------------
     def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "",
@@ -795,19 +831,52 @@ class Shield:
         t.git_kinds |= kind | _GIT_FIRED
         return [("behavior:git-dumper", 100.0, False)]
 
-    def decoy_reply(self, method: str, path: str, ip: str = "") -> Tuple[int, List[Tuple[str, str]], bytes]:
+    def decoy_reply(self, method: str, path: str, ip: str = "", query: str = "",
+                    headers: Optional[Dict[str, str]] = None,
+                    body: Optional[bytes] = None) -> Tuple[int, List[Tuple[str, str]], bytes]:
         """The answer to a request check() gave a Decision.decoy:
-        (status, headers, body). Call it instead of the site, and do not pass
-        its status to observe().
+        (status, headers, body). Call it instead of the site, with the request
+        check() was given, and do not pass its status to observe().
 
         "git": GET or HEAD of a file in the decoy .git/ gets it (200,
         application/octet-stream), anything else there 404, and other
         methods 405. "openapi": GET or HEAD gets the fake openapi.json made
-        for the client at `ip` (Decision.ip), other methods 405."""
+        for the client at `ip` (Decision.ip), other methods 405. A decoy
+        surface answers as decoys.surface_reply says, with credentials made
+        for that client; the query, headers and body say whether the request
+        presents one the shield planted, which signs it in."""
         npath = _norm_path(path)
         if npath in self._openapi:
             return tripwire_openapi_reply(method, self.tripwire_openapi(ip))
+        surface = self._surface(npath)
+        if surface:
+            if not self._tripwire or not self._identified(ip):     # no one client to make credentials for
+                return tripwire_openapi_reply("GET", "")
+            h = {k.lower(): v for k, v in (headers or {}).items()}
+            signed_in = bool(self._lure_hits(npath, query, h, body, _track_key(ip)))
+            secret, now = self._tripwire, self.clock()
+            return surface_reply(surface, method, npath[len(SURFACE_PATHS[surface]):], signed_in,
+                                 lambda n: tripwire_token(secret, surface, ip, now + n), now)
         return git_decoy_reply(self._git, method, npath[6:] if npath.startswith("/.git/") else None)
+
+    # ---- decoy surfaces ----------------------------------------------------------
+    def _surface(self, npath: str) -> str:
+        """The decoy surface whose path `npath` is, or lies below; "" for none."""
+        for name, prefix in self._surfaces:
+            if npath == prefix or npath.startswith(prefix + "/"):
+                return name
+        return ""
+
+    def _cornered(self, ip: str, method: str, path: str, query: str, body: Optional[bytes], ua: str, ref: str,
+                  surface: str, lured: List[_Hit]) -> Decision:
+        """A blocked client on a decoy surface: the surface answers it, and the
+        request is logged as a "decoy" event. One that presents a credential
+        the shield planted is signed in there, so what it sends (the query
+        and the start of the body, printable ASCII only) is logged too."""
+        labels = ["blocklist", f"surface:{surface}"] + [l for l, _, _ in lured]
+        self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True,
+                   _sent(query, body) if lured else None)
+        return Decision("block", True, self.cfg.block_score, labels, ref, ip, decoy=surface)
 
     # ---- cloud-credential misuse -------------------------------------------------
     def _cloud_hits(self, path: str, h: Dict[str, str]) -> List[_Hit]:
@@ -1012,6 +1081,31 @@ class Shield:
                 return where, token
         return None
 
+    def _lure_hits(self, npath: str, query: str, h: Dict[str, str], body: Optional[bytes],
+                   key: str) -> List[_Hit]:
+        """The hits for a credential the shield planted, if this request
+        presents one: a honeytoken (and the place of a lure), then a tripwire
+        token (its place, and the client it was made for when that is not
+        `key`). Each is worth a block on its own, whatever block_score is."""
+        cfg, hits = self.cfg, []
+        if cfg.honeytokens:
+            found = self._honeytoken(npath, query, h, body)
+            if found:
+                where, token = found
+                hits.append((f"decoy:honeytoken-{where}", max(100.0, cfg.block_score), False))
+                place = cfg.lure_tokens.get(token)
+                if place:                            # where it was harvested: no points, it is the event's record
+                    hits.append((f"lure:{place}", 0.0, False))
+        if self._tripwire:
+            tripped = self._tripwire_find(npath, query, h, body)
+            if tripped:
+                where, wire = tripped
+                hits.append((f"decoy:tripwire-{where}", max(100.0, cfg.block_score), False))
+                hits.append((f"tripwire:{wire.place}", 0.0, False))
+                if wire.client != key:               # given to another client: the event names it
+                    hits.append((f"tripwire:issued-to={wire.client}", 0.0, False))
+        return hits
+
     def _tripwire_find(self, npath: str, query: str, h: Dict[str, str],
                        body: Optional[bytes]) -> Optional[Tuple[str, Tripwire]]:
         """The first tripwire token this request carries, and where, or None.
@@ -1208,12 +1302,17 @@ class Shield:
                 t.hard += points
 
     # ---- fire control ----------------------------------------------------
-    def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce, decoy="") -> Decision:
+    def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce, decoy="", surface="",
+                sent=None) -> Decision:
         cfg = self.cfg
         score = t.score
+        if surface and score >= cfg.throttle_score:  # stopped, on a decoy surface: the surface answers
+            decoy, labels = surface, labels + [f"surface:{surface}"]
+        else:
+            sent = None
         if score >= cfg.block_score:
             self._block(t, key, now)
-            self._emit("block", ip, score, labels, method, path, ua, ref, enforce)
+            self._emit("block", ip, score, labels, method, path, ua, ref, enforce, sent)
             return Decision("block", enforce, score, labels, ref, ip, decoy=decoy)
         if score >= cfg.throttle_score:
             # Tell the truth: wait at least as long as the score needs to decay.
@@ -1222,7 +1321,7 @@ class Shield:
             if not decoy:                           # the decoy answers with no Retry-After: nothing to ignore
                 t.throttled_until = now + wait
             self.stats["throttled"] += 1
-            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce)
+            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, sent)
             return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait, decoy=decoy)
         t.throttled_until = 0.0
         if labels:
@@ -1363,10 +1462,12 @@ class Shield:
         self._timer.daemon = True
         self._timer.start()
 
-    def _emit(self, action, ip, score, labels, method, path, ua, ref, enforced) -> None:
+    def _emit(self, action, ip, score, labels, method, path, ua, ref, enforced, extra=None) -> None:
         event = {"ts": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(timespec="seconds"),
                  "action": action, "enforced": enforced, "ip": ip, "score": round(score, 1),
                  "hits": labels, "method": method, "path": path[:512], "ua": ua[:256], "ref": ref}
+        if extra:
+            event.update(extra)
         local = self._local
         if getattr(local, "events", None) is None:
             local.events = []

@@ -5,8 +5,8 @@
  * an auto_prepend_file before every script.
  *
  * It decides on the request, answers it here when it is stopped (403, or 429
- * with Retry-After), is for a decoy (the decoy .git/, the fake openapi.json)
- * or is the client check's own, and otherwise lets PHP go on, feeding the
+ * with Retry-After), is for a decoy (the decoy .git/, the fake openapi.json,
+ * a decoy surface) or is the client check's own, and otherwise lets PHP go on, feeding the
  * status and Content-Type it answered with back to the shield when the script
  * ends. With the tripwire on, the client's hidden field is in
  * $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] for the site's forms.
@@ -26,7 +26,8 @@ final class Guard
             ? $request->body($shield->cfg['honeytoken_body_limit'], $post ?? $_POST) : null;
         $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers, $body);
         if ($d->decoy !== '') {                 // a decoy answers, whatever the decision; it is not observed
-            self::answer($shield->decoyReply($request->method, $request->path, $ip), $request->method);
+            self::answer($shield->decoyReply($request->method, $request->path, $ip, $request->query, $request->headers,
+                $body), $request->method);
         }
         if ($d->stop()) {
             self::answer(self::reply($d), $request->method);

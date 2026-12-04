@@ -139,6 +139,15 @@ final class Runner
             if ($expect !== null) {
                 $this->compare($where, $d, $expect, $full, $r['method'] ?? 'GET');
             }
+            if (isset($expect['reply'])) {          // a decoy surface's answer, byte for byte
+                $a = $s->decoyReply($r['method'] ?? 'GET', $r['path'], $d->ip, $r['query'] ?? '', $r['headers'] ?? [],
+                    body($r));
+                $got = ['status' => $a['status'], 'headers' => $a['headers'], 'body' => $a['body']];
+                if ($got !== $expect['reply']) {
+                    $this->fail($where, 'the decoy surface answered ' . substr(json_encode($got), 0, 300) . ', expected '
+                        . substr(json_encode($expect['reply']), 0, 300));
+                }
+            }
         } elseif (isset($step['observe'])) {
             $o = $step['observe'];
             $s->observe($o['ip'], $o['path'], $o['status'], (bool) ($o['induced'] ?? false), $o['content_type'] ?? '',
@@ -337,6 +346,24 @@ check('strikes outlive a track that lapsed, until strike_memory after the block 
     $now += 600;
     same(true, $request('unblock'));
     same(null, $store->get('k:192.0.2.9'), 'unblock forgets them');
+});
+
+check("a decoy surface's event keeps what a signed-in client sent: printable ASCII, 1024 characters or bytes", function () {
+    // The same request as the reference's tests/test_decoy_surfaces.py.
+    [$secret, $addr, $now, $events] = ['tripwire-secret-0123', '203.0.113.90', 1800000000.0, []];
+    $s = new Shield(['mode' => 'enforce', 'tripwire_secret' => $secret, 'decoy_surfaces' => ['admin', 'api', 'backup'],
+        'on_event' => function (array $e) use (&$events): void {
+            $events[] = $e;
+        }], new MemoryStore(), function () use (&$now): float {
+            return $now;
+        });
+    $s->check($addr, 'GET', '/', '', ['User-Agent' => 'sqlmap/1.8.4#stable']);
+    $now += 1;
+    $d = $s->check($addr, 'POST', '/admin/users', "a=%00\u{e9}", ['Content-Type' => 'application/x-www-form-urlencoded',
+        'Cookie' => 'ops_session=' . Decoys::tripwireToken($secret, 'admin', $addr, 1800000000)],
+        "name=\x00\x1b[31m\xff" . str_repeat('x', 2000));
+    $e = end($events);
+    same(['admin', 'decoy', 'a=%00.', 'name=..[31m.' . str_repeat('x', 1012)], [$d->decoy, $e['action'], $e['query'], $e['body']]);
 });
 
 check('the client check script', fn () => same(str_replace('PATH', '"/_artex/check"', $data['client_check_script']),

@@ -8,6 +8,7 @@
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_LURES=1 php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_GIT_DECOY=1 php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_TRIPWIRE=1 php examples/decoys.php
+ *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup php examples/decoys.php
  */
 declare(strict_types=1);
 
@@ -54,6 +55,12 @@ if (in_array((string) getenv('ARTEX_SHIELD_TRIPWIRE'), ['1', 'true', 'yes', 'on'
     if ($paths !== []) {
         echo '# The fake openapi.json is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n";
     }
+}
+$surfaces = array_values(array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_DECOY_SURFACES')) ?: []));
+$paths = array_values(array_intersect_key(Decoys::SURFACE_PATHS, array_flip($surfaces)));
+if ($paths !== []) {
+    echo "\n# The decoy surfaces (ARTEX_SHIELD_DECOY_SURFACES) are answered by prepend.php at ", implode(', ', $paths),
+        ",\n# to clients it is stopping, in enforce mode, where those paths reach PHP: nothing to plant.\n";
 }
 if (in_array((string) getenv('ARTEX_SHIELD_CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true)) {
     echo "\n# HTML: the client check, on every page\n", ClientCheck::tag('/_artex/check'), "\n";

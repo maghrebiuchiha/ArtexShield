@@ -90,6 +90,12 @@ class Runner:
             d = s.check(r["ip"], r.get("method", "GET"), r["path"], r.get("query", ""), r.get("headers", {}), body(r))
             if expect is not None:
                 self.compare(where, d, expect, full, r.get("method", "GET"))
+            if expect is not None and "reply" in expect:    # a decoy surface's answer, byte for byte
+                status, headers, data = s.decoy_reply(r.get("method", "GET"), r["path"], d.ip, r.get("query", ""),
+                                                      r.get("headers", {}), body(r))
+                got = {"status": status, "headers": [list(h) for h in headers], "body": data.decode("utf-8", "replace")}
+                if got != expect["reply"]:
+                    self.fail(where, f"the decoy surface answered {str(got)[:300]}, expected {str(expect['reply'])[:300]}")
         elif "observe" in step:
             o = step["observe"]
             s.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""),

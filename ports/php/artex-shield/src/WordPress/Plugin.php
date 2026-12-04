@@ -38,6 +38,7 @@ final class Plugin
         'cloud_ignore_hosts' => [],     // host names that do, with the names under them (the site's own are added)
         'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
         'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
+        'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -118,9 +119,14 @@ final class Plugin
             if ($s['git_decoy']) {
                 $options['git_decoy_secret'] = $secret;
             }
-            if ($s['tripwire']) {
+            if ($s['tripwire'] || $s['decoy_surfaces']) {      // the surfaces hand out tripwire tokens
                 $options['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+            }
+            if ($s['tripwire']) {
                 $options['tripwire_openapi_paths'] = array_values((array) $s['tripwire_openapi_paths']);
+            }
+            if ($s['decoy_surfaces']) {
+                $options['decoy_surfaces'] = Decoys::SURFACES;
             }
             if ($s['client_check']) {
                 $options['client_check'] = true;

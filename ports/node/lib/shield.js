@@ -7,8 +7,8 @@ const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
 const { makeConfig, nets } = require("./config");
-const { TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, tripwireField, tripwireOpenapi,
-  tripwireOpenapiReply, tripwireToken } = require("./decoys");
+const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, surfaceReply,
+  tripwireField, tripwireOpenapi, tripwireOpenapiReply, tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
   stripSqlComments, urlText } = require("./util");
 
@@ -58,7 +58,7 @@ class Decision {
     this.induced = Boolean(extra.induced);   // a page made the browser send it; pass on to observe()
     this.method = "";                // the method, as observe() wants it: "" for a CORS preflight and for
                                      // methods outside the method matrix; pass on to observe()
-    this.decoy = extra.decoy || "";  // "git" or "openapi": answer with Shield#decoyReply(), not the app and
+    this.decoy = extra.decoy || "";  // "git", "openapi" or a decoy surface: answer with Shield#decoyReply(), not the app and
                                      // not 403/429, and do not call observe()
   }
 
@@ -130,6 +130,20 @@ function isoSeconds(t) {
   return new Date(Math.floor(t) * 1000).toISOString().replace(/\.\d{3}Z$/, "+00:00");
 }
 
+/** The first `limit` characters (bytes, for a body) of what a client sent,
+ * each one outside printable ASCII written as ".", for an event. */
+function printable(data, limit = 1024) {
+  if (!data || !data.length) return "";
+  const text = data instanceof Uint8Array ? Buffer.from(data.subarray(0, limit)).toString("latin1")
+    : py.cpSlice(String(data), limit);
+  return text.replace(/[^\x20-\x7e]/gu, ".");
+}
+
+/** What a client signed in to a decoy surface sent, for its event. */
+function sent(query, body) {
+  return { query: printable(query), body: printable(body) };
+}
+
 class Shield {
   /** `options`: settings (see config.js). `clock`: returns Unix seconds. */
   constructor(options = {}, clock = () => Date.now() / 1000) {
@@ -170,6 +184,7 @@ class Shield {
     this.git = this.cfg.gitDecoySecret ? makeGitDecoy(this.cfg.gitDecoySecret) : null;
     this.tripwire = this.cfg.tripwireSecret || null;
     this.openapi = new Set(this.cfg.tripwireOpenapiPaths);
+    this.surfaces = SURFACES.filter((n) => this.cfg.decoySurfaces.includes(n)).map((n) => [n, SURFACE_PATHS[n]]);
     this.stats = { requests: 0, throttled: 0, blocked: 0, friendly: 0, unidentified: 0, refused: 0 };
     this.unidentifiedWarned = null;
   }
@@ -220,6 +235,9 @@ class Shield {
     const induced = !cfg.scoreInduced && isInduced(h);
     const decoy = this.openapi.has(npath) ? "openapi"
       : this.git !== null && (npath === "/.git" || npath.startsWith("/.git/")) ? "git" : "";
+    // A decoy surface answers in enforce mode, only a client the shield is
+    // stopping, and never a request some page made a browser send.
+    const surface = decoy || !enforce || induced ? "" : this.surface(npath);
     const m = S.ASSESSMENT_UA.exec(ua);
     const hits = [];
     query = query || "";
@@ -257,29 +275,14 @@ class Shield {
       hits.push(["artex:unverified-assessment-label", 100, false]);
     }
     if (enforce && this.blocked(key, now)) {
-      return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
+      if (!surface) return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
+      return this.cornered(clientIp, method, path, query, body, ua, ref, surface, this.lureHits(npath, query, h, body, key));
     }
 
     const seen = this.scan(method, npath, query, h, ua);
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
-    if (cfg.honeytokens.length) {
-      const found = this.honeytoken(npath, query, h, body);
-      if (found) {                         // worth a block on its own, whatever blockScore is
-        const [where, token] = found;
-        seen.push([`decoy:honeytoken-${where}`, Math.max(100, cfg.blockScore), false]);
-        const place = cfg.lureTokens.get(token);
-        if (place) seen.push([`lure:${place}`, 0, false]);   // where it was harvested: the event's record
-      }
-    }
-    if (this.tripwire) {
-      const tripped = this.tripwireFind(npath, query, h, body);
-      if (tripped) {                       // a block on its own too
-        const [where, wire] = tripped;
-        seen.push([`decoy:tripwire-${where}`, Math.max(100, cfg.blockScore), false]);
-        seen.push([`tripwire:${wire.place}`, 0, false]);
-        if (wire.client !== key) seen.push([`tripwire:issued-to=${wire.client}`, 0, false]);   // given to another client
-      }
-    }
+    const lured = this.lureHits(npath, query, h, body, key);
+    seen.push(...lured);
     const checked = this.clientRequest(path, h, now);
 
     if (this.blocked(key, now)) {
@@ -311,7 +314,8 @@ class Shield {
     t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
-    return this.engage(t, key, clientIp, now, hits.map(([l]) => l), method, path, ua, ref, enforce, decoy);
+    return this.engage(t, key, clientIp, now, hits.map(([l]) => l), method, path, ua, ref, enforce, decoy, surface,
+      surface && lured.length ? sent(query, body) : null);
   }
 
   // ---- after the app answered ------------------------------------------------------
@@ -437,11 +441,43 @@ class Shield {
    * observe(). "git": GET or HEAD of a file in the decoy .git/ gets it (200,
    * application/octet-stream), anything else there 404, other methods 405.
    * "openapi": GET or HEAD gets the fake openapi.json made for the client at
-   * `clientIp` (Decision.ip), other methods 405. */
-  decoyReply(method, path, clientIp = "") {
+   * `clientIp` (Decision.ip), other methods 405. A decoy surface answers as
+   * surfaceReply says, with credentials made for that client; the query,
+   * headers and body say whether the request presents one the shield planted,
+   * which signs it in. */
+  decoyReply(method, path, clientIp = "", query = "", headers = null, body = null) {
     const npath = normPath(path);
     if (this.openapi.has(npath)) return tripwireOpenapiReply(method, this.tripwireOpenapi(clientIp));
+    const surface = this.surface(npath);
+    if (surface) {
+      if (!this.tripwire || !this.identified(clientIp)) return tripwireOpenapiReply("GET", "");  // no one client
+      const signedIn = this.lureHits(npath, query || "", headerMap(headers), body, ip.trackKey(clientIp)).length > 0;
+      const secret = this.tripwire;
+      const now = this.clock();
+      return surfaceReply(surface, method, npath.slice(SURFACE_PATHS[surface].length), signedIn,
+        (n) => tripwireToken(secret, surface, clientIp, now + n), now);
+    }
     return gitDecoyReply(this.git, method, npath.startsWith("/.git/") ? npath.slice(6) : null);
+  }
+
+  // ---- decoy surfaces ----------------------------------------------------------------
+  /** The decoy surface whose path `npath` is, or lies below; "" for none. */
+  surface(npath) {
+    for (const [name, prefix] of this.surfaces) {
+      if (npath === prefix || npath.startsWith(`${prefix}/`)) return name;
+    }
+    return "";
+  }
+
+  /** A blocked client on a decoy surface: the surface answers it, and the
+   * request is logged as a "decoy" event. One that presents a credential the
+   * shield planted is signed in there, so what it sends (the query and the
+   * start of the body, printable ASCII only) is logged too. */
+  cornered(clientIp, method, path, query, body, ua, ref, surface, lured) {
+    const labels = ["blocklist", `surface:${surface}`].concat(lured.map(([l]) => l));
+    this.emit("decoy", clientIp, this.cfg.blockScore, labels, method, path, ua, ref, true,
+      lured.length ? sent(query, body) : null);
+    return new Decision("block", true, this.cfg.blockScore, labels, ref, clientIp, { decoy: surface });
   }
 
   // ---- ARTEX's opening probe ----------------------------------------------------------
@@ -614,6 +650,34 @@ class Shield {
       if (token) return [where, token];
     }
     return null;
+  }
+
+  /** The hits for a credential the shield planted, if this request presents
+   * one: a honeytoken (and the place of a lure), then a tripwire token (its
+   * place, and the client it was made for when that is not `key`). Each is
+   * worth a block on its own, whatever blockScore is. */
+  lureHits(npath, query, h, body, key) {
+    const cfg = this.cfg;
+    const hits = [];
+    if (cfg.honeytokens.length) {
+      const found = this.honeytoken(npath, query, h, body);
+      if (found) {
+        const [where, token] = found;
+        hits.push([`decoy:honeytoken-${where}`, Math.max(100, cfg.blockScore), false]);
+        const place = cfg.lureTokens.get(token);
+        if (place) hits.push([`lure:${place}`, 0, false]);   // where it was harvested: the event's record
+      }
+    }
+    if (this.tripwire) {
+      const tripped = this.tripwireFind(npath, query, h, body);
+      if (tripped) {
+        const [where, wire] = tripped;
+        hits.push([`decoy:tripwire-${where}`, Math.max(100, cfg.blockScore), false]);
+        hits.push([`tripwire:${wire.place}`, 0, false]);
+        if (wire.client !== key) hits.push([`tripwire:issued-to=${wire.client}`, 0, false]);   // given to another client
+      }
+    }
+    return hits;
   }
 
   /** The first tripwire token this request carries, and where: [where,
@@ -828,12 +892,18 @@ class Shield {
   }
 
   // ---- fire control ------------------------------------------------------------------
-  engage(t, key, clientIp, now, labels, method, path, ua, ref, enforce, decoy = "") {
+  engage(t, key, clientIp, now, labels, method, path, ua, ref, enforce, decoy = "", surface = "", sent = null) {
     const cfg = this.cfg;
     const score = t.score;
+    if (surface && score >= cfg.throttleScore) {    // stopped, on a decoy surface: the surface answers
+      decoy = surface;
+      labels = labels.concat([`surface:${surface}`]);
+    } else {
+      sent = null;
+    }
     if (score >= cfg.blockScore) {
       this.block(t, key, now);
-      this.emit("block", clientIp, score, labels, method, path, ua, ref, enforce);
+      this.emit("block", clientIp, score, labels, method, path, ua, ref, enforce, sent);
       return new Decision("block", enforce, score, labels, ref, clientIp, { decoy });
     }
     if (score >= cfg.throttleScore) {
@@ -841,7 +911,7 @@ class Shield {
       const wait = Math.max(cfg.retryAfter, Math.ceil(decay) + 1);
       if (!decoy) t.throttledUntil = now + wait;       // the decoy answers with no Retry-After: nothing to ignore
       this.stats.throttled += 1;
-      this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce);
+      this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, sent);
       return new Decision("throttle", enforce, score, labels, ref, clientIp, { retryAfter: wait, decoy });
     }
     t.throttledUntil = 0;
@@ -933,12 +1003,12 @@ class Shield {
     return this.covering(key, true).filter((k) => this.dropBlock(k)).length > 0;
   }
 
-  emit(action, clientIp, score, labels, method, path, ua, ref, enforced) {
+  emit(action, clientIp, score, labels, method, path, ua, ref, enforced, extra = null) {
     const { logger, onEvent } = this.cfg;
     if (!logger && !onEvent) return;
     const event = {
       ts: isoSeconds(this.clock()), action, enforced, ip: clientIp, score: Math.round(score * 10) / 10, hits: labels,
-      method, path: py.cpSlice(path, 512), ua: py.cpSlice(ua, 256), ref,
+      method, path: py.cpSlice(path, 512), ua: py.cpSlice(ua, 256), ref, ...(extra || {}),
     };
     if (logger) logger.warn(JSON.stringify(event));
     if (onEvent) {

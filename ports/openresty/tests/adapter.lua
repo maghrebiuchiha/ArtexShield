@@ -87,6 +87,29 @@ t.check("tripwire_secret: off unless set; on, the field and the fake openapi.jso
     edge.configure({on_event = function() end})
 end)
 
+t.check("decoy_surfaces: off unless listed; on, a client the edge stops gets them, and what to plant says where", function()
+    fresh()
+    local s = edge.configure({on_event = function() end})
+    t.same({}, s.surfaces)
+    t.truthy(not edge.decoys():find("decoy surfaces", 1, true), "nothing about the decoy surfaces")
+    s = edge.configure({mode = "enforce", tripwire_secret = "tripwire-secret-0123", decoy_surfaces = {"backup", "admin"},
+        on_event = function() end})
+    t.same({{"admin", "/admin"}, {"backup", "/backup"}}, s.surfaces)
+    t.same("", s:check("198.51.100.90", "GET", "/backup/", "", {}).decoy, "a visitor who is not stopped")
+    s:check("203.0.113.90", "GET", "/", "", {{"User-Agent", "sqlmap/1.8.4#stable"}})
+    local d = s:check("203.0.113.90", "GET", "/backup/", "", {})
+    t.same({"block", "backup"}, {d.action, d.decoy})
+    local r = s:decoy_reply("GET", "/backup/", "203.0.113.90")
+    t.same({200, "text/html; charset=utf-8"}, {r.status, r.headers[1][2]})
+    t.same("", s:check("203.0.113.90", "GET", "/api/internal/users", "", {}).decoy, "a surface that is off")
+    t.truthy(edge.decoys():find("are answered by access() at /admin, /backup, to clients", 1, true), edge.decoys())
+    for _, bad in ipairs({{decoy_surfaces = {"admin"}}, {tripwire_secret = "tripwire-secret-0123", decoy_surfaces = "admin"},
+                          {tripwire_secret = "tripwire-secret-0123", decoy_surfaces = {"shell"}}}) do
+        t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))
+    end
+    edge.configure({on_event = function() end})
+end)
+
 t.check("canary_paths given outright win over canary_secret", function()
     fresh()
     local s = edge.configure({canary_secret = "c-secret", canary_paths = {"/mine"}, on_event = function() end})

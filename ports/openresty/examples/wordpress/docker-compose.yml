@@ -38,6 +38,11 @@ services:
       ARTEX_SHIELD_CLOUD_PROBES: ${ARTEX_SHIELD_CLOUD_PROBES:-}
       ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES: ${ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES:-}
       ARTEX_SHIELD_CLOUD_IGNORE_HOSTS: ${ARTEX_SHIELD_CLOUD_IGNORE_HOSTS:-}
+      # Decoy surfaces (admin, api, backup, separated by commas): in enforce mode, a client the shield is stopping
+      # that asks for /admin, /api/internal or /backup gets a fake console, API or backup listing instead of the
+      # 403. They need the tripwire's secret (another long random string). Off unless set.
+      ARTEX_SHIELD_TRIPWIRE_SECRET: ${ARTEX_SHIELD_TRIPWIRE_SECRET:-}
+      ARTEX_SHIELD_DECOY_SURFACES: ${ARTEX_SHIELD_DECOY_SURFACES:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

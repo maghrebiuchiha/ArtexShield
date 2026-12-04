@@ -76,6 +76,14 @@ class Runner {
       const r = step.request;
       const d = s.check(r.ip, r.method || "GET", r.path, r.query || "", r.headers || {}, body(r));
       if (expect != null) this.compare(where, d, expect, full, r.method || "GET");
+      if (expect != null && expect.reply) {             // a decoy surface's answer, byte for byte
+        const a = s.decoyReply(r.method || "GET", r.path, d.ip, r.query || "", r.headers || {}, body(r));
+        const got = { status: a.status, headers: a.headers, body: a.body.toString("utf8") };
+        if (JSON.stringify(got) !== JSON.stringify(expect.reply)) {
+          this.fail(where, `the decoy surface answered ${JSON.stringify(got).slice(0, 300)}, expected ` +
+            `${JSON.stringify(expect.reply).slice(0, 300)}`);
+        }
+      }
     } else if (step.observe) {
       const o = step.observe;
       s.observe(o.ip, o.path, o.status, Boolean(o.induced), o.content_type || "", o.method || "");
@@ -244,6 +252,23 @@ test("tripwire tokens, the hidden field and the fake openapi.json", () => {
     assert.deepStrictEqual([r.status, r.headers, r.body.toString("utf8")], [item.status, item.headers, item.body],
       JSON.stringify(item));
   }
+});
+
+test("a decoy surface's event keeps what a signed-in client sent: printable ASCII, 1024 characters or bytes", () => {
+  // The same request as the reference's tests/test_decoy_surfaces.py.
+  const secret = "tripwire-secret-0123";
+  const addr = "203.0.113.90";
+  const events = [];
+  let now = data.t0;
+  const s = new Shield({ mode: "enforce", tripwireSecret: secret, decoySurfaces: ["admin", "api", "backup"], logger: null,
+    onEvent: (e) => events.push(e) }, () => now);
+  s.check(addr, "GET", "/", "", { "User-Agent": "sqlmap/1.8.4#stable" });
+  now += 1;
+  const d = s.check(addr, "POST", "/admin/users", "a=%00é", { "Content-Type": "application/x-www-form-urlencoded",
+    Cookie: `ops_session=${tripwireToken(secret, "admin", addr, data.t0)}` },
+  Buffer.concat([Buffer.from("name=\x00\x1b[31m\xff", "latin1"), Buffer.alloc(2000, "x")]));
+  const e = events.at(-1);
+  assert.deepStrictEqual([d.decoy, e.action, e.query, e.body], ["admin", "decoy", "a=%00.", `name=..[31m.${"x".repeat(1012)}`]);
 });
 
 test("every pattern reads the probe texts as Python does", () => {

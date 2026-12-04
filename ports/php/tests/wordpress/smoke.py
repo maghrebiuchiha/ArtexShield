@@ -8,6 +8,7 @@
     python3 smoke.py openapi http://localhost:8090            # unblocked again: the fake openapi.json and its key
     python3 smoke.py artifacts http://localhost:8090          # unblocked again: a pickle WordPress does not have
     python3 smoke.py cloud http://wordpress                   # from another address: an S3 client signs a request for AWS
+    python3 smoke.py surfaces http://wordpress                # from another address: a stopped client in the fake console
 
 Each part prints what it checks and exits 1 on the first failure. Standard library only.
 """
@@ -88,7 +89,8 @@ if PART == "admin":
                                                                         "git_dumper", "git_decoy", "artifacts",
                                                                         "artifact_ignore_prefixes", "cloud",
                                                                         "cloud_ignore_prefixes", "cloud_ignore_hosts",
-                                                                        "tripwire", "tripwire_openapi_paths")))
+                                                                        "tripwire", "tripwire_openapi_paths",
+                                                                        "decoy_surfaces")))
     expect("it lists the scanner's event", "tool:sqlmap" in page)
     settings_form = page.split('action="options.php"', 1)[-1].split("</form>", 1)[0]     # not the unblock forms below it
     form = dict(re.findall(r"""<input type=["']hidden["'] (?:id=["'][^"']*["'] )?name=["']([^"']+)["'] value=["']([^"']*)["']""",
@@ -102,6 +104,7 @@ if PART == "admin":
                  "artex_shield_settings[artifact_ignore_prefixes]": "/wp-content/uploads/models",
                  "artex_shield_settings[cloud]": "1", "artex_shield_settings[cloud_ignore_hosts]": "s3.media.example",
                  "artex_shield_settings[tripwire]": "1", "artex_shield_settings[tripwire_openapi_paths]": "/openapi.json",
+                 "artex_shield_settings[decoy_surfaces]": "1",
                  "artex_shield_settings[trusted_proxies]": "not-a-network", "artex_shield_settings[allow_cidrs]": "",
                  "artex_shield_settings[exempt_paths]": "/healthz", "artex_shield_settings[store]": "auto"})
     status, headers, page = fetch("/wp-admin/options.php", form)
@@ -200,5 +203,35 @@ elif PART == "cloud":
            status == 429 and "Retry-After" in headers and 'id="loginform"' not in body, body[:300])
     status, _, _ = fetch("/wp-login.php")
     expect(f"and its address with it ({status})", status == 429)
+
+elif PART == "surfaces":
+    # Ticked in the admin part. Apache hands /admin, /api/internal and /backup to WordPress, where the plugin
+    # answers a client it is stopping before WordPress runs; anyone else gets WordPress's own answer.
+    status, headers, page = fetch("/admin/")
+    expect(f"a visitor the plugin is not stopping gets WordPress's own answer ({status})",
+           headers.get("X-Redirect-By") == "WordPress" and "Operations console" not in page, (status, headers))
+    status, _, _ = fetch("/", headers={"User-Agent": "sqlmap/1.8.4#stable"})
+    expect(f"a scanner is blocked ({status})", status == 403)
+    status, headers, page = fetch("/backup/")
+    expect(f"then /backup/ is a fake listing ({status})", status == 200 and '<a href="app.env.bak">app.env.bak</a>' in page
+           and headers.get("Content-Security-Policy") == "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+           (headers, page[:500]))
+    status, _, saved = fetch("/backup/app.env.bak")
+    m = re.search(r"BREAKGLASS_PASSWORD=([0-9a-f]{44})", saved)
+    expect(f"a backup in it holds a password of the client's own ({status})", status == 200 and m is not None, saved[:500])
+    status, headers, _ = fetch("/admin/login", {"username": "ops-breakglass", "password": m.group(1)})
+    expect(f"which signs in to the fake console ({status})", status == 303 and headers.get("Location") == "/admin/"
+           and headers.get("Set-Cookie", "").startswith("ops_session="), headers)
+    status, _, page = fetch("/admin/")
+    key = re.search(r"<td>(svc_[0-9a-f]{44})</td>", page)
+    expect(f"the console, with the cookie it set ({status})", status == 200 and "Signed in as ops-breakglass." in page
+           and key is not None, page[:500])
+    status, headers, _ = fetch("/admin/users", {"username": "zq7user", "role": "admin"})
+    expect(f"an action is taken, and logged ({status})", status == 303 and headers.get("Location") == "/admin/", headers)
+    status, headers, body = fetch("/api/internal/users", headers={**BROWSER, "Authorization": "Bearer " + key.group(1)})
+    expect(f"a service key from the console opens the fake API ({status})", status == 200 and '"api_key":"usr_' in body
+           and headers.get("Content-Type") == "application/json", (headers, body[:300]))
+    status, _, body = fetch("/")
+    expect(f"the site itself stays blocked ({status})", status == 403 and body.startswith("Request blocked."), body[:300])
 
 print("all good")

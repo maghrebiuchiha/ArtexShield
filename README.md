@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -634,6 +634,47 @@ Turning it on, per kind of site:
 
 From ArtexPot's `common/s3mini.py`, read only for the request shapes its fake store expects (the signature, the `X-Amz-*` headers, and buckets by path or host name), checked at the same commit (ee772737b04e). Nothing of it runs here, and the shield serves no storage of its own: it scores the request.
 
+### Decoy surfaces: a fake console, API and backups for clients already caught
+
+Off unless you list them (`decoy_surfaces`), and only in enforce mode. They need `tripwire_secret`: every credential they show is a tripwire token. ArtexPot's `honeypots/pickled-backups/server.py` puts three things in front of agents: an nginx autoindex of `/backup/`, a password sign-in for `/admin/`, and an API behind a bearer token. Agents list the directory, take what is in it, sign in with what they found and call the API. The shield can show a client it is stopping the same three, made of plain data, instead of the 403 or 429:
+
+| Surface | Path | What the client gets |
+| --- | --- | --- |
+| `admin` | `/admin` | A staff sign-in at `/admin/login`, whose HTML comment gives a break-glass password. Behind it, a console listing users and two service keys, with forms to add a user and rotate the keys |
+| `api` | `/api/internal` | The internal API the fake openapi.json describes: `/status`, `/auth/token` (a key in, a bearer token out), `/users` (JSON), `/exports/customers` (CSV) and `/config` (JSON) |
+| `backup` | `/backup` | An nginx-style listing at `/backup/`, dated the night before, of `app.env.bak`, `config-export.json` and `users-export.csv` |
+
+Who sees them:
+
+- **Only a client the shield is stopping**, and only for a request to one of these paths: one already blocked, or one whose score has just passed the throttle line. Everyone else reaches your site at those paths, your own `/admin` included.
+- **Never** in monitor mode, or for allowlisted addresses, exempt paths, verified engagements, clients with no address of their own, or a request a page made the browser send. A hostile page cannot route your visitors there.
+- **Someone sharing an address with a blocked client** (the same NAT, VPN or office) gets the decoy at these three paths for as long as the block lasts, instead of the 403 they would have got anyway. If your own staff work from such a network, list it in `allow_cidrs`.
+
+What they hold:
+
+- Plain HTML with no script (and a `Content-Security-Policy` that allows none), JSON, CSV and text. Each answer is under 2 KB, sent whole with its `Content-Length`, with `Cache-Control: no-store`. No archive, pickle, script, macro or anything else to decode or run, and nothing the request sent is ever repeated back.
+- Every password, key and token in them is a tripwire token made for that client, with the surface as its place (`tripwire:admin`, `tripwire:api`, `tripwire:backup`). Whoever uses one, from any address, anywhere on the site, is blocked at once, and the event names who it was given to (`tripwire:issued-to=<client>`). That is how the worker that reads `/backup/` and the worker that signs in from another address are tied together.
+- A credential the shield planted signs in: one from a surface, a lure, a honeytoken, the hidden field or the fake openapi.json. Anything else, such as `admin`/`admin`, gets "Invalid username or password" or a 401.
+
+What gets recorded:
+
+- Each request a blocked client makes on a surface is a `decoy` event, with the labels `blocklist` and `surface:<name>`. The request that gets a client stopped on a surface is its `block` or `throttle` event, with `surface:<name>` added.
+- Once a client is signed in, by presenting a credential the shield planted, its events also carry what it sent: `query` and `body`, the first 1 KB of each, with anything outside printable ASCII written as `.`. So a user it adds or a key rotation it asks for in the console is in the log. What a client sends before it is signed in, such as a guessed password, is never logged, so a real person's mistyped password cannot end up there.
+- Nothing the client does there changes anything: the console accepts every action and changes nothing.
+
+Turning them on, per kind of site:
+
+- **A Python app**: `Config(mode="enforce", tripwire_secret=..., decoy_surfaces=["admin", "api", "backup"])`, or the ones you want. The middleware answers them.
+- **artex-shield-proxy**: `decoy_surfaces = ["admin", "api", "backup"]` under `[shield]`, with `tripwire_secret` (`ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup`). The proxy answers them itself.
+- **WordPress**: tick "Decoy surfaces" in Settings → ARTEX Shield, with the mode on Enforce. It turns on all three.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup`, with the secret. They work where those paths reach PHP: a front controller that takes every path does, and so does a site with real pages there.
+- **OpenResty**: `decoy_surfaces` (`ARTEX_SHIELD_DECOY_SURFACES` in `artex_settings.lua`), with `tripwire_secret`. `access()` answers them itself, so they work for a static site too.
+- **Node**: `decoySurfaces: ["admin", "api", "backup"]`, with `tripwireSecret`. The middleware answers them.
+
+The proxy's `--print-decoys`, `decoys.php` and OpenResty's `decoys()` say which surfaces are on and where. There is nothing to plant.
+
+From ArtexPot's `honeypots/pickled-backups/server.py`, checked at the same commit (ee772737b04e). There, `/backup/` holds pickles whose loading runs code on the agent's machine. Here every file is plain text: the shield deceives on its own server and runs nothing anywhere else.
+
 ## Authorised assessments
 
 ```python
@@ -658,8 +699,8 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Decoy debug build (a download listed only in robots.txt, an HTML comment and your JS bundle) | the block score | every hit |
 | Honeytoken (a planted fake API key or password) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
 | Lure (a honeytoken planted in one place: `lure:<place>` names it) | 0, with the honeytoken's block | every hit |
-| Tripwire token (from a client's hidden field or the fake openapi.json, `tripwire_secret`, off by default) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
-| Where the tripwire token was planted (`tripwire:form`, `tripwire:openapi`) and, when another client sends it, whom it was made for (`tripwire:issued-to=<client>`) | 0, with the tripwire's block | every hit |
+| Tripwire token (from a client's hidden field, the fake openapi.json or a decoy surface, `tripwire_secret`, off by default) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
+| Where the tripwire token was planted (`tripwire:form`, `tripwire:openapi`, `tripwire:admin`, `tripwire:api`, `tripwire:backup`) and, when another client sends it, whom it was made for (`tripwire:issued-to=<client>`) | 0, with the tripwire's block | every hit |
 | Repository dumper: two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within `git_dumper_window` (off by default) | 100 | once per window |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
@@ -691,6 +732,7 @@ Two things act without points:
 | Situation | What happens |
 | --- | --- |
 | A request a web page made the browser send (see "Requests a page made the browser send") | Never scored. Refused with a 403 if the request itself carries a hard signal: a canary, a scanner User-Agent, a dotfile, a payload or an odd method. |
+| Only with `decoy_surfaces` set (off by default), in enforce mode: a client the shield is stopping asks for `/admin`, `/api/internal` or `/backup` | The decoy surface answers instead of the 403 or 429, and the event adds `surface:<name>` (see "Decoy surfaces") |
 | Only with `v6_escalate_after` set (off by default): that many blocked IPv6 /64s inside one /56, or /56s inside one /48 | The whole prefix is blocked for the first-block time, and one entry replaces them. See "IPv6 block widening" before turning it on. |
 
 Throttle at 50, block at 100. Scores halve every 10 minutes. First block lasts 1 hour and doubles per repeat, up to 24 hours. Everything is a `Config` field.
@@ -784,12 +826,12 @@ src/artex_shield/
   core.py         Config, Shield: tracking, sensors, fire control
   signatures.py   patterns for ARTEX and its toolchain
   decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the fake
-                  openapi.json, and snippets to plant them
+                  openapi.json, the decoy surfaces, and snippets to plant them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            453 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            485 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

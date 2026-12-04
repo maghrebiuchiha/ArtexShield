@@ -63,7 +63,8 @@ final class Admin
         } else {
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
-        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'cloud', 'tripwire', 'client_check'] as $flag) {
+        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'cloud', 'tripwire', 'decoy_surfaces',
+                     'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -169,6 +170,8 @@ final class Admin
             . esc_html__('Cloud credentials: a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header, or addressed to an S3 endpoint (Host s3.<domain> or <bucket>.s3.<domain>) is a hard signal. The headers CloudFront, SNS and Firehose send never count, nor does your site\'s own address. Leave it off if AWS signs requests to your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
             . esc_html__('Hidden-field tripwire: put a hidden field of each visitor\'s own in the login, registration and lost-password forms. Browsers never send it; whoever sends it back is blocked', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[decoy_surfaces]" value="1"' . $checked((bool) $s['decoy_surfaces']) . '> '
+            . esc_html__('Decoy surfaces: in enforce mode, a client the shield is stopping that asks for /admin, /api/internal or /backup gets a fake staff console, internal API or backup listing instead of the 403: plain pages and data, seeded with fake credentials of its own. Using one blocks whoever does, and what it does in the fake console is logged. Visitors who are not stopped always get your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[client_check]" value="1"' . $checked((bool) $s['client_check']) . '> '
             . esc_html__('Client check: a small script reports browser automation (soft evidence only; visitors without JavaScript are never affected)', 'artex-shield') . '</label></td></tr>';
         $area = static function (string $field, string $label, string $help) use ($s, $name): void {

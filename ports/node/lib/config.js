@@ -5,7 +5,7 @@
 const ip = require("./ip");
 const py = require("./py");
 const { hosts, prefixes } = require("./util");
-const { GIT_DECOY_PLACES, LURE_NAME, lureTokens, makeLures } = require("./decoys");
+const { GIT_DECOY_PLACES, LURE_NAME, SURFACES, lureTokens, makeLures } = require("./decoys");
 
 const DEFAULTS = {
   mode: "monitor",
@@ -109,6 +109,19 @@ const DEFAULTS = {
   cloudProbes: false,
   cloudIgnorePrefixes: [],
   cloudIgnoreHosts: [],
+  // Decoy surfaces (Shield#decoyReply), off unless listed: "admin" (a staff
+  // sign-in at /admin/login and a console behind it), "api" (the internal API
+  // at /api/internal that the fake openapi.json describes) and "backup" (a
+  // listing at /backup/ and the files in it). Only clients the shield is
+  // stopping see them, and only in enforce mode: a request there that would
+  // be answered 403 or 429 gets the surface's answer instead, so a client that
+  // was caught goes on exploring a fake site while everyone else reaches
+  // yours. They hold plain HTML, JSON, CSV and text, seeded with tripwire
+  // tokens made for that client. A credential the shield planted signs in to
+  // the console and opens the API, and each request a stopped client makes on
+  // a surface is logged, with what it sent once it is signed in. Needs
+  // tripwireSecret.
+  decoySurfaces: [],
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -175,6 +188,18 @@ function makeConfig(options = {}) {
   }
   c.tripwireOpenapiPaths = prefixes(c.tripwireOpenapiPaths, "tripwireOpenapiPaths");
   if (c.tripwireOpenapiPaths.length && !c.tripwireSecret) throw new Error("tripwireOpenapiPaths needs tripwireSecret");
+  if (typeof c.decoySurfaces === "string") {
+    throw new Error("decoySurfaces must be a list of names (admin, api, backup), not one string");
+  }
+  c.decoySurfaces = Array.from(c.decoySurfaces || []);
+  for (const name of c.decoySurfaces) {
+    if (!SURFACES.includes(name)) {
+      throw new Error(`decoySurfaces: ${JSON.stringify(name)} is not one of ${SURFACES.join(", ")}`);
+    }
+  }
+  if (c.decoySurfaces.length && !c.tripwireSecret) {
+    throw new Error("decoySurfaces needs tripwireSecret: the credentials they hand out are tripwire tokens");
+  }
   c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {
     if (py.cpLength(token) < 12 || py.hasSpace(token)) {

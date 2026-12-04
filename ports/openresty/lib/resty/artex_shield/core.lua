@@ -159,6 +159,16 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.tripwire_openapi_paths) do
         self.openapi[p] = true
     end
+    -- The decoy surfaces that are on, in decoys.SURFACES order: {name, path}.
+    self.surfaces = {}
+    for _, name in ipairs(decoys.SURFACES) do
+        for _, on in ipairs(cfg.decoy_surfaces) do
+            if on == name then
+                self.surfaces[#self.surfaces + 1] = {name, decoys.SURFACE_PATHS[name]}
+                break
+            end
+        end
+    end
     self.history = max(cfg.rate_limit, cfg.cadence_samples)
     self.track_ttl = max(7 * 86400, 2 * cfg.max_block_ttl, 2 * cfg.client_check_ttl)
     self.stats = {requests = 0, throttled = 0, blocked = 0, friendly = 0, unidentified = 0, refused = 0}
@@ -492,10 +502,14 @@ end
 -- ---- events ----------------------------------------------------------------------------
 local log_json
 
-emit = function(self, action, addr, score, labels, method, path, ua, ref, enforced)
+-- extra: {query, body} to add to the event (what a client sent on a decoy surface), or nil.
+emit = function(self, action, addr, score, labels, method, path, ua, ref, enforced, extra)
     local event = {ts = os.date("!%Y-%m-%dT%H:%M:%S", floor(self:now())) .. "+00:00", action = action,
         enforced = enforced, ip = addr, score = floor(score * 10 + 0.5) / 10, hits = labels, method = method,
         path = py.slice(path, 512), ua = py.slice(ua, 256), ref = ref}
+    if extra then
+        event.query, event.body = extra.query, extra.body
+    end
     local hook = self.cfg.on_event
     if hook == nil then
         if not log_json then
@@ -672,6 +686,77 @@ end
 -- ---- sensors -------------------------------------------------------------------------------
 local search = signatures.search
 
+-- The hits for a credential the shield planted, if this request presents
+-- one: a honeytoken (and the place of a lure), then a tripwire token (its
+-- place, and the client it was made for when that is not key). Each is worth
+-- a block on its own, whatever block_score is.
+local function lure_hits(self, npath, query, h, order, body, key)
+    local cfg, hits = self.cfg, {}
+    if cfg.honeytokens[1] then
+        local where, token = honeytoken(self, npath, query, h, order, body)
+        if where then
+            hits[#hits + 1] = {"decoy:honeytoken-" .. where, max(100, cfg.block_score), false}
+            local place = cfg.lure_tokens[token]
+            if place then                           -- where it was harvested: no points, it is the event's record
+                hits[#hits + 1] = {"lure:" .. place, 0, false}
+            end
+        end
+    end
+    if self.tripwire then
+        local where, wire = tripwire_find(self, npath, query, h, order, body)
+        if where then
+            hits[#hits + 1] = {"decoy:tripwire-" .. where, max(100, cfg.block_score), false}
+            hits[#hits + 1] = {"tripwire:" .. wire.place, 0, false}
+            if wire.client ~= key then              -- given to another client: the event names it
+                hits[#hits + 1] = {"tripwire:issued-to=" .. wire.client, 0, false}
+            end
+        end
+    end
+    return hits
+end
+
+-- ---- decoy surfaces -------------------------------------------------------------------------
+-- The decoy surface whose path npath is, or lies below; "" for none.
+local function surface_of(self, npath)
+    for _, on in ipairs(self.surfaces) do
+        local prefix = on[2]
+        if npath == prefix or sub(npath, 1, #prefix + 1) == prefix .. "/" then
+            return on[1]
+        end
+    end
+    return ""
+end
+
+-- The first limit characters (bytes, for a body) of what a client sent, each
+-- one outside printable ASCII written as ".", for an event.
+local function printable(data, bytes, limit)
+    limit = limit or 1024
+    if data == nil or data == "" then
+        return ""
+    end
+    if bytes then
+        return (gsub(sub(data, 1, limit), "[^\32-\126]", "."))
+    end
+    local text = gsub(py.slice(data, limit), "[\192-\247][\128-\191]*", ".")     -- one "." per character
+    return (gsub(text, "[^\32-\126]", "."))
+end
+
+-- What a client signed in to a decoy surface sent, for its event.
+local function sent(query, body)
+    return {query = printable(query, false), body = printable(body, true)}
+end
+
+-- A blocked client on a decoy surface: the surface answers it, and the
+-- request is logged as a "decoy" event. One that presents a credential the
+-- shield planted is signed in there, so what it sends (the query and the
+-- start of the body, printable ASCII only) is logged too.
+local function cornered(self, addr, method, path, query, body, ua, ref, surface, lured)
+    local labels = concat_lists({"blocklist", "surface:" .. surface}, labels_of(lured))
+    emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true,
+        lured[1] and sent(query, body) or nil)
+    return decision("block", true, self.cfg.block_score, labels, ref, addr, {decoy = surface})
+end
+
 local function scan(self, method, npath, query, h, order, ua)
     local cfg, sig = self.cfg, self.sig
     local hits = {}
@@ -818,12 +903,17 @@ local function client_hits(self, t, now, checked)
 end
 
 -- ---- fire control --------------------------------------------------------------------------------
-local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce, decoy)
+local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce, decoy, surface, extra)
     local cfg = self.cfg
     local score = score_of(t)
+    if surface ~= "" and score >= cfg.throttle_score then     -- stopped, on a decoy surface: the surface answers
+        decoy, labels = surface, concat_lists(labels, {"surface:" .. surface})
+    else
+        extra = nil
+    end
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
-        emit(self, "block", addr, score, labels, method, path, ua, ref, enforce)
+        emit(self, "block", addr, score, labels, method, path, ua, ref, enforce, extra)
         return decision("block", enforce, score, labels, ref, addr, {decoy = decoy})
     end
     if score >= cfg.throttle_score then
@@ -832,7 +922,7 @@ local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref
             t.throttled_until = now + wait
         end
         self.stats.throttled = self.stats.throttled + 1
-        emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce)
+        emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce, extra)
         return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait, decoy = decoy})
     end
     t.throttled_until = 0
@@ -1127,6 +1217,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local induced = not cfg.score_induced and util.induced(h)
     local decoy = self.openapi[npath] and "openapi"
         or self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
+    -- A decoy surface answers in enforce mode, only a client the shield is
+    -- stopping, and never a request some page made a browser send.
+    local surface = (decoy ~= "" or not enforce or induced) and "" or surface_of(self, npath)
     local eref = signatures.capture(sig.assessment_ua, ua)
     local hits = {}
 
@@ -1168,8 +1261,15 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         end
         hits[#hits + 1] = {"artex:unverified-assessment-label", 100, false}
     end
+    -- Already blocked: no need to look further. (Monitor mode did not stop
+    -- the client, so there it keeps looking: see below.) On a decoy surface
+    -- the surface answers it.
     if enforce and blocked(self, cx, key, now) then
-        return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
+        if surface == "" then
+            return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
+        end
+        return cornered(self, addr, method, path, query, body, ua, ref, surface,
+            lure_hits(self, npath, query, h, order, body, key))
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
@@ -1178,29 +1278,16 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             seen[#seen + 1] = hit
         end
     end
-    if cfg.honeytokens[1] then
-        local where, token = honeytoken(self, npath, query, h, order, body)
-        if where then                               -- worth a block on its own, whatever block_score is
-            seen[#seen + 1] = {"decoy:honeytoken-" .. where, max(100, cfg.block_score), false}
-            local place = cfg.lure_tokens[token]
-            if place then                           -- where it was harvested: the event's record
-                seen[#seen + 1] = {"lure:" .. place, 0, false}
-            end
-        end
-    end
-    if self.tripwire then
-        local where, wire = tripwire_find(self, npath, query, h, order, body)
-        if where then                               -- a block on its own too
-            seen[#seen + 1] = {"decoy:tripwire-" .. where, max(100, cfg.block_score), false}
-            seen[#seen + 1] = {"tripwire:" .. wire.place, 0, false}
-            if wire.client ~= key then              -- given to another client: the event names it
-                seen[#seen + 1] = {"tripwire:issued-to=" .. wire.client, 0, false}
-            end
-        end
+    local lured = lure_hits(self, npath, query, h, order, body, key)
+    for _, hit in ipairs(lured) do
+        seen[#seen + 1] = hit
     end
     local checked = client_request(self, path, h, now)
 
     if blocked(self, cx, key, now) then
+        if enforce and surface ~= "" then             -- blocked by another request in the meantime
+            return cornered(self, addr, method, path, query, body, ua, ref, surface, lured)
+        end
         local all = concat_lists(hits, seen)
         local labels = concat_lists({"blocklist"}, labels_of(all))
         local loud = labels_of(all, true)[1] ~= nil
@@ -1241,7 +1328,8 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end
     add(self, t, hits)
-    local d = engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce, decoy)
+    local d = engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce, decoy, surface,
+        surface ~= "" and lured[1] and sent(query, body) or nil)
     d.watch = watch
     return d
 end
@@ -1251,9 +1339,9 @@ end
 -- header_map; body: the start of the body, read only for honeytokens and
 -- tripwire tokens (reads_body()). Returns a decision: {action, enforced,
 -- stop, score, hits, ref, ip, retry_after, friendly, induced, method, decoy};
--- pass induced and method on to observe(). decoy "git" or "openapi": answer
--- with decoy_reply(), not the site and not 403/429, and do not call
--- observe().
+-- pass induced and method on to observe(). decoy "git", "openapi" or a decoy
+-- surface ("admin", "api", "backup"): answer with decoy_reply(), not the site
+-- and not 403/429, and do not call observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
     local verb = self:observe_method(method, headers)
@@ -1268,11 +1356,28 @@ end
 -- its status to observe(). "git": GET or HEAD of a file in the decoy .git/
 -- gets it (200, application/octet-stream), anything else there 404, and other
 -- methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the
--- client at addr (decision.ip), other methods 405.
-function Shield:decoy_reply(method, path, addr)
+-- client at addr (decision.ip), other methods 405. A decoy surface answers as
+-- decoys.surface_reply says, with credentials made for that client; query,
+-- headers and body (as check() was given them) say whether the request
+-- presents one the shield planted, which signs it in.
+function Shield:decoy_reply(method, path, addr, query, headers, body)
     local npath = util.norm_path(py.utf8(path or "/"))
     if self.openapi[npath] then
         return decoys.tripwire_openapi_reply(py.utf8(method or "GET"), self:tripwire_openapi(addr))
+    end
+    local surface = surface_of(self, npath)
+    if surface ~= "" then
+        addr = py.utf8(addr or "")
+        if not self.tripwire or not self:identified(addr) then     -- no one client to make credentials for
+            return decoys.tripwire_openapi_reply("GET", "")
+        end
+        local h, order = header_map(headers or {})
+        local signed_in = lure_hits(self, npath, py.utf8(query or ""), h, order, body, ip.track_key(addr))[1] ~= nil
+        local secret, now = self.tripwire, self:now()
+        return decoys.surface_reply(surface, py.utf8(method or "GET"), sub(npath, #decoys.SURFACE_PATHS[surface] + 1),
+            signed_in, function(n)
+                return decoys.tripwire_token(secret, surface, addr, now + n)
+            end, now)
     end
     if self.git_on and not self.git then
         self.git = decoys.git_decoy(self.cfg.git_decoy_secret)

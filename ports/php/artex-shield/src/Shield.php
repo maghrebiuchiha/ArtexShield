@@ -43,6 +43,7 @@ final class Shield
     private ?array $git = null;              // and its files, made when first asked for (Decoys::gitDecoy)
     private ?string $tripwire;               // the tripwire's secret (tripwire_secret), null when it is off
     private array $openapi = [];             // tripwire_openapi_paths: path => true
+    private array $surfaces = [];            // decoy_surfaces: [name, path] each
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
     private array $matrixBits = [];          // method -> its bit in a method-matrix record
@@ -97,6 +98,11 @@ final class Shield
         $this->tripwire = $tripwire !== null && $tripwire !== '' ? (string) $tripwire : null;
         foreach ($this->cfg['tripwire_openapi_paths'] as $p) {
             $this->openapi[$p] = true;
+        }
+        foreach (Decoys::SURFACES as $name) {
+            if (in_array($name, $this->cfg['decoy_surfaces'], true)) {
+                $this->surfaces[] = [$name, Decoys::SURFACE_PATHS[$name]];
+            }
         }
         $secret = $this->cfg['client_check_secret'];
         $this->checkKey = ($secret !== null && $secret !== '') ? (string) $secret : random_bytes(32);
@@ -189,6 +195,9 @@ final class Shield
         $induced = !$cfg['score_induced'] && Util::induced($h);
         $decoy = isset($this->openapi[$npath]) ? 'openapi'
             : ($this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : '');
+        // A decoy surface answers in enforce mode, only a client the shield is stopping, and never a request some
+        // page made a browser send.
+        $surface = $decoy !== '' || !$enforce || $induced ? '' : $this->surface($npath);
         $sig = Signatures::get();
         $m = null;
         $assessment = Signatures::search($sig['assessment_ua'], $ua, $m);
@@ -233,38 +242,25 @@ final class Shield
             $hits[] = ['artex:unverified-assessment-label', 100.0, false];
         }
         if ($enforce && $this->blocked($key, $now)) {
-            return new Decision('block', $enforce, $cfg['block_score'], ['blocklist'], $ref, $ip, decoy: $decoy);
+            if ($surface === '') {
+                return new Decision('block', $enforce, $cfg['block_score'], ['blocklist'], $ref, $ip, decoy: $decoy);
+            }
+            return $this->cornered($ip, $method, $path, $query, $body, $ua, $ref, $surface,
+                $this->lureHits($npath, $query, $h, $body, $key));
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
         if ($cfg['cloud_probes']) {
             array_push($seen, ...$this->cloudHits($path, $h));
         }
-        if ($cfg['honeytokens']) {
-            $found = $this->honeytoken($npath, $query, $h, $body);
-            if ($found !== null) {                  // worth a block on its own, whatever block_score is
-                [$where, $token] = $found;
-                $seen[] = ["decoy:honeytoken-$where", max(100.0, $cfg['block_score']), false];
-                $place = $cfg['lure_tokens'][$token] ?? null;
-                if ($place !== null) {              // where it was harvested: the event's record
-                    $seen[] = ["lure:$place", 0.0, false];
-                }
-            }
-        }
-        if ($this->tripwire !== null) {
-            $tripped = $this->tripwireFind($npath, $query, $h, $body);
-            if ($tripped !== null) {                // a block on its own too
-                [$where, $wire] = $tripped;
-                $seen[] = ["decoy:tripwire-$where", max(100.0, $cfg['block_score']), false];
-                $seen[] = ["tripwire:{$wire['place']}", 0.0, false];
-                if ($wire['client'] !== $key) {     // given to another client: the event names it
-                    $seen[] = ["tripwire:issued-to={$wire['client']}", 0.0, false];
-                }
-            }
-        }
+        $lured = $this->lureHits($npath, $query, $h, $body, $key);
+        array_push($seen, ...$lured);
         $checked = $this->clientRequest($path, $h, $now);
 
         if ($this->blocked($key, $now)) {
+            if ($enforce && $surface !== '') {      // blocked in the meantime, by a wider block
+                return $this->cornered($ip, $method, $path, $query, $body, $ua, $ref, $surface, $lured);
+            }
             $all = array_merge($hits, $seen);
             $labels = array_merge(['blocklist'], array_column($all, 0));
             $loud = (bool) array_filter($all, static fn (array $x): bool => !$x[2]);
@@ -299,7 +295,8 @@ final class Shield
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
         }
         $this->add($t, $hits);
-        return $this->engage($t, $key, $ip, $now, array_column($hits, 0), $method, $path, $ua, $ref, $enforce, $decoy);
+        return $this->engage($t, $key, $ip, $now, array_column($hits, 0), $method, $path, $ua, $ref, $enforce, $decoy,
+            $surface, $surface !== '' && $lured ? self::sent($query, $body) : null);
     }
 
     // ---- after the site answered -----------------------------------------------------
@@ -477,18 +474,81 @@ final class Shield
      * 'body' => '...']. Send it instead of running the site, and do not pass its status to observe(). "git": GET or
      * HEAD of a file in the decoy .git/ gets it (200, application/octet-stream), anything else there 404, and other
      * methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the client at $ip (Decision::$ip),
-     * other methods 405.
+     * other methods 405. A decoy surface answers as Decoys::surfaceReply says, with credentials made for that client;
+     * the query, headers and body say whether the request presents one the shield planted, which signs it in.
      */
-    public function decoyReply(string $method, string $path, string $ip = ''): array
+    public function decoyReply(string $method, string $path, string $ip = '', string $query = '', array $headers = [],
+                               ?string $body = null): array
     {
-        if (isset($this->openapi[Util::normPath($path)])) {
+        $npath = Util::normPath($path);
+        if (isset($this->openapi[$npath])) {
             return Decoys::tripwireOpenapiReply($method, $this->tripwireOpenapi($ip));
+        }
+        $surface = $this->surface($npath);
+        if ($surface !== '') {
+            if ($this->tripwire === null || !$this->identified($ip)) {   // no one client to make credentials for
+                return Decoys::tripwireOpenapiReply('GET', '');
+            }
+            $h = [];
+            foreach ($headers as $k => $v) {
+                $h[Py::lower((string) $k)] = is_array($v) ? implode(', ', $v) : (string) $v;
+            }
+            $signedIn = (bool) $this->lureHits($npath, $query, $h, $body, Ip::trackKey($ip));
+            $secret = $this->tripwire;
+            $now = $this->now();
+            return Decoys::surfaceReply($surface, $method, substr($npath, strlen(Decoys::SURFACE_PATHS[$surface])),
+                $signedIn, static fn (int $n): string => Decoys::tripwireToken($secret, $surface, $ip, $now + $n), $now);
         }
         if ($this->gitOn && $this->git === null) {
             $this->git = Decoys::gitDecoy((string) $this->cfg['git_decoy_secret']);
         }
-        $npath = Util::normPath($path);
         return Decoys::gitDecoyReply($this->git, $method, str_starts_with($npath, '/.git/') ? substr($npath, 6) : null);
+    }
+
+    // ---- decoy surfaces --------------------------------------------------------------------
+    /** The decoy surface whose path $npath is, or lies below; '' for none. */
+    private function surface(string $npath): string
+    {
+        foreach ($this->surfaces as [$name, $prefix]) {
+            if ($npath === $prefix || str_starts_with($npath, $prefix . '/')) {
+                return $name;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * A blocked client on a decoy surface: the surface answers it, and the request is logged as a "decoy" event. One
+     * that presents a credential the shield planted is signed in there, so what it sends (the query and the start of
+     * the body, printable ASCII only) is logged too.
+     */
+    private function cornered(string $ip, string $method, string $path, string $query, ?string $body, string $ua,
+                              string $ref, string $surface, array $lured): Decision
+    {
+        $labels = array_merge(['blocklist', "surface:$surface"], array_column($lured, 0));
+        $this->emit('decoy', $ip, (float) $this->cfg['block_score'], $labels, $method, $path, $ua, $ref, true,
+            $lured ? self::sent($query, $body) : null);
+        return new Decision('block', true, (float) $this->cfg['block_score'], $labels, $ref, $ip, decoy: $surface);
+    }
+
+    /** The first $limit characters (bytes, for a body) of what a client sent, each one outside printable ASCII
+     * written as ".", for an event. */
+    private static function printable(?string $data, bool $bytes, int $limit = 1024): string
+    {
+        if ($data === null || $data === '') {
+            return '';
+        }
+        if ($bytes) {
+            return (string) preg_replace('/[^\x20-\x7e]/', '.', substr($data, 0, $limit));
+        }
+        $text = Py::slice($data, $limit);
+        return preg_replace('/[^\x20-\x7e]/u', '.', $text) ?? (string) preg_replace('/[^\x20-\x7e]/', '.', $text);
+    }
+
+    /** What a client signed in to a decoy surface sent, for its event. */
+    private static function sent(string $query, ?string $body): array
+    {
+        return ['query' => self::printable($query, false), 'body' => self::printable($body, true)];
     }
 
     // ---- cloud-credential misuse -----------------------------------------------------------
@@ -803,6 +863,40 @@ final class Shield
     }
 
     /**
+     * The hits for a credential the shield planted, if this request presents one: a honeytoken (and the place of a
+     * lure), then a tripwire token (its place, and the client it was made for when that is not $key). Each is worth
+     * a block on its own, whatever block_score is.
+     */
+    private function lureHits(string $npath, string $query, array $h, ?string $body, string $key): array
+    {
+        $cfg = $this->cfg;
+        $hits = [];
+        if ($cfg['honeytokens']) {
+            $found = $this->honeytoken($npath, $query, $h, $body);
+            if ($found !== null) {
+                [$where, $token] = $found;
+                $hits[] = ["decoy:honeytoken-$where", max(100.0, $cfg['block_score']), false];
+                $place = $cfg['lure_tokens'][$token] ?? null;
+                if ($place !== null) {              // where it was harvested: the event's record
+                    $hits[] = ["lure:$place", 0.0, false];
+                }
+            }
+        }
+        if ($this->tripwire !== null) {
+            $tripped = $this->tripwireFind($npath, $query, $h, $body);
+            if ($tripped !== null) {
+                [$where, $wire] = $tripped;
+                $hits[] = ["decoy:tripwire-$where", max(100.0, $cfg['block_score']), false];
+                $hits[] = ["tripwire:{$wire['place']}", 0.0, false];
+                if ($wire['client'] !== $key) {     // given to another client: the event names it
+                    $hits[] = ["tripwire:issued-to={$wire['client']}", 0.0, false];
+                }
+            }
+        }
+        return $hits;
+    }
+
+    /**
      * The first tripwire token this request carries, and where: [where, ['place', 'client', 'issued']], or null. The
      * places are those honeytokens are looked for, each as sent and then URL-decoded; at most
      * Decoys::TRIPWIRE_CANDIDATES token-shaped strings are read per request.
@@ -1078,13 +1172,20 @@ final class Shield
 
     // ---- fire control ----------------------------------------------------------------------
     private function engage(Track $t, string $key, string $ip, float $now, array $labels, string $method, string $path,
-                            string $ua, string $ref, bool $enforce, string $decoy = ''): Decision
+                            string $ua, string $ref, bool $enforce, string $decoy = '', string $surface = '',
+                            ?array $sent = null): Decision
     {
         $cfg = $this->cfg;
         $score = $t->score();
+        if ($surface !== '' && $score >= $cfg['throttle_score']) {   // stopped, on a decoy surface: the surface answers
+            $decoy = $surface;
+            $labels[] = "surface:$surface";
+        } else {
+            $sent = null;
+        }
         if ($score >= $cfg['block_score']) {
             $this->block($t, $key, $now);
-            $this->emit('block', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce);
+            $this->emit('block', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $sent);
             return new Decision('block', $enforce, $score, $labels, $ref, $ip, decoy: $decoy);
         }
         if ($score >= $cfg['throttle_score']) {
@@ -1094,7 +1195,7 @@ final class Shield
                 $t->throttledUntil = $now + $wait;
             }
             $this->stats['throttled']++;
-            $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce);
+            $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $sent);
             return new Decision('throttle', $enforce, $score, $labels, $ref, $ip, retryAfter: $wait, decoy: $decoy);
         }
         $t->throttledUntil = 0.0;
@@ -1228,7 +1329,7 @@ final class Shield
 
     /** Recent events kept by the WordPress plugin go through here. */
     private function emit(string $action, string $ip, float $score, array $labels, string $method, string $path, string $ua,
-                          string $ref, bool $enforced): void
+                          string $ref, bool $enforced, ?array $extra = null): void
     {
         $hook = $this->cfg['on_event'];
         if (!is_callable($hook)) {
@@ -1236,7 +1337,7 @@ final class Shield
         }
         $event = ['ts' => gmdate('Y-m-d\TH:i:s', (int) floor($this->now())) . '+00:00', 'action' => $action, 'enforced' => $enforced,
             'ip' => $ip, 'score' => round($score, 1), 'hits' => $labels, 'method' => $method, 'path' => Py::slice($path, 512),
-            'ua' => Py::slice($ua, 256), 'ref' => $ref];
+            'ua' => Py::slice($ua, 256), 'ref' => $ref] + ($extra ?? []);
         try {
             $hook($event);
         } catch (\Throwable $e) {

@@ -165,7 +165,7 @@ function artexShield(shield) {
     const decide = (body) => {
       const d = shield.check(ip, req.method, path, query, headers, body);
       if (d.decoy) {                            // a decoy answers, whatever the decision
-        const r = shield.decoyReply(req.method, path, ip);
+        const r = shield.decoyReply(req.method, path, ip, query, headers, body);
         return send(res, r.status, r.headers, r.body);
       }
       if (d.stop) {
@@ -213,7 +213,7 @@ function upgradeGuard(shield) {
     const { headers, path, query, ip } = requestFacts(shield, req);
     const d = shield.check(ip, req.method, path, query, headers, null);
     if (!d.stop && !d.decoy) return true;
-    const r = d.decoy ? shield.decoyReply(req.method, path, ip) : reply(d);     // a decoy upgrades nothing
+    const r = d.decoy ? shield.decoyReply(req.method, path, ip, query, headers, null) : reply(d);   // a decoy upgrades nothing
     const head = r.headers.map(([k, v]) => `${k}: ${v}\r\n`).join("");
     socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 ${r.status} ${r.reason || STATUS_CODES[r.status]}\r\n${head}` +
       "Connection: close\r\n\r\n"), r.body]));

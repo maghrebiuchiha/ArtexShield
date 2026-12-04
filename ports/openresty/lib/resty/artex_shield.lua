@@ -277,10 +277,10 @@ end
 
 -- ---- the phases ---------------------------------------------------------------------------
 -- access_by_lua: decide, and answer the request here when it is stopped, is
--- for a decoy (the decoy .git/, the fake openapi.json) or is the client
--- check's own. A request that goes on to the site carries the client's hidden
--- tripwire field in X-Artex-Tripwire-Field when the tripwire is on, and never
--- one the client sent.
+-- for a decoy (the decoy .git/, the fake openapi.json, a decoy surface) or is
+-- the client check's own. A request that goes on to the site carries the
+-- client's hidden tripwire field in X-Artex-Tripwire-Field when the tripwire
+-- is on, and never one the client sent.
 function _M.access()
     local s = _M.shield()
     if ngx.req.is_internal() then
@@ -300,7 +300,7 @@ function _M.access()
     ngx.ctx.artex_shield = ctx
     if d.decoy ~= "" then                              -- a decoy answers, whatever the decision; not observed
         ctx.answered = true
-        return respond(s:decoy_reply(method, path, addr))
+        return respond(s:decoy_reply(method, path, addr, query, headers, body))
     end
     if d.stop then
         ctx.answered = true
@@ -453,6 +453,17 @@ function _M.decoys()
     if cfg.tripwire_openapi_paths[1] then
         out[#out + 1] = "# The fake openapi.json is answered by access() at " .. concat(cfg.tripwire_openapi_paths, ", ")
             .. ": nothing to plant."
+        out[#out + 1] = ""
+    end
+    local surfaces = _M.shield().surfaces
+    if surfaces[1] then
+        local paths = {}
+        for i, on in ipairs(surfaces) do
+            paths[i] = on[2]
+        end
+        out[#out + 1] = "# The decoy surfaces (decoy_surfaces) are answered by access() at " .. concat(paths, ", ")
+            .. ", to clients"
+        out[#out + 1] = "# it is stopping, in enforce mode: nothing to plant."
         out[#out + 1] = ""
     end
     if not out[1] then

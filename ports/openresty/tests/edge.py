@@ -8,8 +8,10 @@ origin, with test hooks. Each request step goes over HTTP with the vector's
 client address in X-Forwarded-For (the shield trusts 127.0.0.1), and the
 hooks report what the shield was asked: the address, method, path, query,
 headers and body prefix must be exactly what the vector says. Then the
-decision, the HTTP status the client got, what the edge passed back to
-observe() and the tripwire field the site was handed are checked. Steps that
+decision, the HTTP status the client got, a decoy's answer header by header
+(a decoy surface's also against the reply the vector records), what the edge
+passed back to observe() and the tripwire field the site was handed are
+checked. Steps that
 are not requests (observe, unblock, blocklist, the client check) run on the
 shield directly, as in the proxy's test, so the shield ends up in the state
 the reference reached.
@@ -236,19 +238,25 @@ class EdgeRunner:
             route = None
             if self.cfg.get("client_check"):
                 route = self.conn.control("/__test/step", {"now": t, "step": {"route": r["path"]}})["route"]
-            # A decoy (the .git/, the fake openapi.json) answers whatever the decision: what decoy_reply() makes
-            # for the client, never the site.
+            # A decoy (the .git/, the fake openapi.json, a decoy surface) answers whatever the decision: what
+            # decoy_reply() makes for the client from the request the shield was asked about, never the site.
             decoy = self.conn.control("/__test/step", {"now": t, "step": {"decoy_reply": {
-                "method": method, "path": r["path"], "ip": asked[0]}}}) if d.get("decoy") else None
+                "method": method, "path": r["path"], "ip": asked[0], "query": asked[3], "headers": asked[4],
+                "body_base64": asked[5] or None}}}) if d.get("decoy") else None
+            if decoy and expect is not None and "reply" in expect and [
+                    decoy["status"], decoy["headers"], base64.b64decode(decoy["body_base64"]).decode("utf-8", "replace")
+            ] != [expect["reply"]["status"], expect["reply"]["headers"], expect["reply"]["body"]]:
+                self.fail(where, f"the surface's answer {decoy}, expected {expect['reply']}")
             forwarded = not d["stop"] and not route and not decoy
             want = (decoy["status"] if decoy else
                     (403 if d["action"] in ("block", "refuse") else 429) if d["stop"] else
                     {"script": 200, "check": 204}[route] if route else status)
             if code != want:
                 self.fail(where, f"HTTP {code}, expected {want} for {d['action']} (enforced {d['enforced']})")
-            if decoy and ([answer, headers.get("content-type"), headers.get("cache-control"), "retry-after" in headers]
-                          != [base64.b64decode(decoy["body_base64"]), dict(decoy["headers"])["Content-Type"],
-                              "no-store", False]):
+            # Each header the decoy's answer lists is sent as it is, and no Retry-After: there is nothing to wait for.
+            listed = {k.lower(): v for k, v in decoy["headers"]} if decoy else {}
+            if decoy and ([answer, {k: headers.get(k) for k in listed}, "retry-after" in headers]
+                          != [base64.b64decode(decoy["body_base64"]), listed, False]):
                 self.fail(where, f"the decoy answered {headers} {answer[:100]!r}, expected {decoy}")
             if (d["stop"] and not decoy and d["action"] == "throttle"
                     and headers.get("retry-after") != str(d["retry_after"])):

@@ -3,8 +3,8 @@
  * examples/prepend.php in front of a PHP site, as auto_prepend_file runs it:
  * PHP's built-in server, the stand-in site in tests/site/, and each request
  * the site served counted. Stops, the statuses fed back at shutdown, bodies,
- * the client check, the decoys, the tripwire, monitor mode, the command line,
- * a broken setting, and examples/decoys.php.
+ * the client check, the decoys, the tripwire, the decoy surfaces, monitor
+ * mode, the command line, a broken setting, and examples/decoys.php.
  *
  *   php tests/prepend.php
  */
@@ -292,6 +292,47 @@ check('tripwire: off unless ARTEX_SHIELD_TRIPWIRE is on; on, a token sent back b
     }
 });
 
+check('decoy surfaces: off unless ARTEX_SHIELD_DECOY_SURFACES names them; on, a stopped client gets a fake console', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    [$port] = server('surfaces-off', $env, true);
+    same(403, http($port, 'GET', '/backup/', from('203.0.113.120', $scanner))[0], 'off by default: the 403');
+    [$port, $site, $errors] = server('surfaces-on', $env + ['DECOY_SURFACES' => 'admin, api,backup'], true);
+    same([200, 1], [http($port, 'GET', '/admin/', from('198.51.100.120'))[0], served($site, '198.51.100.120')],
+        'a visitor the shield is not stopping gets the site');
+    same(403, http($port, 'GET', '/', from('203.0.113.121', $scanner))[0]);
+    $from = from('203.0.113.121');
+    [$status, $headers] = http($port, 'GET', '/backup', $from);
+    same([301, '/backup/'], [$status, $headers['location'] ?? null]);
+    [$status, $headers, $listing] = http($port, 'GET', '/backup/', $from);
+    same([200, "default-src 'none'; form-action 'self'; frame-ancestors 'none'"],
+        [$status, $headers['content-security-policy'] ?? null]);
+    truthy(str_contains($listing, '<a href="app.env.bak">app.env.bak</a>'), $listing);
+    [$status, , $saved] = http($port, 'GET', '/backup/app.env.bak', $from);
+    truthy($status === 200 && preg_match('~BREAKGLASS_PASSWORD=([0-9a-f]{44})~', $saved, $m) === 1, $saved);
+    [$status, $headers] = http($port, 'POST', '/admin/login', from('203.0.113.121', $post),
+        "username=ops-breakglass&password=$m[1]");
+    same([303, '/admin/'], [$status, $headers['location'] ?? null]);
+    truthy(preg_match('~^ops_session=([0-9a-f]{44}); Path=/admin; HttpOnly; SameSite=Lax$~', $headers['set-cookie'] ?? '',
+        $cookie) === 1, $headers['set-cookie'] ?? 'no cookie');
+    $signed = from('203.0.113.121', $post + ['Cookie' => "ops_session=$cookie[1]"]);
+    [$status, , $home] = http($port, 'GET', '/admin/', $signed);
+    truthy($status === 200 && str_contains($home, 'Signed in as ops-breakglass.'), $home);
+    [$status, $headers] = http($port, 'POST', '/admin/users', $signed, 'username=zq7user&role=admin');
+    same([303, '/admin/'], [$status, $headers['location'] ?? null], 'an action is taken');
+    same(0, served($site, '203.0.113.121'), 'the site never saw any of it');
+    // The password, harvested, used from another address: blocked, and the console still answers.
+    same(303, http($port, 'POST', '/admin/login', from('203.0.113.122', $post), "username=ops-breakglass&password=$m[1]")[0]);
+    same([403, 0], [http($port, 'GET', '/', from('203.0.113.122'))[0], served($site, '203.0.113.122')], 'blocked from the site');
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    truthy(preg_match('~"action":"decoy".*"path":"/admin/users".*"body":"username=zq7user&role=admin"~', $log) === 1,
+        'what it did in the console is logged');
+    truthy(preg_match('~"action":"block".*"ip":"203\.0\.113\.122".*"tripwire:issued-to=203\.0\.113\.121"~', $log) === 1,
+        'the second address is blocked, naming who the password was given to');
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
@@ -324,7 +365,8 @@ check('decoys.php prints what to plant, from the same secret', function () use (
     }
     truthy(str_contains($out, " / {$tokens['passwords'][1]} ;"), 'the HTML comment with a password');
     truthy(str_contains($out, '<script src="/_artex/check.js" async></script>'), 'the client check tag');
-    truthy(!str_contains($out, 'Lures') && !str_contains($out, '.git/'), 'lures and the decoy .git/ only when asked for');
+    truthy(!str_contains($out, 'Lures') && !str_contains($out, '.git/') && !str_contains($out, 'decoy surfaces'),
+        'lures, the decoy .git/ and the decoy surfaces only when asked for');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_LURES=1 '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     $lures = ArtexShield\Decoys::lures(SECRET);
@@ -339,6 +381,9 @@ check('decoys.php prints what to plant, from the same secret', function () use (
         . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n")
         && str_contains($out, 'answered by prepend.php at /openapi.json'), 'the tripwire: where to print the field');
+    $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup,admin '
+        . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+    truthy(str_contains($out, 'answered by prepend.php at /admin, /backup,'), 'the decoy surfaces: where they answer');
 });
 
 foreach ($servers as $s) {

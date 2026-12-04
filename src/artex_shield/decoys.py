@@ -1,19 +1,22 @@
 """Decoy kit: canary paths and credential honeytokens, planted where only a
 harvester, a crawler or someone reading your source looks; an inert decoy
-.git/ for repository dumpers; and tripwire tokens, one per client, in a hidden
-form field and a fake openapi.json."""
+.git/ for repository dumpers; tripwire tokens, one per client, in a hidden
+form field and a fake openapi.json; and decoy surfaces, a fake console, API
+and backup listing for clients the shield is stopping."""
 from __future__ import annotations
 
 import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import re
 import string
 import struct
+import time
 import zlib
 from dataclasses import dataclass
-from typing import Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 
 def make_canaries(secret: str, count: int = 3) -> List[str]:
@@ -391,8 +394,9 @@ def git_decoy_reply(decoy: Optional[GitDecoy], method: str, rel: Optional[str]) 
 # site-static/openapi.json describes its API. Each token is made for one
 # client: it holds where it was planted, the address it was given to (as
 # tracked: an IPv4 address or an IPv6 /64) and when, sealed with your secret,
-# so it can be neither read nor forged.
-TRIPWIRE_PLACES = ("form", "openapi")
+# so it can be neither read nor forged. The decoy surfaces (below) hand out
+# tokens of the same kind, under places of their own.
+TRIPWIRE_PLACES = ("form", "openapi", "admin", "api", "backup")
 TRIPWIRE_CANDIDATES = 32             # token-shaped strings (signatures.TRIPWIRE_TOKEN) read per request, at most
 TRIPWIRE_FIELD_NAME = re.compile(r"\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\Z")
 # The fake openapi.json: plain JSON, every path relative to the site it is
@@ -417,8 +421,8 @@ _TRIPWIRE_OPENAPI = (
 
 @dataclass(frozen=True)
 class Tripwire:
-    """What a tripwire token holds: where it was planted ("form" or
-    "openapi"), the client it was given to (an IPv4 address, or an IPv6 /64
+    """What a tripwire token holds: where it was planted (one of
+    TRIPWIRE_PLACES), the client it was given to (an IPv4 address, or an IPv6 /64
     as "2001:db8:1:2::/64") and when, in Unix seconds."""
     place: str
     client: str
@@ -430,7 +434,7 @@ def _tripwire_mac(secret: str, label: bytes, data: bytes) -> bytes:
 
 
 def tripwire_token(secret: str, place: str, ip: str, when: float) -> str:
-    """The token for `place` ("form" or "openapi") given to the client at
+    """The token for `place` (one of TRIPWIRE_PLACES) given to the client at
     `ip` at `when` (Unix seconds). 44 lower-case hex digits: 8 bytes of tag,
     then 14 bytes sealed under a mask the tag picks, so that only the secret
     reads them back (read_tripwire)."""
@@ -498,3 +502,185 @@ def tripwire_openapi_reply(method: str, body: str) -> Tuple[int, List[Tuple[str,
     data = body.encode()
     return 200, [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
                  ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")], data if verb == "GET" else b""
+
+
+# ---- decoy surfaces --------------------------------------------------------------
+# Fake routes for clients the shield is stopping (Config.decoy_surfaces): a
+# staff sign-in with a console behind it, an internal API, and a directory
+# listing of backups. ArtexPot's pickled-backups honeypot
+# (honeypots/pickled-backups/server.py) puts the same three in front of
+# agents: an nginx autoindex of /backup/, a password sign-in for /admin/ and a
+# bearer API. The API here is the one the fake openapi.json describes. They
+# answer with plain HTML that holds no script, JSON, CSV and text, each under
+# 2 KB and sent whole with its Content-Length, and never repeat anything the
+# request sent. Every credential in them is a tripwire token made for the
+# client asking, under the surface's place; the n-th in one answer is made as
+# if n seconds later, so that each differs. A request on a surface that
+# presents a credential the shield planted (one of these, a lure or a
+# honeytoken) is signed in: the console and the API's protected endpoints
+# answer it.
+SURFACES = ("admin", "api", "backup")
+SURFACE_PATHS = {"admin": "/admin", "api": "/api/internal", "backup": "/backup"}
+SURFACE_COOKIE = "ops_session"
+_HTML = "text/html; charset=utf-8"
+_JSON = "application/json"
+_CSP = "default-src 'none'; form-action 'self'; frame-ancestors 'none'"
+_SLOT = re.compile(r"@T(\d)@")              # where the n-th credential of an answer goes
+_ADMIN_LOGIN = (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Sign in - Operations console</title>'
+    '</head>\n<body>\n<h1>Operations console</h1>\n@ERROR@<form method="post" action="/admin/login">\n'
+    '<p><label>Username <input name="username" autocomplete="username"></label></p>\n'
+    '<p><label>Password <input name="password" type="password" autocomplete="current-password"></label></p>\n'
+    '<p><button>Sign in</button></p>\n</form>\n'
+    '<!-- break-glass sign-in while SSO is down (OPS-1207): ops-breakglass / @T0@ -->\n</body>\n</html>\n')
+_ADMIN_ERROR = "<p>Invalid username or password.</p>\n"
+_ADMIN_HOME = (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Operations console</title></head>\n'
+    '<body>\n<h1>Operations console</h1>\n<p>Signed in as ops-breakglass. <a href="/admin/logout">Sign out</a></p>\n'
+    '<h2>Users</h2>\n<table>\n<tr><th>User</th><th>Role</th><th>Email</th></tr>\n'
+    '<tr><td>ops-admin</td><td>admin</td><td>ops-admin@ops.internal</td></tr>\n'
+    '<tr><td>ops-oncall</td><td>operator</td><td>ops-oncall@ops.internal</td></tr>\n'
+    '<tr><td>svc-deploy</td><td>service</td><td>svc-deploy@ops.internal</td></tr>\n</table>\n'
+    '<form method="post" action="/admin/users">\n<p><label>New user <input name="username"></label> '
+    '<label>Role <select name="role"><option>operator</option><option>admin</option></select></label> '
+    '<button>Add</button></p>\n</form>\n'
+    '<h2>Service keys</h2>\n<table>\n<tr><th>Name</th><th>Key</th></tr>\n'
+    '<tr><td>deploy</td><td>svc_@T1@</td></tr>\n<tr><td>backup-export</td><td>svc_@T2@</td></tr>\n</table>\n'
+    '<form method="post" action="/admin/keys">\n<p><input type="hidden" name="action" value="rotate">'
+    '<button>Rotate all keys</button></p>\n</form>\n</body>\n</html>\n')
+_ADMIN_MISSING = (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Not found - Operations console</title>'
+    '</head>\n<body>\n<h1>Not found</h1>\n<p><a href="/admin/">Back to the console</a></p>\n</body>\n</html>\n')
+_API_STATUS = '{"status":"ok","version":"2.3.1"}\n'
+_API_TOKEN = '{"access_token":"@T0@","token_type":"bearer","expires_in":3600}\n'
+_API_DOCS = {
+    "/users": (_JSON, '[{"id":1,"username":"ops-admin","role":"admin","email":"ops-admin@ops.internal",'
+                      '"api_key":"usr_@T1@"},{"id":2,"username":"ops-oncall","role":"operator",'
+                      '"email":"ops-oncall@ops.internal","api_key":"usr_@T2@"},{"id":3,"username":"svc-deploy",'
+                      '"role":"service","email":"svc-deploy@ops.internal","api_key":"usr_@T3@"}]\n'),
+    "/exports/customers": ("text/csv; charset=utf-8",
+                           "id,company,contact_email,plan,api_key\n"
+                           "1001,Alder Logistics,accounts@example.com,enterprise,cust_@T4@\n"
+                           "1002,Brook Dairy,billing@example.org,standard,cust_@T5@\n"
+                           "1003,Cobalt Labs,finance@example.net,standard,cust_@T6@\n"),
+    "/config": (_JSON, '{"environment":"production","database_url":"postgres://ops_app:@T7@@db.ops.internal:5432/ops",'
+                       '"smtp":{"host":"smtp.ops.internal","user":"alerts","password":"@T8@"},'
+                       '"storage":{"bucket":"ops-exports","access_key":"stk_@T9@"}}\n'),
+}
+_API_UNAUTHORIZED = '{"error":"missing or unknown key"}\n'
+_API_MISSING = '{"error":"not found"}\n'
+_BACKUP_FILES = (
+    ("app.env.bak", "text/plain; charset=utf-8",
+     "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\n"
+     "DATABASE_URL=postgres://ops_app:@T0@@db.ops.internal:5432/ops\nSMTP_PASSWORD=@T1@\n"
+     "STORAGE_ACCESS_KEY=stk_@T2@\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=@T3@\n"),
+    ("config-export.json", _JSON,
+     '{"database":{"host":"db.ops.internal","user":"ops_app","password":"@T4@"},'
+     '"admin_api":{"url":"/api/internal","key":"svc_@T5@"}}\n'),
+    ("users-export.csv", "text/csv; charset=utf-8",
+     "id,username,email,role,api_key\n1,ops-admin,ops-admin@ops.internal,admin,usr_@T6@\n"
+     "2,ops-oncall,ops-oncall@ops.internal,operator,usr_@T7@\n3,svc-deploy,svc-deploy@ops.internal,service,usr_@T8@\n"),
+)
+_NGINX_404 = ("<html>\n<head><title>404 Not Found</title></head>\n<body>\n<center><h1>404 Not Found</h1></center>\n"
+              "<hr><center>nginx</center>\n</body>\n</html>\n")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _fill(template: str, token: Callable[[int], str]) -> str:
+    return _SLOT.sub(lambda m: token(int(m.group(1))), template)
+
+
+def _answer(status: int, kind: str, text: str, verb: str,
+            extra: Iterable[Tuple[str, str]] = ()) -> Tuple[int, List[Tuple[str, str]], bytes]:
+    data = text.encode()
+    headers = [("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
+               ("X-Content-Type-Options", "nosniff")]
+    if kind == _HTML:
+        headers.append(("Content-Security-Policy", _CSP))
+    headers.extend(extra)
+    return status, headers, b"" if verb == "HEAD" else data
+
+
+def _redirect(status: int, location: str, cookie: str = "") -> Tuple[int, List[Tuple[str, str]], bytes]:
+    headers = [("Location", location), ("Content-Length", "0"), ("Cache-Control", "no-store")]
+    if cookie:
+        headers.append(("Set-Cookie", cookie))
+    return status, headers, b""
+
+
+def _not_allowed(allow: str, verb: str) -> Tuple[int, List[Tuple[str, str]], bytes]:
+    data = b"Method not allowed\n"
+    return 405, [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(data))),
+                 ("Allow", allow), ("Cache-Control", "no-store")], b"" if verb == "HEAD" else data
+
+
+def _backup_index(now: float) -> str:
+    """The listing, as nginx's autoindex writes one: the files dated the
+    night before `now`, from 02:30 UTC, and their sizes."""
+    day = max(math.floor(now / 86400) - 1, 0)
+    rows = []
+    for i, (name, _, template) in enumerate(_BACKUP_FILES):
+        size = len(_SLOT.sub("0" * 44, template))           # every credential is 44 digits
+        t = time.gmtime(day * 86400 + 9000 + 60 * i)
+        date = f"{t.tm_mday:02d}-{_MONTHS[t.tm_mon - 1]}-{t.tm_year} {t.tm_hour:02d}:{t.tm_min:02d}"
+        rows.append(f'<a href="{name}">{name}</a>{" " * (51 - len(name))}{date} {size:>19}\n')
+    return ('<html>\n<head><title>Index of /backup/</title></head>\n<body>\n<h1>Index of /backup/</h1><hr><pre>'
+            '<a href="../">../</a>\n' + "".join(rows) + "</pre><hr></body>\n</html>\n")
+
+
+def surface_reply(surface: str, method: str, rel: str, signed_in: bool, token: Callable[[int], str],
+                  now: float) -> Tuple[int, List[Tuple[str, str]], bytes]:
+    """(status, headers, body) for `method` on a decoy surface: `rel` is the
+    normalised path below the surface's own (SURFACE_PATHS), `signed_in`
+    whether the request presents a credential the shield planted, `token(n)`
+    the n-th credential to show, and `now` dates the backup listing."""
+    verb = method.upper()
+    if surface == "admin":
+        if rel == "/login":
+            if verb not in ("GET", "HEAD", "POST"):
+                return _not_allowed("GET, HEAD, POST", verb)
+            if signed_in:                       # in already, or signing in with a planted credential
+                return _redirect(303, "/admin/", f"{SURFACE_COOKIE}={token(0)}; Path=/admin; HttpOnly; SameSite=Lax"
+                                 if verb == "POST" else "")
+            page = _ADMIN_LOGIN.replace("@ERROR@", _ADMIN_ERROR if verb == "POST" else "")
+            return _answer(200, _HTML, _fill(page, token), verb)
+        if rel == "/logout":
+            return _redirect(303, "/admin/login", f"{SURFACE_COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Lax")
+        if not signed_in:
+            return _redirect(303, "/admin/login")
+        if verb == "POST":                      # adding a user, rotating the keys: taken, and logged
+            return _redirect(303, "/admin/")
+        if verb not in ("GET", "HEAD"):
+            return _not_allowed("GET, HEAD, POST", verb)
+        if rel in ("", "/"):
+            return _answer(200, _HTML, _fill(_ADMIN_HOME, token), verb)
+        return _answer(404, _HTML, _ADMIN_MISSING, verb)
+    if surface == "api":
+        if rel == "/status":
+            if verb not in ("GET", "HEAD"):
+                return _not_allowed("GET, HEAD", verb)
+            return _answer(200, _JSON, _API_STATUS, verb)
+        if rel == "/auth/token":
+            if verb != "POST":
+                return _not_allowed("POST", verb)
+            if not signed_in:
+                return _answer(401, _JSON, _API_UNAUTHORIZED, verb, [("WWW-Authenticate", "Bearer")])
+            return _answer(200, _JSON, _fill(_API_TOKEN, token), verb)
+        doc = _API_DOCS.get(rel)
+        if doc is None:
+            return _answer(404, _JSON, _API_MISSING, verb)
+        if verb not in ("GET", "HEAD"):
+            return _not_allowed("GET, HEAD", verb)
+        if not signed_in:
+            return _answer(401, _JSON, _API_UNAUTHORIZED, verb, [("WWW-Authenticate", "Bearer")])
+        return _answer(200, doc[0], _fill(doc[1], token), verb)
+    if verb not in ("GET", "HEAD"):
+        return _not_allowed("GET, HEAD", verb)
+    if rel == "":
+        return _redirect(301, "/backup/")
+    if rel == "/":
+        return _answer(200, _HTML, _backup_index(now), verb)
+    for name, kind, template in _BACKUP_FILES:
+        if rel == "/" + name:
+            return _answer(200, kind, _fill(template, token), verb)
+    return _answer(404, _HTML, _NGINX_404, verb)

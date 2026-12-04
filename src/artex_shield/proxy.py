@@ -48,9 +48,9 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, M
 
 from .client_check import tag as client_check_tag
 from .core import Config, Engagement, Shield
-from .decoys import (Honeytokens, Lure, debug_build_html, debug_build_js, honeytoken_html, honeytoken_js, html_trap,
-                     js_trap, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries, make_debug_build,
-                     make_honeytokens, make_lures, robots_txt_block)
+from .decoys import (SURFACE_PATHS, SURFACES, Honeytokens, Lure, debug_build_html, debug_build_js, honeytoken_html,
+                     honeytoken_js, html_trap, js_trap, lure_config, lure_html, lure_js, lure_robots, lure_tokens,
+                     make_canaries, make_debug_build, make_honeytokens, make_lures, robots_txt_block)
 from .middleware import _reply
 from .util import _in_nets
 
@@ -762,7 +762,7 @@ class Proxy:
         d = shield.check(ip, method, path, query, h, prefix)
 
         if d.decoy:                                # a decoy answers, whatever the decision
-            code, hdrs, payload = shield.decoy_reply(method, path, ip)
+            code, hdrs, payload = shield.decoy_reply(method, path, ip, query, h, prefix)
             return await self._local(writer, method, code, hdrs, payload, keep and not has_body, peer, ip, target, d,
                                      started)
         if d.stop:
@@ -1090,6 +1090,10 @@ def decoys(settings: Settings) -> str:
     if cfg.tripwire_openapi_paths:
         out += [f"# The fake openapi.json is answered by the proxy at {', '.join(cfg.tripwire_openapi_paths)}: "
                 "nothing to plant.", ""]
+    if cfg.decoy_surfaces:
+        paths = ", ".join(SURFACE_PATHS[name] for name in SURFACES if name in cfg.decoy_surfaces)
+        out += [f"# The decoy surfaces (decoy_surfaces) are answered by the proxy at {paths}, to clients it is",
+                "# stopping, in enforce mode: nothing to plant.", ""]
     if not out:
         return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, "
                 "tripwire_secret or client_check (ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, "

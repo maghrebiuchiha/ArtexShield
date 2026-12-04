@@ -27,6 +27,10 @@
 --                                   gets carries the client's own hidden field in X-Artex-Tripwire-Field
 --   ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS  where the edge answers with the fake openapi.json, paths separated by
 --                                   commas or spaces (/openapi.json); needs ARTEX_SHIELD_TRIPWIRE_SECRET
+--   ARTEX_SHIELD_DECOY_SURFACES     decoy surfaces, separated by commas or spaces (admin, api, backup): in
+--                                   enforce mode, a client the edge is stopping that asks for /admin,
+--                                   /api/internal or /backup gets a fake console, API or backup listing instead
+--                                   of the 403; needs ARTEX_SHIELD_TRIPWIRE_SECRET
 --   ARTEX_SHIELD_CLIENT_CHECK       1 to turn on the client check
 --   ARTEX_SHIELD_ADMIN_TOKEN        16 characters or more: the admin location then asks for it
 
@@ -65,6 +69,7 @@ function _M.from_env()
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),
         tripwire_secret = set("ARTEX_SHIELD_TRIPWIRE_SECRET"),
         tripwire_openapi_paths = list(os.getenv("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS")),
+        decoy_surfaces = list(os.getenv("ARTEX_SHIELD_DECOY_SURFACES")),
         admin_token = set("ARTEX_SHIELD_ADMIN_TOKEN"),
     }
     local window = set("ARTEX_SHIELD_GIT_DUMPER_WINDOW")

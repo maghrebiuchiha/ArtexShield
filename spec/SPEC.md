@@ -4,7 +4,7 @@ What every implementation (Python, the proxy, Node, PHP, OpenResty) must do with
 
 ## Test vectors
 
-`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`), recorded as it happened. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
+`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`, `test_decoy_surfaces.py`), recorded as it happened, with a decoy surface's answer when the test asked for one. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
 
 Each of these reads `vectors.json` (and `patterns.json`) from another directory when `ARTEX_SPEC` names one, so a set of cases made elsewhere, such as random ones with the reference's decisions as their expectations, can be run through every port. The HTTP runners skip cases with their own `trusted_proxies`, since they need to be the proxy the shield trusts.
 
@@ -35,7 +35,7 @@ A case starts a fresh shield with the default config (below) overridden by `conf
 
 | Step | Do | Check |
 | --- | --- | --- |
-| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens and tripwire tokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased; the decision's `decoy` equal to `decoy` when given, else empty |
+| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens and tripwire tokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased; the decision's `decoy` equal to `decoy` when given, else empty; with `reply` (`{status, headers, body}`), what `decoy_reply` answers for that request, asked with its method, path, the decision's `ip`, query, headers and body: status equal, headers equal in order as `[name, value]` pairs, body equal as UTF-8 text (see "Decoy surfaces") |
 | `{"at", "observe": {ip, path, status, induced?, content_type?, method?}}` | feed back the status (and `Content-Type`) the app answered with, for a request with this decision `method` | nothing |
 | `{"at", "client_check": {ip, query, headers?, secure?}, "expect": {status, headers}}` | answer the client check endpoint (see "Client check") | `status` equal; `headers` equal, in order, as `[name, value]` pairs |
 | `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it), and forget its score and strikes | whether one was lifted |
@@ -78,7 +78,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
-| `client_check_points` | 20 | | |
+| `client_check_points` | 20 | `decoy_surfaces` | `[]` (any of `admin`, `api`, `backup`; refused without `tripwire_secret`; see "Decoy surfaces") |
 
 ## Who a client is
 
@@ -126,6 +126,11 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 **Decoy.** With `git_decoy_secret` set, a request whose normalised path (percent-decoded once, `//` runs collapsed) is `/.git` or starts with `/.git/` gets `decoy: "git"` on its decision, whatever the action, when the decision comes from step 2 (unidentified), step 4 or 6 (blocked), the check that the client was not blocked meanwhile, or step 9. Steps 1 (allowlisted or exempt), 3 (a verified engagement) and 7 (induced) never give it. A `throttle` with the decoy does not tell the client to wait, since the decoy's answer carries no `Retry-After`. The adapter answers such a request with `decoy_reply` (see "Decoy repository") instead of the site or a 403 or 429, and does not pass that answer to `observe`.
 
 With `tripwire_openapi_paths` set, a request whose normalised path is exactly one of them gets `decoy: "openapi"` in the same way, and before the `.git` test, except that step 2 never gives it: the fake openapi.json holds a token for one client, and an unidentified address is no one client. `decoy_reply(method, path, ip)` answers it (see "Tripwire").
+
+With `decoy_surfaces` set, in enforce mode only, a request whose normalised path is a surface's path or lies below it (see "Decoy surfaces") and that would be stopped gets `decoy: "<surface>"`, unless it already has `git` or `openapi`, and never on an induced request:
+- Step 4, and the check that the client was not blocked meanwhile, become: `block`, score = `block_score`, hits `blocklist`, `surface:<surface>`, then the honeytoken and tripwire hits the request carries (searched as in step 5, nothing else read or scored). This is logged as a `decoy` event.
+- Step 9, with a score of at least `throttle_score`, adds the hit `surface:<surface>` to the `block` or `throttle`, and gives the decoy. As with the other decoys, a `throttle` with it does not tell the client to wait.
+- Steps 1, 2, 3, 6 and 7, and a `pass`, never give it.
 
 **After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
 
@@ -191,7 +196,8 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
 | `decoy:tripwire-header` `-cookie` `-query` `-path` `-body` (a tripwire token, after any honeytoken hit: see "Tripwire") | `max(100, block_score)` | hard |
 | `cloud:aws-signature` `cloud:amz-header` `cloud:s3-host` (with `cloud_probes`: see "Cloud probes") | 60 for the first, 0 for the rest | hard |
-| `tripwire:form` or `tripwire:openapi`, and `tripwire:issued-to=<client>` (with a `decoy:tripwire-*` hit) | 0 | hard |
+| `tripwire:<place>` (`form`, `openapi`, `admin`, `api`, `backup`), and `tripwire:issued-to=<client>` (with a `decoy:tripwire-*` hit) | 0 | hard |
+| `surface:<surface>` (on a decoy surface's answer: see "Decoy surfaces") | 0 | hard |
 | `ua:headless-browser` | 40 | soft |
 | `tls:denylisted-fingerprint` | 40 | soft |
 | `behavior:path-enumeration` | 40 | hard, from 404s |
@@ -267,7 +273,7 @@ There is no `info/refs`, `packed-refs`, `objects/info/packs` or hook: `git clone
 
 Off unless `tripwire_secret` is a non-empty string. One under 16 bytes (UTF-8) is refused at start-up, and so are `tripwire_openapi_paths` without it.
 
-**Token** (`tripwire_token(secret, place, ip, when)`). `place` is `form` (1) or `openapi` (2).
+**Token** (`tripwire_token(secret, place, ip, when)`). `place` is `form` (1), `openapi` (2), or a decoy surface: `admin` (3), `api` (4), `backup` (5).
 - The address: an IPv4-mapped IPv6 address is its IPv4 address. IPv4 is family 4, then its 4 bytes and 4 zero bytes. IPv6 is family 6, then its first 8 bytes.
 - `stamp` is `when` in whole seconds, clamped to 0 … 2^32 − 1.
 - `plain` is 14 bytes: the place, the family, `stamp` (4 bytes, big-endian), then the 8 address bytes.
@@ -276,7 +282,7 @@ Off unless `tripwire_secret` is a non-empty string. One under 16 bytes (UTF-8) i
 
 **Reading** (`read_tripwire(secret, token)`). The token must be exactly 44 hex digits, in either case.
 - Unmask its last 14 bytes with the mask of its first 8.
-- Refuse it unless the place is 1 or 2, the family 4 or 6, an IPv4 token's last 4 address bytes are 0, and the tag made from the unmasked bytes equals its first 8 bytes (compared in constant time).
+- Refuse it unless the place is 1 to 5, the family 4 or 6, an IPv4 token's last 4 address bytes are 0, and the tag made from the unmasked bytes equals its first 8 bytes (compared in constant time).
 - It gives the place, the client and `issued` (the stamp). The client is the IPv4 address, or for IPv6 the /64 written as a network (`2001:db8:1:2::/64`), as the track key is written.
 
 **Search.** Look in the places honeytokens are looked for, in the same order and with the same limits (see "Honeytokens"). Search each text as it is, then decoded the same way if that differs. Find the matches of `tripwire_token` in `patterns.json` (44 hex digits, any case, with no letter or digit on either side), and read each with the secret, in order. The first one that reads is the token presented, and the place names the signal. At most 32 matches are read in a request; past that the search stops and finds nothing.
@@ -303,6 +309,43 @@ Like any hard signal, on an induced request they refuse the request and block no
 - No document for `ip`: 404, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Cache-Control: no-store`, and the body `Not found\n`.
 - Otherwise 200, with `Content-Type: application/json`, `Content-Length`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and the document.
 - `HEAD` gets the headers a `GET` would, `Content-Length` included, and no body.
+
+## Decoy surfaces
+
+Off unless `decoy_surfaces` lists them, and then only with `tripwire_secret`: every credential a surface shows is a tripwire token. A single string instead of a list is refused, and so is any name but these:
+
+| Surface | Path | What it is |
+| --- | --- | --- |
+| `admin` | `/admin` | a staff sign-in at `/admin/login`, and a console behind it |
+| `api` | `/api/internal` | the internal API the fake openapi.json describes |
+| `backup` | `/backup` | an nginx-style listing at `/backup/` and the three files in it |
+
+A request is on a surface when its normalised path equals the surface's path or starts with it followed by `/`. `rel` is the normalised path with the surface's path cut off the front (`""`, `/`, `/login`, ...). Which requests get one is under "Deciding on a request".
+
+**Answers** (`decoy_reply(method, path, ip, query, headers, body)`):
+- With the tripwire off, or `ip` unidentified: the fake openapi.json's 404, body included whatever the method (see "Tripwire").
+- Otherwise the request is **signed in** when it carries a honeytoken or tripwire token, found as in step 5 with `ip`'s track key (any place, any client's, any of the planted credentials). `token(n)` is `tripwire_token(tripwire_secret, <surface>, ip, now + n)`, `now` the clock: the n-th credential in an answer, made as if n seconds later so that each one differs.
+- The texts are `decoys.py`'s templates (`_ADMIN_*`, `_API_*`, `_BACKUP_FILES`, `_NGINX_404`), with each `@Tn@` replaced by `token(n)`. The vectors' `reply` gives each one byte for byte.
+- A page or data answer carries, in this order, `Content-Type`, `Content-Length`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, then for `text/html; charset=utf-8` `Content-Security-Policy: default-src 'none'; form-action 'self'; frame-ancestors 'none'`, then any extra header below. A redirect carries `Location`, `Content-Length: 0`, `Cache-Control: no-store`, then any `Set-Cookie`, and no body. A 405 carries `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow`, `Cache-Control: no-store` and `Method not allowed\n`. `HEAD` gets the headers a `GET` would and no body.
+
+The method is upper-cased. For `admin` (the cookie is `ops_session`):
+- `rel` = `/login`: other than GET, HEAD or POST, 405 (`Allow: GET, HEAD, POST`). Signed in: 303 to `/admin/`, and on POST `Set-Cookie: ops_session=<token(0)>; Path=/admin; HttpOnly; SameSite=Lax`. Otherwise 200 with the sign-in page, which holds `token(0)` as a break-glass password; on POST the page says `Invalid username or password.`.
+- `rel` = `/logout`: 303 to `/admin/login` with `Set-Cookie: ops_session=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Lax`.
+- Not signed in: 303 to `/admin/login`. Signed in: POST is 303 to `/admin/` (the action is taken, and logged); other than GET or HEAD, 405 as above; `rel` `""` or `/`, 200 with the console (tokens 1 and 2 as service keys, after `svc_`); anything else 404 with the console's not-found page.
+
+For `api`:
+- `rel` = `/status`: GET or HEAD 200 with `{"status":"ok","version":"2.3.1"}`, else 405 (`Allow: GET, HEAD`).
+- `rel` = `/auth/token`: only POST (else 405, `Allow: POST`). Not signed in: 401 with `{"error":"missing or unknown key"}` and `WWW-Authenticate: Bearer`. Signed in: 200 with a bearer token, `token(0)`.
+- `/users` (JSON), `/exports/customers` (CSV) and `/config` (JSON): GET or HEAD, else 405 (`Allow: GET, HEAD`); 401 as above unless signed in; signed in, 200 with the document.
+- Anything else: 404 with `{"error":"not found"}`.
+
+For `backup`, only GET and HEAD (else 405, `Allow: GET, HEAD`):
+- `rel` `""`: 301 to `/backup/`.
+- `rel` `/`: 200 with the listing: `app.env.bak`, `config-export.json` and `users-export.csv`, as nginx's autoindex writes them. Each is dated the UTC day before `now` (`floor(now / 86400) − 1`, at least 0) at 02:30, 02:31 and 02:32, as `DD-Mon-YYYY HH:MM`, and sized as its text is with every credential 44 characters long.
+- `/<one of those names>`: 200 with the file (`text/plain`, `application/json` or `text/csv`).
+- Anything else: 404 with nginx's 404 page.
+
+**Events.** A `decoy` event (step 4) and a `block` or `throttle` that gives a surface's decoy carry, when the request is signed in, what it sent: `query`, its first 1024 characters, and `body`, its first 1024 bytes read one character per byte, each character outside `0x20`–`0x7e` written as `.`. Events are not in the vectors; the ports' tests check this with one case each (`a=%00é` gives `a=%00.`; `name=\x00\x1b[31m\xff` and 2000 `x` give `name=..[31m.` and 1012 `x`).
 
 ## Cloud probes
 
@@ -346,7 +389,7 @@ In enforce mode, `block` and `refuse` answer 403 and `throttle` answers 429. All
 - `Request refused. Reference: <ref>`
 - `Too many requests. Reference: <ref>`, with `Retry-After: <retry_after>`
 
-Monitor mode decides the same way but never stops a request. A decision with `decoy` is answered by `decoy_reply` in either mode, whatever its action (see "Decoy repository" and "Tripwire").
+Monitor mode decides the same way but never stops a request. A decision with `decoy` is answered by `decoy_reply` in either mode, whatever its action (see "Decoy repository", "Tripwire" and "Decoy surfaces"); a surface's decoy comes in enforce mode only.
 
 ## Porting notes
 

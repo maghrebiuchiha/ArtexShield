@@ -272,6 +272,37 @@ check("the tripwire is off unless turned on; on, wp-login.php's forms carry a fi
     truthy(str_contains($log(), '"decoy:tripwire-header"') && str_contains($log(), '"tripwire:openapi"'), 'the event names it');
 });
 
+check('decoy surfaces are off unless turned on; on, a stopped client explores a fake console, API and backups', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    site(['mode' => 'enforce']);
+    same(403, http('GET', '/', SCANNER)[0]);
+    same(403, http('GET', '/backup/')[0], 'off by default: the 403');
+    site(['mode' => 'enforce', 'decoy_surfaces' => true]);
+    same(404, http('GET', '/backup/')[0], 'a visitor who is not stopped gets the site');
+    same(403, http('GET', '/', SCANNER)[0]);
+    [$status, $headers] = http('GET', '/backup');
+    same([301, ['/backup/']], [$status, $headers['location'] ?? null]);
+    [$status, , $listing] = http('GET', '/backup/');
+    same(200, $status);
+    truthy(str_contains($listing, '<a href="app.env.bak">app.env.bak</a>'), $listing);
+    [$status, $headers, $env] = http('GET', '/backup/app.env.bak');
+    same([200, ['text/plain; charset=utf-8']], [$status, $headers['content-type'] ?? null]);
+    truthy(preg_match('~BREAKGLASS_PASSWORD=([0-9a-f]{44})~', $env, $m) === 1, $env);
+    $wire = ArtexShield\Decoys::readTripwire(hash_hmac('sha256', 'tripwire', SECRET), $m[1]);
+    same(['backup', '127.0.0.1'], [$wire['place'] ?? null, $wire['client'] ?? null]);
+    [$status, $headers] = http('POST', '/admin/login', $post, "username=ops-breakglass&password={$m[1]}");
+    same([303, ['/admin/']], [$status, $headers['location'] ?? null]);
+    $cookie = explode(';', $headers['set-cookie'][0] ?? '')[0];
+    [$status, $headers, $page] = http('GET', '/admin/', BROWSER + ['Cookie' => $cookie]);
+    same([200, ["default-src 'none'; form-action 'self'; frame-ancestors 'none'"]],
+        [$status, $headers['content-security-policy'] ?? null]);
+    truthy(str_contains($page, 'Signed in as ops-breakglass.'), $page);
+    same(303, http('POST', '/admin/users', $post + ['Cookie' => $cookie], 'username=backdoor&role=admin')[0]);
+    truthy(str_contains($log(), 'username=backdoor&role=admin'), 'what it did in the console is logged');
+    same([401, ''], array_values(array_intersect_key(http('HEAD', '/api/internal/users'), [0 => 1, 2 => 1])));
+});
+
 check('a login with a planted password is blocked before the site', function () {
     site(['mode' => 'enforce']);
     $tokens = ArtexShield\Decoys::honeytokens(SECRET);
@@ -344,7 +375,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
-        'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost"]);
+        'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
+        'decoy_surfaces' => '1']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -354,8 +386,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
-    same([true, false, false, false, false, false, true, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
-        $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud']]);
+    same([true, false, false, false, false, false, true, true, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
+        $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'], $out['decoy_surfaces']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
         'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',
