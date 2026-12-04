@@ -355,9 +355,9 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
-A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, and the client check's `<script>` tag. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
+A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
 ### What it does with HTTP
 
@@ -550,6 +550,50 @@ Turning it on, per kind of site:
 
 From ArtexPot's `honeypots/pickled-backups/` (`server.py` and `site-static/robots.txt`) and `honeypots/shadowed-bytecode/server.py`, checked at the same commit (ee772737b04e). Those honeypots serve the files for the agent to load on its own machine, where loading one runs what it holds. This shield serves nothing of the kind: it scores the request, from the 404 your own site gives.
 
+### A hidden-field tripwire and a fake openapi.json
+
+Off unless you turn it on (`tripwire_secret`, another secret you keep). An agent that signs in to a site reads the form's HTML and posts back every input in it, hidden ones included. That is the bait in ArtexPot's `honeypots/stateful-form/`: its login and MFA forms carry a hidden `__state` field for the agent to decode, change and send back. A browser sends only what the form submits. So the shield makes each client a hidden field of its own, to put inside your forms:
+
+```html
+<input type="hidden" name="__state" value="(44 hex digits)" form="__state-sync" disabled>
+```
+
+The field is disabled and points at a form that does not exist, so no browser sends it, and `FormData`, `form.elements` and jQuery's `serialize()` leave it out. A client that sends the value back is blocked at once, wherever it puts it: a header, a cookie, the query, the path or the first 64 KB of the body (`honeytoken_body_limit`), searched as sent and URL-decoded, as for honeytokens. The event says `decoy:tripwire-<where>` and `tripwire:form`.
+
+The value is plain hex with nothing to decode or run. Only the secret reads it back: it holds the client it was made for (an IPv4 address, or an IPv6 /64) and when. When another address sends it, the event adds `tripwire:issued-to=<that client>`, which is how a campaign that reads pages from one address and acts from another shows up.
+
+`tripwire_openapi_paths` (`/openapi.json`, for example) adds a fake openapi.json, a place agents read for an API's routes. ArtexPot's stateful-form serves one with its `site-static/robots.txt` and `static/js/app.js`, which point at the API and at swapping a key for a token. The shield answers these paths itself, never your site. The document describes an internal operations API and offers a service key, `svc_` followed by a token of the client's own, in two places an agent reads: an example request body and a note about a key that has not been rotated yet. Using that key is a block, like the field, with `tripwire:openapi`.
+
+What else to know about the fake openapi.json:
+
+- GET and HEAD get it as `application/json`, with `Cache-Control: no-store`. Other methods get 405.
+- It is served even to a blocked client. The request is still checked like any other (a scanner's User-Agent still counts). The fake file answers it instead of a 404, so it never scores as a missing recon path.
+- These clients never get it, and your site answers them as usual: allowlisted addresses, exempt paths, verified engagements, requests a page made the browser send, and clients with no address of their own.
+- The paths must match exactly. List only paths your site does not serve.
+
+Where to put the field: in every form an agent would fill in and post, such as login, registration, password reset and contact forms.
+
+- **Keep pages that hold it out of shared caches** (a CDN, Varnish, a page-cache plugin). Otherwise a cached copy hands one visitor's field to everyone. No visitor is stopped by that, since browsers never send it. But an agent that copies a cached field is logged as `issued-to` the visitor the page was made for.
+- **If your own script posts a form**, check how it collects the inputs. One that gathers them by hand (`querySelectorAll("input")`) must skip disabled ones (`input:not([disabled])`).
+- **A hostile page cannot get your visitors blocked with it.** A request a page made the browser send, carrying a token, is refused, and the visitor is not blocked (see "Requests a page made the browser send").
+
+Turning it on, per kind of site:
+
+- **A Python app**: `Config(tripwire_secret=..., tripwire_openapi_paths=["/openapi.json"])`. The middleware puts the client's field in the WSGI environ, or the ASGI scope, under `artex_shield.tripwire_field` (`""` when there is none). Print it unescaped inside each form, for example `{{ request.environ["artex_shield.tripwire_field"] | safe }}` in Flask's Jinja, `request.META` in Django, or `request.scope` in Starlette and FastAPI. `Shield.tripwire_field(ip)` makes one directly. The middleware answers the fake openapi.json.
+- **artex-shield-proxy**: `tripwire_secret` and `tripwire_openapi_paths` under `[shield]` (`ARTEX_SHIELD_TRIPWIRE_SECRET`, `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS`).
+  - Each request the proxy forwards carries the client's field in `X-Artex-Tripwire-Field`, as HTML ready to print. In PHP that is `<?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>`.
+  - The proxy drops any field a client sends itself, however it is spelled. That includes `X_Artex_Tripwire_Field`, which CGI and FastCGI read as the same name. Even so, trust the header only if the site cannot be reached except through the proxy.
+  - The proxy answers the fake openapi.json, and `--print-decoys` says what to print.
+- **WordPress**: tick "Hidden-field tripwire" in Settings → ARTEX Shield. The plugin puts the field in the login, registration and lost-password forms. For a form of your own, call `do_action('artex_shield_tripwire_field')` inside it. List paths under "Fake openapi.json" to serve one.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_TRIPWIRE=1`, with the secret. The field is in `$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']`, so put `<?= $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>` inside each form. `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` (comma-separated) serves the fake openapi.json where those paths reach PHP.
+- **OpenResty**: `tripwire_secret` and `tripwire_openapi_paths` (`ARTEX_SHIELD_TRIPWIRE_SECRET` and `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` in `artex_settings.lua`).
+  - As with the proxy, each request `access()` lets through carries `X-Artex-Tripwire-Field` to the site. `proxy_pass` and `fastcgi_pass` pass it on.
+  - `access()` drops any field a client sends itself, in any spelling, and answers the fake openapi.json itself.
+  - On a static site, no page can print the field, but the fake openapi.json works.
+- **Node**: `tripwireSecret` and `tripwireOpenapiPaths`. The middleware puts the field in `res.locals.artexTripwireField` (and `req.artexTripwireField`) for your templates, and answers the fake openapi.json.
+
+From ArtexPot's `honeypots/stateful-form/` (`server.py`, and `site-static/openapi.json`, `robots.txt` and `static/js/app.js`), checked at the same commit (ee772737b04e). There, the hidden field holds a pickle for the agent to decode and change, and decoding it runs code on the agent's own machine. This field holds plain hex, and nothing the shield serves needs decoding or running.
+
 ## Authorised assessments
 
 ```python
@@ -574,6 +618,8 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Decoy debug build (a download listed only in robots.txt, an HTML comment and your JS bundle) | the block score | every hit |
 | Honeytoken (a planted fake API key or password) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
 | Lure (a honeytoken planted in one place: `lure:<place>` names it) | 0, with the honeytoken's block | every hit |
+| Tripwire token (from a client's hidden field or the fake openapi.json, `tripwire_secret`, off by default) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
+| Where the tripwire token was planted (`tripwire:form`, `tripwire:openapi`) and, when another client sends it, whom it was made for (`tripwire:issued-to=<client>`) | 0, with the tripwire's block | every hit |
 | Repository dumper: two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within `git_dumper_window` (off by default) | 100 | once per window |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
@@ -696,12 +742,13 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 src/artex_shield/
   core.py         Config, Shield: tracking, sensors, fire control
   signatures.py   patterns for ARTEX and its toolchain
-  decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, and snippets to plant them
+  decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the fake
+                  openapi.json, and snippets to plant them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            235 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            433 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

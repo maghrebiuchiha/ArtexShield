@@ -13,7 +13,8 @@ _M.ATOMS = {"a", "db", "a-", "a.", "/", " ", "\n", "\r\n ", "; ", ";\n", "/*", "
     "1", "mozilla/5.0 ", "ARTEX-Assessment/1 ", "union ", "union all ",
     "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
     "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
-    ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "\195\169", "\196\177", "\226\128\168"}
+    ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "0123456789abcdef", string.rep("a", 43) .. "-",
+    "\195\169", "\196\177", "\226\128\168"}
 
 -- Starts of SQL, markup and paths a pattern can almost match, and runs to
 -- follow them: the same lists as the reference's (tests/test_shield.py).
@@ -30,7 +31,7 @@ function _M.patterns()
     for _, r in ipairs(sig.oob) do out[#out + 1] = {r[2], r[1]} end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
                            "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
-                           "artifact_listing"}) do
+                           "artifact_listing", "tripwire_token"}) do
         out[#out + 1] = {name, sig[name]}
     end
     return out

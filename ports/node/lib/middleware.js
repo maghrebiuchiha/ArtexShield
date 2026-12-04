@@ -161,12 +161,11 @@ function artexShield(shield) {
   return function artexShieldMiddleware(req, res, next) {
     const facts = requestFacts(shield, req);
     const { headers, path, query, ip, peer } = facts;
-    const limit = shield.cfg.honeytokenBodyLimit;
-    const reading = shield.cfg.honeytokens.length && limit && hasBody(headers) ? readAhead(req, limit) : null;
+    const reading = shield.readsBody && hasBody(headers) ? readAhead(req, shield.cfg.honeytokenBodyLimit) : null;
     const decide = (body) => {
       const d = shield.check(ip, req.method, path, query, headers, body);
-      if (d.decoy) {                            // the decoy .git/ answers, whatever the decision
-        const r = shield.decoyReply(req.method, path);
+      if (d.decoy) {                            // a decoy answers, whatever the decision
+        const r = shield.decoyReply(req.method, path, ip);
         return send(res, r.status, r.headers, r.body);
       }
       if (d.stop) {
@@ -178,6 +177,11 @@ function artexShield(shield) {
         const r = route === "script" ? shield.clientCheckAsset()
           : shield.clientCheckReply(ip, query, headers, https(shield, req, peer, headers));
         return send(res, r.status, r.headers, r.body);
+      }
+      if (shield.tripwire) {                    // for the app's forms: res.locals.artexTripwireField in a template
+        const field = shield.tripwireField(ip);
+        req.artexTripwireField = field;
+        if (res.locals && typeof res.locals === "object") res.locals.artexTripwireField = field;
       }
       watch(res, (status, type) => shield.observe(ip, path, status, d.induced, type, d.method));
       return next();
@@ -209,7 +213,7 @@ function upgradeGuard(shield) {
     const { headers, path, query, ip } = requestFacts(shield, req);
     const d = shield.check(ip, req.method, path, query, headers, null);
     if (!d.stop && !d.decoy) return true;
-    const r = d.decoy ? shield.decoyReply(req.method, path) : reply(d);     // the decoy upgrades nothing
+    const r = d.decoy ? shield.decoyReply(req.method, path, ip) : reply(d);     // a decoy upgrades nothing
     const head = r.headers.map(([k, v]) => `${k}: ${v}\r\n`).join("");
     socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 ${r.status} ${r.reason || STATUS_CODES[r.status]}\r\n${head}` +
       "Connection: close\r\n\r\n"), r.body]));

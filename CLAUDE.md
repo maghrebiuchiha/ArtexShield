@@ -8,13 +8,16 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `src/artex_shield/signatures.py` - User-Agent, path and payload patterns
 - `src/artex_shield/decoys.py` - canary paths, credential honeytokens, lure credentials (one set per place planted,
   `lure:<place>` in the event), a decoy debug build, the inert decoy `.git/` (plain text, stored zlib; its lures are
-  git-config, git-repo, git-history), and snippets to plant them
+  git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
+  hidden field and the fake openapi.json that carry them, and snippets to plant them
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
   `examples/wordpress/` (compose file and CI smoke test), `examples/proxy.toml`
 - `tests/test_shield.py` - simulated traffic, fake clock, no network
 - `tests/test_git_decoy.py` - the repository-dumper sensor and the decoy `.git/`, read back with git itself when installed
+- `tests/test_tripwire.py` - the hidden-field tripwire and the fake openapi.json: tokens, detection, the decoy, and the
+  WSGI and ASGI adapters (the proxy's part is in `tests/test_proxy.py`)
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them

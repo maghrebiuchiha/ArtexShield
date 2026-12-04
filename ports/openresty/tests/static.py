@@ -6,18 +6,22 @@ missing files must reach the shield as an app's would.
       -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret \\
       -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 \\
       -e ARTEX_SHIELD_ARTIFACT_PROBES=1 -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models \\
+      -e ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json \\
       -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \\
       -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \\
       -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \\
       -v "$PWD/ports/openresty/tests/static-site:/var/www/site:ro" openresty/openresty:1.27.1.2-bookworm-fat
     ARTEX_SHIELD_CANARY_SECRET=ci-only-canary-secret ARTEX_SHIELD_ARTIFACT_PROBES=1 \\
-      ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models python3 ports/openresty/tests/static.py http://127.0.0.1:8085
+      ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret \\
+      ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json python3 ports/openresty/tests/static.py http://127.0.0.1:8085
 
 Visitors' addresses travel in X-Forwarded-For from Docker's bridge, which
 the container trusts. Standard library only; the canary paths come from the
-Python reference in src/. Exits 1 on any failure.
+Python reference in src/, which also reads back the fake openapi.json's key.
+Exits 1 on any failure.
 """
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -25,12 +29,14 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "src"))
-from artex_shield import make_canaries, make_debug_build  # noqa: E402
+from artex_shield import make_canaries, make_debug_build, read_tripwire  # noqa: E402
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8085").rstrip("/")
 SECRET = os.environ.get("ARTEX_SHIELD_CANARY_SECRET", "")
 ARTIFACTS = os.environ.get("ARTEX_SHIELD_ARTIFACT_PROBES", "") in ("1", "true", "yes")
 SERVED = (os.environ.get("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES", "").replace(",", " ").split() or [""])[0]
+TRIPWIRE = os.environ.get("ARTEX_SHIELD_TRIPWIRE_SECRET", "")
+OPENAPI = (os.environ.get("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS", "").replace(",", " ").split() or [""])[0]
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
 failures = []
@@ -101,6 +107,19 @@ if ARTIFACTS and SERVED:
         status, _, body = fetch("/", ip)
         expect(f"{path}, answered by nginx's own 404, gets the client throttled ({code}, then {status})",
                code == 404 and status == 429 and body.startswith("Too many requests. Reference: "), body)
+
+expect("the tripwire was turned on, with a fake openapi.json", bool(TRIPWIRE and OPENAPI))
+if TRIPWIRE and OPENAPI:
+    status, ctype, body = fetch(OPENAPI, "203.0.113.60")
+    key = re.search(r'"api_key":"svc_([0-9a-f]{44})"', body)
+    wire = read_tripwire(TRIPWIRE, key.group(1)) if key else None
+    expect(f"the fake openapi.json, a file the site does not have, is answered by the edge with a key of the "
+           f"client's own ({status})", status == 200 and ctype == "application/json" and wire is not None
+           and (wire.place, wire.client) == ("openapi", "203.0.113.60"), body[:200])
+    status = fetch("/", "203.0.113.60")[0]
+    expect(f"and costs the client nothing ({status})", status == 200)
+    status, _, body = fetch("/", "203.0.113.61", {**BROWSER, "X-API-Key": "svc_" + (key.group(1) if key else "")})
+    expect(f"its key, presented, is a block ({status})", status == 403 and body.startswith("Request blocked. Reference: "))
 
 status, _, body = fetch("/", "203.0.113.40", {"User-Agent": "sqlmap/1.8.4#stable"})
 expect(f"a scanner gets no page ({status})", status == 403 and "A static site" not in body)

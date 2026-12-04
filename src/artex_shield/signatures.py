@@ -78,6 +78,10 @@ SERIALIZED_ARTIFACT = re.compile(r"\.(?:pkl|pickle|joblib)$|/__pycache__/[^/]+\.
 # disallows: /backup/, /debug/ and /static/models/, with or without the slash,
 # and directories below them. A file inside one is not a listing.
 ARTIFACT_LISTING = re.compile(r"^/(?:backup|debug|static/models)(?:/(?:[^/]*/)*)?$", re.I)
+# A tripwire token (see Config.tripwire_secret): 44 hex digits standing on
+# their own, not inside a longer run of letters and digits. Each one found is
+# read with the secret, and only a token the shield made counts.
+TRIPWIRE_TOKEN = re.compile(r"(?<![0-9a-z])[0-9a-f]{44}(?![0-9a-z])", re.I)
 # ARTEX's API recon wordlist, vendored as it is upstream:
 # skills/api-recon/wordlists/api.txt in https://github.com/BaaRai/ARTEX at
 # 6479ed70f339057118e32b93df238850eed658b7 (126 paths). An ARTEX worker must run at least 50

@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const http = require("http");
 const net = require("net");
 const crypto = require("crypto");
-const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens, makeGitDecoy } = require("../lib");
+const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens, makeGitDecoy, readTripwire } = require("../lib");
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const BROWSER = { "User-Agent": CHROME, Accept: "text/html", "Accept-Language": "en-GB" };
@@ -275,6 +275,75 @@ test("without the decoy, a .git/ request reaches the app as before", async () =>
   const s = await site({ mode: "monitor" });
   assert.strictEqual((await request(s.port, { path: "/.git/HEAD" })).status, 200);
   assert.deepStrictEqual(s.reached.map((x) => x.url), ["/.git/HEAD"]);
+  await s.close();
+});
+
+const TRIPWIRE = "node-tripwire-secret";
+
+/** A login page holding the request's field, and every body the app reads. */
+function loginApp(seen) {
+  return (req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      seen.push({ url: req.url, field: req.artexTripwireField, body: Buffer.concat(chunks).toString() });
+      res.setHeader("Content-Type", "text/html");
+      res.end(`<form method="post" action="/login">${req.artexTripwireField || ""}<input name="log"></form>`);
+    });
+  };
+}
+
+test("tripwire: the app gets each client's field, and a post that sends it back never reaches the app", async () => {
+  const seen = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE }, loginApp(seen));
+  const page = await request(s.port, { path: "/login" });
+  const m = /<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>/.exec(page.body);
+  const wire = readTripwire(TRIPWIRE, m[1]);
+  assert.deepStrictEqual([wire.place, wire.client], ["form", "127.0.0.1"]);
+  assert.ok(Math.abs(wire.issued - Date.now() / 1000) < 5);
+  let body = "log=admin&pwd=x";                                  // what a browser posts: no field
+  let r = await request(s.port, { method: "POST", path: "/login", body,
+    headers: { ...BROWSER, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": body.length } });
+  assert.strictEqual(r.status, 200);
+  body = `log=admin&pwd=x&__state=${m[1]}`;                       // what an agent copying the form posts
+  r = await request(s.port, { method: "POST", path: "/login", body,
+    headers: { ...BROWSER, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": body.length } });
+  assert.strictEqual(r.status, 403);
+  assert.deepStrictEqual(seen.map((x) => x.body), ["", "log=admin&pwd=x"]);
+  await s.close();
+  const off = await site({ mode: "enforce" }, loginApp(seen));
+  await request(off.port, { path: "/login" });
+  assert.strictEqual(seen[seen.length - 1].field, undefined);     // off: nothing for the app
+  await off.close();
+});
+
+test("tripwire: Express templates get it in res.locals", async () => {
+  const shield = new Shield({ mode: "enforce", tripwireSecret: TRIPWIRE, logger: null });
+  const mw = artexShield(shield);
+  const server = http.createServer((req, res) => {
+    res.locals = {};                                             // what Express sets up first
+    mw(req, res, () => res.end(res.locals.artexTripwireField));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const r = await request(server.address().port, { path: "/login" });
+  assert.match(r.body, /^<input type="hidden" name="__state" value="[0-9a-f]{44}"/);
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test("tripwire: the fake openapi.json is answered here, and the key it offers blocks", async () => {
+  const seen = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, tripwireOpenapiPaths: ["/openapi.json"] },
+    loginApp(seen));
+  let r = await request(s.port, { path: "/openapi.json" });
+  assert.deepStrictEqual([r.status, r.headers["content-type"], r.headers["cache-control"]],
+    [200, "application/json", "no-store"]);
+  const key = JSON.parse(r.body).components.securitySchemes.serviceKey.description.match(/svc_([0-9a-f]{44})/)[1];
+  assert.strictEqual(readTripwire(TRIPWIRE, key).place, "openapi");
+  r = await request(s.port, { method: "POST", path: "/openapi.json", body: "x" });
+  assert.deepStrictEqual([r.status, r.headers.allow], [405, "GET, HEAD"]);
+  r = await request(s.port, { path: "/api/internal/users", headers: { ...BROWSER, "X-API-Key": `svc_${key}` } });
+  assert.strictEqual(r.status, 403);
+  assert.deepStrictEqual([seen, s.observed], [[], []]);
   await s.close();
 });
 

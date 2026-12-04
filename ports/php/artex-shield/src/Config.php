@@ -86,6 +86,20 @@ final class Config
         // whatever the decision (Decision::$decoy, Shield::decoyReply). Its lures join
         // lure_tokens as git-config, git-repo and git-history.
         'git_decoy_secret' => null,
+        // The hidden-field tripwire (Shield::tripwireField), off unless set: a
+        // secret of 16 bytes or more. Each client is given tokens of its own,
+        // plain text sealed with it, in a hidden form field a browser never
+        // sends and in a fake openapi.json. A request carrying one anywhere (a
+        // header, a cookie, the query, the path or the body) is blocked on the
+        // spot, and its event says where the token was planted (tripwire:form
+        // or tripwire:openapi) and, when it was given to another client, which
+        // one (tripwire:issued-to=<address>). Bodies are read up to
+        // honeytoken_body_limit bytes.
+        'tripwire_secret' => null,
+        // Paths where the shield answers with the fake openapi.json itself,
+        // never the site: ones the site does not serve, such as /openapi.json.
+        // Needs tripwire_secret.
+        'tripwire_openapi_paths' => [],
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -170,6 +184,17 @@ final class Config
         }
         if ($git !== null && $git !== '') {         // the decoy repository's lures, unless the same value is given
             $c['lure_tokens'] += Decoys::lureTokens(Decoys::lures($git, Decoys::GIT_DECOY_PLACES));
+        }
+        $tripwire = $c['tripwire_secret'];
+        if ($tripwire !== null && !is_string($tripwire)) {
+            throw new \InvalidArgumentException('tripwire_secret must be a string');
+        }
+        if ($tripwire !== null && $tripwire !== '' && strlen($tripwire) < 16) {
+            throw new \InvalidArgumentException('tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged');
+        }
+        $c['tripwire_openapi_paths'] = Util::prefixes($c['tripwire_openapi_paths'], 'tripwire_openapi_paths');
+        if ($c['tripwire_openapi_paths'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('tripwire_openapi_paths needs tripwire_secret');
         }
         $c['honeytokens'] = array_values(array_unique(array_map('strval',
             array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));

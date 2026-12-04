@@ -83,15 +83,23 @@ local DEFAULTS = {
     -- within this many seconds score 100, a hard signal, on the second
     -- request. 0 is off; 3600 is a reasonable setting.
     git_dumper_window = 0,
+    -- With tripwire_secret: paths answered with a fake openapi.json whose
+    -- service key is a token of the client's own (shield:decoy_reply()), such
+    -- as /openapi.json. Fetching it scores nothing; presenting the key blocks.
+    tripwire_openapi_paths = list(),
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
 -- wiring, not behaviour: called with each event table. git_decoy_secret: an
 -- inert decoy .git/ (decoys.git_decoy), off unless set; requests for /.git and
 -- under it are answered from a fake repository derived from it, whatever the
 -- decision (decision.decoy, shield:decoy_reply()), and its lures join
--- lure_tokens as git-config, git-repo and git-history.
+-- lure_tokens as git-config, git-repo and git-history. tripwire_secret: the
+-- hidden-field tripwire (shield:tripwire_field()), off unless set, at least
+-- 16 bytes; a token it sealed, found anywhere in a request, is an instant
+-- block, named tripwire:form or tripwire:openapi, and
+-- tripwire:issued-to=<client> when it was given to another client.
 local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true,
-    git_decoy_secret = true}
+    git_decoy_secret = true, tripwire_secret = true}
 
 local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max_block_ttl", "ignored_throttle_points",
     "enum_window", "rate_window", "cadence_min_mean", "cadence_max_mean", "cadence_max_cv", "slow_enum_window",
@@ -272,6 +280,17 @@ function _M.make(options)
     end
     table.sort(lure_list)
     c.lure_tokens = lure_map
+    local wire = c.tripwire_secret
+    if wire ~= nil and type(wire) ~= "string" then
+        fail("tripwire_secret must be a string")
+    end
+    if wire and wire ~= "" and #wire < 16 then
+        fail("tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged")
+    end
+    c.tripwire_openapi_paths = prefixes(c.tripwire_openapi_paths, "tripwire_openapi_paths")
+    if c.tripwire_openapi_paths[1] and (wire == nil or wire == "") then
+        fail("tripwire_openapi_paths needs tripwire_secret")
+    end
     local tokens = c.honeytokens
     if type(tokens) == "string" then
         fail("honeytokens must be a list of values (or make_honeytokens(...)), not one string")

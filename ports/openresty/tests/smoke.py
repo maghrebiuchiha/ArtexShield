@@ -4,8 +4,9 @@ it. What the vector harness cannot show: blocks shared by every worker, the
 statuses fed back after the response (in a timer) building a block, internal
 redirects decided on once, bodies read from memory and from a temporary file,
 the fake config lure, a repository dumper and the decoy .git/, serialized
-artifacts the origin does not have, the client check's endpoints and the
-admin location.
+artifacts the origin does not have, the hidden-field tripwire (the field the
+site is handed, a client's own dropped in either spelling) and the fake
+openapi.json, the client check's endpoints and the admin location.
 
     python3 ports/openresty/tests/smoke.py [http://127.0.0.1:8499]
 
@@ -251,6 +252,47 @@ expect(f"a missing pickle and compiled module, fed back from any worker, get the
        f"{status})", codes == [404, 404] and status == 403
        and sorted(e["path"] for e in seen if "recon:serialized-artifact" in e["hits"])
        == ["/missing/app/__pycache__/views.cpython-312.pyc", "/missing/session_store.pkl"], seen)
+
+# ---- the hidden-field tripwire, and the fake openapi.json answered by the edge ---------------------
+# The client sends a field of its own in both spellings: CGI and FastCGI would read either as the edge's.
+mine = {**BROWSER, "X-Artex-Tripwire-Field": "mine", "X_Artex_Tripwire_Field": "mine-too"}
+status, _, body = fetch("/tripwire-echo", "203.0.113.90", mine)
+handed = json.loads(body) if status == 200 else []
+field = re.fullmatch(r'<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>',
+                     handed[0][1]) if len(handed) == 1 else None
+expect(f"the site is handed the client's own hidden field, and neither of the client's ({status})",
+       field is not None and handed[0][0] == "X-Artex-Tripwire-Field", handed)
+token = field.group(1) if field else ""
+status = fetch("/login", "203.0.113.90", form, "POST", b"user=ops&password=hunter2")[0]
+expect(f"a browser's post of the form, which never carries the disabled field, goes through ({status})",
+       status == 200)
+copied = urllib.parse.urlencode({"user": "ops", "password": "hunter2", "__state": token}).encode()
+status = fetch("/login", "203.0.113.91", form, "POST", copied)[0]
+expect(f"a post that copies every hidden field is blocked, from any address ({status})", status == 403)
+status = fetch("/", "203.0.113.91")[0]
+expect(f"and stays blocked ({status})", status == 403)
+seen = [e for e in events() if e.get("ip") == "203.0.113.91"]
+expect("the event names the form and the client the field was given to", seen and seen[0]["hits"] == [
+    "decoy:tripwire-body", "tripwire:form", "tripwire:issued-to=203.0.113.90"], seen)
+late = b"note=" + b"x" * 1000 + b"&__state=" + token.encode() + b"&rest=" + b"y" * 99000
+status = fetch("/upload", "203.0.113.92", form, "POST", late)[0]
+expect(f"in a 100 KB body nginx kept in a file, too ({status})", status == 403)
+expect("none of them reached the origin", origin_saw("203.0.113.91") + origin_saw("203.0.113.92") == 0)
+status, headers, body = fetch("/openapi.json", "203.0.113.93")
+key = re.search(rb'"api_key":"svc_([0-9a-f]{44})"', body)
+expect(f"the fake openapi.json is JSON, never cached, with a key of the client's own ({status})",
+       status == 200 and key is not None and headers.get("content-type") == "application/json"
+       and headers.get("cache-control") == "no-store" and headers.get("x-content-type-options") == "nosniff",
+       [headers, body[:200]])
+status = fetch("/openapi.json", "203.0.113.93", method="POST", body=b"{}")[0]
+expect(f"to GET and HEAD only ({status})", status == 405)
+expect("from the edge, not the origin", origin_saw("203.0.113.93") == 0)
+api = {**BROWSER, "Accept": "application/json", "X-API-Key": "svc_" + (key.group(1).decode() if key else "")}
+status = fetch("/api/internal/users", "203.0.113.94", api)[0]
+expect(f"its key, presented, is blocked ({status})", status == 403)
+seen = [e for e in events() if e.get("ip") in ("203.0.113.93", "203.0.113.94")]
+expect("the event says it came from the openapi.json given to another client", [e["hits"] for e in seen] == [
+    ["decoy:tripwire-header", "tripwire:openapi", "tripwire:issued-to=203.0.113.93"]], seen)
 
 # ---- the client check, answered by the edge ---------------------------------------------------------
 status, headers, body = fetch("/_artex/check.js", "198.51.100.60")

@@ -17,6 +17,7 @@ module.exports = {
   RECON_PATHS: compile(P.recon_paths),
   SERIALIZED_ARTIFACT: compile(P.serialized_artifact),
   ARTIFACT_LISTING: compile(P.artifact_listing),
+  TRIPWIRE_TOKEN: compile(P.tripwire_token),
   PAYLOADS: P.payloads.map(([src, label]) => [compile(src), label]),
   OOB: P.oob.map(([src, label]) => [compile(src), label]),
   ODD_METHODS: new Set(P.odd_methods),

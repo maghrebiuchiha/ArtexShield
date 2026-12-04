@@ -3,8 +3,10 @@
  * A stand-in site for tests/prepend.php: one front controller, as most PHP
  * frameworks have, run by PHP's built-in server with examples/prepend.php
  * prepended. Pages under /missing are 404s; /api/... answers JSON; /readonly/...
- * answers JSON to GET and 405 to any other method; anything else is an HTML page. Each request it serves is counted, so the test can
- * tell what reached the site.
+ * answers JSON to GET and 405 to any other method; /login is a login form with
+ * the tripwire's hidden field in it, when there is one; anything else is an HTML
+ * page. Each request it serves is counted, so the test can tell what reached the
+ * site.
  */
 declare(strict_types=1);
 
@@ -32,6 +34,12 @@ if (str_starts_with($path, '/readonly/')) {
 if (str_starts_with($path, '/api/')) {
     header('Content-Type: application/json');
     echo '{"ok":true}';
+    return;
+}
+if ($path === '/login') {
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<html><body><form method="post" action="/login"><input name="user"><input type="password" name="password">',
+        $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '', '<button>Sign in</button></form></body></html>';
     return;
 }
 header('Content-Type: text/html; charset=utf-8');

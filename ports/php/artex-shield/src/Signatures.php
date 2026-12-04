@@ -35,7 +35,7 @@ final class Signatures
             $c[$table] = array_map(static fn (array $r): array => [self::compile($r[0]), $r[1]], $p[$table]);
         }
         foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
-                     'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing'] as $name) {
+                     'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing', 'tripwire_token'] as $name) {
             $c[$name] = self::compile($p[$name]);
         }
         $c['odd_methods'] = array_flip($p['odd_methods']);
@@ -76,6 +76,21 @@ final class Signatures
             return true;
         }
         return $found === 1;
+    }
+
+    /** Every match of $regex in $text, in order, as Python's finditer gives them (the whole match of each). A PCRE
+     * failure is logged and gives none: what is looked for this way is a token to read, not a signal. */
+    public static function all(string $regex, string $text): array
+    {
+        $found = preg_match_all($regex, $text, $m);
+        if ($found === false && preg_last_error() === PREG_JIT_STACKLIMIT_ERROR) {
+            $found = preg_match_all('~(*NO_JIT)' . substr($regex, 1), $text, $m);
+        }
+        if ($found === false) {
+            error_log('artex-shield: pattern failed (' . preg_last_error_msg() . '): ' . substr($regex, 0, 60));
+            return [];
+        }
+        return $m[0];
     }
 
     /**

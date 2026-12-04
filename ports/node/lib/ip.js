@@ -212,4 +212,4 @@ function hopIp(hop) {
   return parse(h) === null ? null : h;
 }
 
-module.exports = { parse, format, network, inNets, usable, trackKey, wider, hopIp, formatNetwork };
+module.exports = { parse, format, network, inNets, usable, trackKey, wider, hopIp, formatNetwork, unmapped };

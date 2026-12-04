@@ -363,6 +363,36 @@ function _M.children(parent)
     return out
 end
 
+-- An address as a tripwire token holds it: 4 and its 4 bytes then 4 zero
+-- bytes, or 6 and the first 8 bytes (its /64), IPv4-mapped IPv6 as IPv4; nil
+-- if s is no address.
+function _M.packed(s)
+    local parsed = _M.parse(s)
+    if not parsed then
+        return nil
+    end
+    local a = unmapped(parsed)
+    if a.version == 4 then
+        local v = a.v4
+        return 4, string.char(floor(v / 16777216), floor(v / 65536) % 256, floor(v / 256) % 256, v % 256, 0, 0, 0, 0)
+    end
+    local out = {}
+    for k = 1, 4 do
+        out[k] = string.char(floor(a.v6[k] / 256), a.v6[k] % 256)
+    end
+    return 6, concat(out)
+end
+
+-- The client packed() bytes name: an IPv4 address, or an IPv6 /64.
+function _M.from_packed(family, bytes)
+    local b = {string.byte(bytes, 1, 8)}
+    if family == 4 then
+        return format_v4(((b[1] * 256 + b[2]) * 256 + b[3]) * 256 + b[4])
+    end
+    return _M.format_network({version = 6, v6 = {b[1] * 256 + b[2], b[3] * 256 + b[4], b[5] * 256 + b[6],
+        b[7] * 256 + b[8], 0, 0, 0, 0}, prefix = 64})
+end
+
 -- The address in one X-Forwarded-For entry, or nil. Ports are dropped.
 function _M.hop_ip(hop)
     local h = py.trim_bytes(py.strip(hop), py.QUOTE)

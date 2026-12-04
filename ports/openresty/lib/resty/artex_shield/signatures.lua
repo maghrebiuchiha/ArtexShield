@@ -5,7 +5,7 @@
 local py = require "resty.artex_shield.py"
 
 local byte, sub, find, concat = string.byte, string.sub, string.find, table.concat
-local re_find, re_match = ngx.re.find, ngx.re.match
+local re_find, re_match, re_gmatch = ngx.re.find, ngx.re.match, ngx.re.gmatch
 
 local bit = require "bit"
 
@@ -206,6 +206,35 @@ function _M.capture(rx, text)
     return m[1] or ""
 end
 
+-- The first limit matches of rx in text, in order. A failure ends the
+-- search and is logged: what was found so far is returned (see search() for
+-- when one can happen). text must be valid UTF-8.
+function _M.all(rx, text, limit)
+    local function run(options)
+        local out = {}
+        local it, err = re_gmatch(text, rx, options)
+        if not it then
+            return out, err
+        end
+        while #out < limit do
+            local m, e = it()
+            if e or not m then
+                return out, e
+            end
+            out[#out + 1] = m[0]
+        end
+        return out
+    end
+    local out, err = run(OPTIONS)
+    if err and not is_pcre1() then
+        out, err = run(NO_JIT)
+    end
+    if err then
+        failed(err, rx)
+    end
+    return out
+end
+
 local compiled
 
 -- Every table, compiled: hard_ua and soft_ua as {rx, points, label}, payloads
@@ -230,7 +259,7 @@ function _M.get()
     end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
                            "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
-                           "artifact_listing"}) do
+                           "artifact_listing", "tripwire_token"}) do
         c[name] = _M.compile(p[name])
     end
     for _, name in ipairs({"odd_methods", "soft_methods"}) do

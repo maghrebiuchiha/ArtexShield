@@ -3,8 +3,8 @@
  * examples/prepend.php in front of a PHP site, as auto_prepend_file runs it:
  * PHP's built-in server, the stand-in site in tests/site/, and each request
  * the site served counted. Stops, the statuses fed back at shutdown, bodies,
- * the client check, monitor mode, the command line, a broken setting, and
- * examples/decoys.php.
+ * the client check, the decoys, the tripwire, monitor mode, the command line,
+ * a broken setting, and examples/decoys.php.
  *
  *   php tests/prepend.php
  */
@@ -232,6 +232,36 @@ check('artifact probes are off unless turned on; on, a missing pickle is a hard 
     truthy(str_contains((string) @file_get_contents($errors), '"recon:serialized-artifact"'), 'named in the log');
 });
 
+check('tripwire: off unless ARTEX_SHIELD_TRIPWIRE is on; on, a token sent back blocks, from the form or the fake openapi.json', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    [$port] = server('tripwire-off', $env, true);
+    [$status, , $page] = http($port, 'GET', '/login', from('203.0.113.100'));
+    same([200, false], [$status, str_contains($page, 'type="hidden"')], 'off by default: no field');
+    same('<html><body>page</body></html>', http($port, 'GET', '/openapi.json', from('203.0.113.100'))[2], 'and no openapi.json');
+    [$port, $site, $errors] = server('tripwire-on', $env + ['TRIPWIRE' => '1', 'TRIPWIRE_OPENAPI_PATHS' => '/openapi.json'], true);
+    $wire = hash_hmac('sha256', 'tripwire', SECRET);
+    [, , $page] = http($port, 'GET', '/login', from('203.0.113.101'));
+    truthy(preg_match('~<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled><button>~',
+        $page, $m) === 1, $page);
+    same(['form', '203.0.113.101'], array_values(array_intersect_key(ArtexShield\Decoys::readTripwire($wire, $m[1]) ?? [],
+        ['place' => 1, 'client' => 1])), 'the field is sealed with the secret derived for the tripwire');
+    same(200, http($port, 'POST', '/login', from('203.0.113.101', $post), 'user=ann&password=hunter2')[0], 'a browser leaves it out');
+    // An agent that sends every hidden field back, from another address: blocked before the site runs.
+    same(403, http($port, 'POST', '/login', from('203.0.113.102', $post), "user=ann&password=x&__state=$m[1]")[0]);
+    same([403, 0], [http($port, 'GET', '/', from('203.0.113.102'))[0], served($site, '203.0.113.102')], 'and stays blocked');
+    [$status, $headers, $json] = http($port, 'GET', '/openapi.json', from('203.0.113.103'));
+    same([200, 'application/json', 0], [$status, $headers['content-type'] ?? null, served($site, '203.0.113.103')]);
+    truthy(preg_match('~"svc_([0-9a-f]{44})"~', $json, $key) === 1, $json);
+    same(200, http($port, 'GET', '/', from('203.0.113.103'))[0], 'fetching it is not counted');
+    same(403, http($port, 'GET', '/api/internal/users', from('203.0.113.103', BROWSER + ['X-API-Key' => "svc_$key[1]"]))[0]);
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    foreach (['"decoy:tripwire-body"', '"tripwire:issued-to=203.0.113.101"', '"decoy:tripwire-header"', '"tripwire:openapi"'] as $label) {
+        truthy(str_contains($log, $label), "$label in the log");
+    }
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
@@ -275,6 +305,10 @@ check('decoys.php prints what to plant, from the same secret', function () use (
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_GIT_DECOY=1 '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'lure:git-config, lure:git-repo and lure:git-history'), 'the decoy .git/ is mentioned');
+    $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_TRIPWIRE=1 '
+        . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+    truthy(str_contains($out, "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n")
+        && str_contains($out, 'answered by prepend.php at /openapi.json'), 'the tripwire: where to print the field');
 });
 
 foreach ($servers as $s) {

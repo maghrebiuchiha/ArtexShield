@@ -20,9 +20,11 @@ or too much is cut off, and past max_connections new visitors are answered
 and backend connections are reused. WebSocket handshakes are checked like any
 request, then tunnelled; one with a body is refused, and the backend
 connection of one the backend turns down is closed, never reused. With
-honeytokens set, the first part of each request body is read before the
-request is decided on, and the optional client check's script and endpoint are
-answered by the proxy itself.
+honeytokens or the tripwire set, the first part of each request body is read
+before the request is decided on. The optional client check's script and
+endpoint, the decoy .git/ and the fake openapi.json are answered by the proxy
+itself, and with the tripwire on each request to the site carries the client's
+hidden field in X-Artex-Tripwire-Field.
 """
 from __future__ import annotations
 
@@ -57,6 +59,9 @@ log = logging.getLogger("artex_shield.proxy")
 # Headers that describe one connection, not the message: never forwarded.
 HOP_BY_HOP = frozenset({"connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding",
                         "upgrade", "proxy-authorization", "proxy-authenticate"})
+# The hidden tripwire field the proxy hands the site with each request; one a
+# client sends itself is dropped, with _ for - too.
+TRIPWIRE_HEADER = "x-artex-tripwire-field"
 IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"})
 _TOKEN = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _TARGET = re.compile(rb"[\x21-\x7e]+")
@@ -745,8 +750,8 @@ class Proxy:
                               _fixed(reader, length, s.read_timeout, pace), s.max_body_bytes) if has_body else None
         continued = "100-continue" in head.tokens("expect") and has_body and not http10
         prefix, limit = None, shield.cfg.honeytoken_body_limit
-        if upload is not None and shield.cfg.honeytokens and limit:
-            # Honeytokens: the shield reads the start of the body before it decides.
+        if upload is not None and shield.reads_body:
+            # Honeytokens and tripwire tokens: the shield reads the start of the body before it decides.
             if continued:
                 writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                 await writer.drain()
@@ -756,8 +761,8 @@ class Proxy:
             upload = _chain(chunks, None if ended else upload)
         d = shield.check(ip, method, path, query, h, prefix)
 
-        if d.decoy:                                # the decoy .git/ answers, whatever the decision
-            code, hdrs, payload = shield.decoy_reply(method, path)
+        if d.decoy:                                # a decoy answers, whatever the decision
+            code, hdrs, payload = shield.decoy_reply(method, path, ip)
             return await self._local(writer, method, code, hdrs, payload, keep and not has_body, peer, ip, target, d,
                                      started)
         if d.stop:
@@ -790,7 +795,8 @@ class Proxy:
                 # slowly holds a connection of the proxy's, never one of the site's.
                 spool, length = await self._buffer(upload)
                 upload, chunked = _spooled(spool), False
-            forward = self._forward_head(head, method, target, peer, trusted, h, length, chunked, upgrade)
+            forward = self._forward_head(head, method, target, peer, trusted, h, length, chunked, upgrade,
+                                         shield.tripwire_field(ip))
             if upgrade:
                 return await self._tunnel(forward, reader, writer, peer, ip, path, d, method, target, started)
 
@@ -880,15 +886,20 @@ class Proxy:
         return keep
 
     def _forward_head(self, head: Head, method: str, target: str, peer: str, trusted: bool, h: Dict[str, str],
-                      length: Optional[int], chunked: bool, upgrade: bool) -> bytes:
+                      length: Optional[int], chunked: bool, upgrade: bool, tripwire: str = "") -> bytes:
         listed = set(head.tokens("connection"))
         lines = [f"{method} {target} HTTP/1.1"]
         for name, value in head.headers:
             low = name.lower()
+            # A client's own tripwire field never reaches the site, however it is
+            # spelled: CGI and FastCGI read X_Artex_Tripwire_Field as the same name.
             if (low in HOP_BY_HOP or low in listed or low in ("content-length", "expect", "host")
-                    or low.startswith("x-forwarded-") or low == "forwarded"):
+                    or low.startswith("x-forwarded-") or low == "forwarded"
+                    or low.replace("_", "-") == TRIPWIRE_HEADER):
                 continue
             lines.append(f"{name}: {value}")
+        if tripwire:                               # the hidden field for the site to put in its forms, as it is
+            lines.append(f"X-Artex-Tripwire-Field: {tripwire}")
         host = h.get("host", "")
         lines.insert(1, f"Host: {self.backend.netloc if self.settings.backend_host_header == 'backend' or not host else host}")
         xff = h.get("x-forwarded-for", "") if trusted else ""
@@ -1069,10 +1080,21 @@ def decoys(settings: Settings) -> str:
     if cfg.git_decoy_secret:
         out += ["# The decoy .git/ (git_decoy_secret) is answered by the proxy at /.git/: nothing to plant. Its lures",
                 "# are named lure:git-config, lure:git-repo and lure:git-history in the log.", ""]
+    if cfg.tripwire_secret:
+        out += ["# The hidden-field tripwire (tripwire_secret): each request the proxy forwards carries the client's",
+                "# own hidden field, as HTML, in X-Artex-Tripwire-Field; one a client sends itself is dropped. Print",
+                "# it as it is inside each form whose posts an agent would copy, such as a login form, and keep",
+                "# pages that hold it out of shared caches. Only the proxy can set it while your site is reachable",
+                "# through the proxy alone. In PHP, for instance:",
+                "#   <?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>", ""]
+    if cfg.tripwire_openapi_paths:
+        out += [f"# The fake openapi.json is answered by the proxy at {', '.join(cfg.tripwire_openapi_paths)}: "
+                "nothing to plant.", ""]
     if not out:
-        return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret or "
-                "client_check (ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, ARTEX_SHIELD_LURE_SECRET, "
-                "ARTEX_SHIELD_GIT_DECOY_SECRET, ARTEX_SHIELD_CLIENT_CHECK).")
+        return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, "
+                "tripwire_secret or client_check (ARTEX_SHIELD_CANARY_SECRET, ARTEX_SHIELD_HONEYTOKEN_SECRET, "
+                "ARTEX_SHIELD_LURE_SECRET, ARTEX_SHIELD_GIT_DECOY_SECRET, ARTEX_SHIELD_TRIPWIRE_SECRET, "
+                "ARTEX_SHIELD_CLIENT_CHECK).")
     return "\n".join(out).rstrip()
 
 
@@ -1105,7 +1127,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--mode", choices=("monitor", "enforce"))
     ap.add_argument("--check-config", action="store_true", help="print the settings in effect and exit")
     ap.add_argument("--print-decoys", action="store_true",
-                    help="print what to plant on your site (canaries, honeytokens, lures, client check) and exit")
+                    help="print what to plant on your site (canaries, honeytokens, lures, tripwire, client check) and exit")
     args = ap.parse_args(argv)
     logging.basicConfig(level=os.environ.get("ARTEX_SHIELD_LOG_LEVEL", "INFO").upper(), format="%(message)s",
                         stream=sys.stderr)

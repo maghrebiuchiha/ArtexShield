@@ -112,6 +112,12 @@ jobs:
           $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
           docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
             python /smoke/smoke.py dumper http://wordpress
+      - name: The tripwire's hidden field, posted back, and the fake openapi.json's key are blocked
+        run: |
+          $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
+          docker run --rm --network artex-shield-wp-plugin_default -v "$PWD/ports/php/tests/wordpress:/smoke:ro" python:3.13-slim \
+            python /smoke/smoke.py tripwire http://wordpress
+          python3 $SMOKE openapi http://localhost:8090
       - name: A missing pickle gets a client throttled; models where the site serves them never count
         run: |
           $COMPOSE run --rm -T cli eval 'foreach (array_keys(ArtexShield\WordPress\Plugin::shield()->blocklist()) as $n) { ArtexShield\WordPress\Plugin::shield()->unblock(explode("/", $n)[0]); }'
@@ -123,6 +129,8 @@ jobs:
           echo "$events" | grep -q 'tool:sqlmap'
           echo "$events" | grep -q 'behavior:git-dumper'
           echo "$events" | grep -q 'recon:serialized-artifact'
+          echo "$events" | grep -q 'tripwire:form'
+          echo "$events" | grep -q 'tripwire:openapi'
           if $COMPOSE logs wordpress | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)'; then exit 1; fi
       - name: Logs
         if: always()
@@ -210,9 +218,12 @@ jobs:
           ARTEX_SHIELD_CANARY_SECRET: ci-only-canary-secret
           ARTEX_SHIELD_ARTIFACT_PROBES: "1"
           ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES: /assets/models
+          ARTEX_SHIELD_TRIPWIRE_SECRET: ci-only-tripwire-secret
+          ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS: /openapi.json
         run: |
           docker run -d --name static -p 8085:8080 -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET \
             -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 -e ARTEX_SHIELD_ARTIFACT_PROBES -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES \
+            -e ARTEX_SHIELD_TRIPWIRE_SECRET -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS \
             -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
             -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
             -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \

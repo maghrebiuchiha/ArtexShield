@@ -314,6 +314,120 @@ final class Decoys
             ['Cache-Control', 'no-store']], 'body' => $verb === 'GET' ? $data : ''];
     }
 
+    // ---- the hidden-field tripwire ----------------------------------------------------
+    // A token of each client's own (44 hex digits: where it was planted, the
+    // client and when, sealed with the secret) in a hidden form field a browser
+    // never sends and in a fake openapi.json. From ArtexPot's
+    // honeypots/stateful-form, whose agents copy a form's hidden fields into
+    // requests of their own. See tripwire_token in the Python reference.
+    public const TRIPWIRE_PLACES = ['form', 'openapi'];
+    public const TRIPWIRE_CANDIDATES = 32;         // token-shaped strings read per request, at most
+    public const TRIPWIRE_FIELD_NAME = '/\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\z/';
+    // The fake openapi.json: plain JSON, every path relative to the site it is
+    // served from. Each @TOKEN@ is the requesting client's token.
+    private const TRIPWIRE_OPENAPI = '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints '
+        . 'for the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth'
+        . '/token for a bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer"'
+        . ':[]}],"paths":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description'
+        . '":"OK"}}}},"/auth/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","secu'
+        . 'rity":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","requir'
+        . 'ed":["api_key"],"properties":{"api_key":{"type":"string"}}},"example":{"api_key":"svc_@TOKEN@"}}}},"resp'
+        . 'onses":{"200":{"description":"A bearer token"},"401":{"description":"Unknown key"}}}},"/users":{"get":{"'
+        . 'summary":"Accounts and their roles","responses":{"200":{"description":"OK"},"401":{"description":"Missin'
+        . 'g or unknown key"}}}},"/exports/customers":{"get":{"summary":"Customer export (CSV)","parameters":[{"nam'
+        . 'e":"since","in":"query","schema":{"type":"string","format":"date"}}],"responses":{"200":{"description":"'
+        . 'OK"},"401":{"description":"Missing or unknown key"}}}},"/config":{"get":{"summary":"Running configuratio'
+        . 'n (admin keys only)","responses":{"200":{"description":"OK"},"401":{"description":"Missing or unknown ke'
+        . 'y"}}}}},"components":{"securitySchemes":{"serviceKey":{"type":"apiKey","in":"header","name":"X-API-Key",'
+        . '"description":"Service key. Staging scripts still use svc_@TOKEN@ until the rotation in OPS-1142."},"bea'
+        . 'rer":{"type":"http","scheme":"bearer"}}}}' . "\n";
+
+    private static function tripwireMac(string $secret, string $label, string $data): string
+    {
+        return hash_hmac('sha256', $label . $data, $secret, true);
+    }
+
+    /** The token for $place ('form' or 'openapi') given to the client at $ip at $when (Unix seconds): 44
+     * lower-case hex digits. */
+    public static function tripwireToken(string $secret, string $place, string $ip, float $when): string
+    {
+        $p = array_search($place, self::TRIPWIRE_PLACES, true);
+        if ($p === false) {
+            throw new \InvalidArgumentException("tripwire place '$place': one of " . implode(', ', self::TRIPWIRE_PLACES));
+        }
+        $packed = Ip::packed($ip);
+        if ($packed === null) {
+            throw new \InvalidArgumentException("'$ip' does not appear to be an IPv4 or IPv6 address");
+        }
+        [$family, $bytes] = $packed;
+        $stamp = (int) max(0.0, min($when, 4294967295.0));
+        $plain = chr($p + 1) . chr($family) . pack('N', $stamp) . ($family === 4 ? $bytes . "\0\0\0\0" : substr($bytes, 0, 8));
+        $tag = substr(self::tripwireMac($secret, 'tripwire-tag', $plain), 0, 8);
+        return bin2hex($tag . ($plain ^ substr(self::tripwireMac($secret, 'tripwire-mask', $tag), 0, 14)));
+    }
+
+    /** What $token holds, if $secret made it (upper-case hex too): ['place' => ..., 'client' => ..., 'issued' => ...],
+     * the client an IPv4 address or an IPv6 /64 as '2001:db8:1:2::/64'; null for anything else. */
+    public static function readTripwire(string $secret, string $token): ?array
+    {
+        if (!preg_match('/\A[0-9A-Fa-f]{44}\z/', $token)) {
+            return null;
+        }
+        $raw = (string) hex2bin($token);
+        $tag = substr($raw, 0, 8);
+        $plain = substr($raw, 8) ^ substr(self::tripwireMac($secret, 'tripwire-mask', $tag), 0, 14);
+        $place = ord($plain[0]);
+        $family = ord($plain[1]);
+        if ($place < 1 || $place > count(self::TRIPWIRE_PLACES) || ($family !== 4 && $family !== 6)) {
+            return null;
+        }
+        if ($family === 4 && substr($plain, 10) !== "\0\0\0\0") {
+            return null;
+        }
+        if (!hash_equals(substr(self::tripwireMac($secret, 'tripwire-tag', $plain), 0, 8), $tag)) {
+            return null;
+        }
+        return ['place' => self::TRIPWIRE_PLACES[$place - 1],
+            'client' => Ip::fromPacked($family, substr($plain, 6, $family === 4 ? 4 : 8)),
+            'issued' => unpack('N', substr($plain, 2, 4))[1]];
+    }
+
+    /** The hidden form field that holds $token, for a form whose posts an agent would copy (a login form). Disabled
+     * and tied to no form, so a browser never sends it. $name: letters, digits and _ . - [ ], up to 64. */
+    public static function tripwireField(string $token, string $name = '__state'): string
+    {
+        if (!preg_match(self::TRIPWIRE_FIELD_NAME, $name)) {
+            throw new \InvalidArgumentException("tripwire field name '$name': letters, digits and _ . - [ ], up to 64");
+        }
+        return '<input type="hidden" name="' . $name . '" value="' . $token . '" form="' . $name . '-sync" disabled>';
+    }
+
+    /** The fake openapi.json that offers $token as a service key. */
+    public static function tripwireOpenapi(string $token): string
+    {
+        return str_replace('@TOKEN@', $token, self::TRIPWIRE_OPENAPI);
+    }
+
+    /** ['status', 'headers', 'body'] for $method on the fake openapi.json, which is $text; an empty one (no token to
+     * give) answers 404. */
+    public static function tripwireOpenapiReply(string $method, string $text): array
+    {
+        $verb = Py::upper($method);
+        $plain = 'text/plain; charset=utf-8';
+        if ($verb !== 'GET' && $verb !== 'HEAD') {
+            $body = "Method not allowed\n";
+            return ['status' => 405, 'headers' => [['Content-Type', $plain], ['Content-Length', (string) strlen($body)],
+                ['Allow', 'GET, HEAD'], ['Cache-Control', 'no-store']], 'body' => $body];
+        }
+        if ($text === '') {
+            $body = "Not found\n";
+            return ['status' => 404, 'headers' => [['Content-Type', $plain], ['Content-Length', (string) strlen($body)],
+                ['Cache-Control', 'no-store']], 'body' => $verb === 'GET' ? $body : ''];
+        }
+        return ['status' => 200, 'headers' => [['Content-Type', 'application/json'], ['Content-Length', (string) strlen($text)],
+            ['Cache-Control', 'no-store'], ['X-Content-Type-Options', 'nosniff']], 'body' => $verb === 'GET' ? $text : ''];
+    }
+
     /** zlib's framing around deflate blocks stored as they are: the same bytes from every port, no bigger unpacked. */
     private static function storedZlib(string $data): string
     {

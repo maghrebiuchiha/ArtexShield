@@ -122,3 +122,12 @@ function home_url(string $path = ''): string
 {
     return 'https://shop.example' . $path;
 }
+
+/** As wp-settings.php does once plugins are loaded: slashes added to the request's superglobals, $_SERVER included. */
+function wp_magic_quotes(): void
+{
+    $slash = static function (array $values) use (&$slash): array {
+        return array_map(static fn ($v) => is_array($v) ? $slash($v) : (is_string($v) ? addslashes($v) : $v), $values);
+    };
+    [$_GET, $_POST, $_COOKIE, $_SERVER] = [$slash($_GET), $slash($_POST), $slash($_COOKIE), $slash($_SERVER)];
+}

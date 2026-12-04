@@ -7,7 +7,8 @@ const fs = require("fs");
 const path = require("path");
 const {
   Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript, makeDebugBuild, debugBuildHtml, debugBuildJs,
-  robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig, makeGitDecoy,
+  robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig, makeGitDecoy, tripwireToken,
+  readTripwire, tripwireField, tripwireOpenapi,
 } = require("../lib");
 const ip = require("../lib/ip");
 
@@ -224,6 +225,27 @@ test("the decoy .git/, byte for byte, and its answers", () => {
   }
 });
 
+test("tripwire tokens, the hidden field and the fake openapi.json", () => {
+  const w = data.tripwires;
+  for (const item of w.tokens) {
+    assert.strictEqual(tripwireToken(item.secret, item.place, item.ip, item.when), item.token, JSON.stringify(item));
+  }
+  for (const item of w.reads) assert.deepStrictEqual(readTripwire(item.secret, item.token), item.expect, item.token);
+  for (const item of w.fields) {
+    if (item.error) assert.throws(() => tripwireField(w.token, item.name), Error, JSON.stringify(item.name));
+    else assert.strictEqual(tripwireField(w.token, item.name), item.field);
+  }
+  assert.strictEqual(tripwireOpenapi(w.token), w.openapi);
+  const sh = w.shield;
+  const s = new Shield(options(sh.config, data.t0), () => data.t0 + sh.at);
+  for (const item of sh.fields) assert.strictEqual(s.tripwireField(item.ip), item.field, item.ip);
+  for (const item of sh.replies) {
+    const r = s.decoyReply(item.method, item.path, item.ip);
+    assert.deepStrictEqual([r.status, r.headers, r.body.toString("utf8")], [item.status, item.headers, item.body],
+      JSON.stringify(item));
+  }
+});
+
 test("every pattern reads the probe texts as Python does", () => {
   const S = require("../lib/signatures");
   const table = {};
@@ -232,7 +254,7 @@ test("every pattern reads the probe texts as Python does", () => {
   for (const [rx, label] of S.PAYLOADS) table[`payloads:${label}`] = rx;
   for (const [rx, label] of S.OOB) table[`oob:${label}`] = rx;
   for (const name of ["assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
-    "recon_paths", "cache_buster_name", "search_path", "serialized_artifact", "artifact_listing"]) {
+    "recon_paths", "cache_buster_name", "search_path", "serialized_artifact", "artifact_listing", "tripwire_token"]) {
     table[name] = S[name.toUpperCase()];
   }
   const { texts, matches } = data.pattern_probes;

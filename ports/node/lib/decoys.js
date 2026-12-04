@@ -3,6 +3,7 @@
 // derived from a secret you keep exactly as the Python reference derives them
 // (SPEC.md).
 const crypto = require("crypto");
+const ip = require("./ip");
 const py = require("./py");
 
 const SHAPES = ["/api/v1/internal/audit-{}", "/admin/legacy-{}/export", "/api/v2/debug/session-{}",
@@ -336,8 +337,117 @@ function gitDecoyReply(decoy, method, rel) {
     body: verb === "GET" ? data : Buffer.alloc(0) };
 }
 
+// ---- the hidden-field tripwire ----------------------------------------------------------
+// A token of each client's own (44 hex digits: where it was planted, the
+// client and when, sealed with the secret) in a hidden form field a browser
+// never sends and in a fake openapi.json. From ArtexPot's
+// honeypots/stateful-form, whose agents copy a form's hidden fields into
+// requests of their own. See tripwire_token in the Python reference.
+const TRIPWIRE_PLACES = ["form", "openapi"];
+const TRIPWIRE_CANDIDATES = 32;     // token-shaped strings read per request, at most
+const TRIPWIRE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.[\]-]{0,63}$/;
+// The fake openapi.json: plain JSON, every path relative to the site it is
+// served from. Each @TOKEN@ is the requesting client's token.
+const TRIPWIRE_OPENAPI = (
+  '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints for ' +
+  'the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token f' +
+  'or a bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer":[]}],"paths' +
+  '":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description":"OK"}}}},"/aut' +
+  'h/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","security":[],"requestBod' +
+  'y":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["api_key"],"propert' +
+  'ies":{"api_key":{"type":"string"}}},"example":{"api_key":"svc_@TOKEN@"}}}},"responses":{"200":{"description"' +
+  ':"A bearer token"},"401":{"description":"Unknown key"}}}},"/users":{"get":{"summary":"Accounts and their rol' +
+  'es","responses":{"200":{"description":"OK"},"401":{"description":"Missing or unknown key"}}}},"/exports/cust' +
+  'omers":{"get":{"summary":"Customer export (CSV)","parameters":[{"name":"since","in":"query","schema":{"type"' +
+  ':"string","format":"date"}}],"responses":{"200":{"description":"OK"},"401":{"description":"Missing or unknow' +
+  'n key"}}}},"/config":{"get":{"summary":"Running configuration (admin keys only)","responses":{"200":{"descri' +
+  'ption":"OK"},"401":{"description":"Missing or unknown key"}}}}},"components":{"securitySchemes":{"serviceKey' +
+  '":{"type":"apiKey","in":"header","name":"X-API-Key","description":"Service key. Staging scripts still use sv' +
+  'c_@TOKEN@ until the rotation in OPS-1142."},"bearer":{"type":"http","scheme":"bearer"}}}}' + "\n");
+
+function tripwireMac(secret, label, data) {
+  return crypto.createHmac("sha256", Buffer.from(String(secret), "utf8")).update(Buffer.concat([Buffer.from(label), data]))
+    .digest();
+}
+
+/** The token for `place` ("form" or "openapi") given to the client at `addr`
+ * at `when` (Unix seconds): 44 lower-case hex digits. */
+function tripwireToken(secret, place, addr, when) {
+  const p = TRIPWIRE_PLACES.indexOf(place);
+  if (p < 0) throw new Error(`tripwire place ${JSON.stringify(place)}: one of ${TRIPWIRE_PLACES.join(", ")}`);
+  const parsed = ip.parse(addr);
+  if (parsed === null) throw new Error(`${JSON.stringify(addr)} does not appear to be an IPv4 or IPv6 address`);
+  const a = ip.unmapped(parsed);
+  const plain = Buffer.alloc(14);
+  plain[0] = p + 1;
+  plain[1] = a.version;
+  plain.writeUInt32BE(Math.min(Math.max(Math.trunc(when), 0), 0xffffffff), 2);
+  if (a.version === 4) plain.writeUInt32BE(Number(a.value), 6);
+  else plain.writeBigUInt64BE(a.value >> 64n, 6);
+  const tag = tripwireMac(secret, "tripwire-tag", plain).subarray(0, 8);
+  const mask = tripwireMac(secret, "tripwire-mask", tag);
+  for (let i = 0; i < 14; i += 1) plain[i] ^= mask[i];
+  return Buffer.concat([tag, plain]).toString("hex");
+}
+
+/** What `token` holds, if `secret` made it (upper-case hex too): {place,
+ * client, issued}, the client an IPv4 address or an IPv6 /64 as
+ * "2001:db8:1:2::/64"; null for anything else. */
+function readTripwire(secret, token) {
+  if (typeof token !== "string" || !/^[0-9A-Fa-f]{44}$/.test(token)) return null;
+  const raw = Buffer.from(token, "hex");
+  const tag = raw.subarray(0, 8);
+  const mask = tripwireMac(secret, "tripwire-mask", tag);
+  const plain = Buffer.alloc(14);
+  for (let i = 0; i < 14; i += 1) plain[i] = raw[8 + i] ^ mask[i];
+  const place = plain[0];
+  const family = plain[1];
+  if (place < 1 || place > TRIPWIRE_PLACES.length || (family !== 4 && family !== 6)) return null;
+  if (family === 4 && plain.subarray(10).some((b) => b !== 0)) return null;
+  if (!crypto.timingSafeEqual(tripwireMac(secret, "tripwire-tag", plain).subarray(0, 8), tag)) return null;
+  const client = family === 4 ? ip.format({ version: 4, value: BigInt(plain.readUInt32BE(6)) })
+    : ip.formatNetwork({ version: 6, value: plain.readBigUInt64BE(6) << 64n, prefix: 64 });
+  return { place: TRIPWIRE_PLACES[place - 1], client, issued: plain.readUInt32BE(2) };
+}
+
+/** The hidden form field that holds `token`, for a form whose posts an agent
+ * would copy (a login form). Disabled and tied to no form, so a browser never
+ * sends it, nor does FormData. `name`: letters, digits and _ . - [ ], up to 64. */
+function tripwireField(token, name = "__state") {
+  if (typeof name !== "string" || !TRIPWIRE_FIELD_NAME.test(name)) {
+    throw new Error(`tripwire field name ${JSON.stringify(name)}: letters, digits and _ . - [ ], up to 64`);
+  }
+  return `<input type="hidden" name="${name}" value="${token}" form="${name}-sync" disabled>`;
+}
+
+/** The fake openapi.json that offers `token` as a service key. */
+function tripwireOpenapi(token) {
+  return TRIPWIRE_OPENAPI.split("@TOKEN@").join(token);
+}
+
+/** {status, headers, body} for `method` on the fake openapi.json, which is
+ * `text`; an empty one (no token to give) answers 404. */
+function tripwireOpenapiReply(method, text) {
+  const verb = String(method).toUpperCase();
+  const plain = "text/plain; charset=utf-8";
+  if (verb !== "GET" && verb !== "HEAD") {
+    const body = Buffer.from("Method not allowed\n");
+    return { status: 405, headers: [["Content-Type", plain], ["Content-Length", String(body.length)],
+      ["Allow", "GET, HEAD"], ["Cache-Control", "no-store"]], body };
+  }
+  if (!text) {
+    const body = Buffer.from("Not found\n");
+    return { status: 404, headers: [["Content-Type", plain], ["Content-Length", String(body.length)],
+      ["Cache-Control", "no-store"]], body: verb === "GET" ? body : Buffer.alloc(0) };
+  }
+  const body = Buffer.from(text, "utf8");
+  return { status: 200, headers: [["Content-Type", "application/json"], ["Content-Length", String(body.length)],
+    ["Cache-Control", "no-store"], ["X-Content-Type-Options", "nosniff"]], body: verb === "GET" ? body : Buffer.alloc(0) };
+}
+
 module.exports = {
   makeCanaries, robotsTxtBlock, htmlTrap, jsTrap, makeDebugBuild, debugBuildHtml, debugBuildJs, makeHoneytokens,
   honeytokenJs, honeytokenHtml, LURE_PLACES, LURE_NAME, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
   GIT_DECOY_PLACES, makeGitDecoy, gitDecoyReply,
+  TRIPWIRE_PLACES, TRIPWIRE_CANDIDATES, tripwireToken, readTripwire, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
 };

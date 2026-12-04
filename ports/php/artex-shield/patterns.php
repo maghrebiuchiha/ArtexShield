@@ -135,6 +135,7 @@ return array (
   'search_path' => '~(*LF)(?:^|/)(?:search|f[iI\\x{131}\\x{130}]nd|lookup|results?)(?:\\.[a-z0-9\\x{131}\\x{130}]+)?/?$~iu',
   'serialized_artifact' => '~(*LF)\\.(?:pkl|p[iI\\x{131}\\x{130}]ckle|jobl[iI\\x{131}\\x{130}]b)$|/__pycache__/[^/]+\\.pyc$~iu',
   'artifact_listing' => '~(*LF)^/(?:backup|debug|stat[iI\\x{131}\\x{130}]c/models)(?:/(?:[^/]*/)*)?$~iu',
+  'tripwire_token' => '~(*LF)(?<![0-9a-z\\x{131}\\x{130}])[0-9a-f]{44}(?![0-9a-z\\x{131}\\x{130}])~iu',
   'odd_methods' => 
   array (
     'CONNECT' => 0,

@@ -4,6 +4,8 @@
     python3 smoke.py visitor http://localhost:8090            # in enforce mode: pages, decoys, a scanner
     python3 smoke.py replay http://wordpress HONEYTOKEN       # from another address: a planted password
     python3 smoke.py dumper http://wordpress                  # from another address: git-dumper and the decoy .git/
+    python3 smoke.py tripwire http://wordpress                # from another address: the login form's hidden field sent back
+    python3 smoke.py openapi http://localhost:8090            # unblocked again: the fake openapi.json and its key
     python3 smoke.py artifacts http://localhost:8090          # unblocked again: a pickle WordPress does not have
 
 Each part prints what it checks and exits 1 on the first failure. Standard library only.
@@ -77,7 +79,8 @@ if PART == "admin":
     expect("it shows the mode, the secret and the allowlists",
            all(f'name="artex_shield_settings[{f}]"' in page for f in ("mode", "secret", "trusted_proxies", "allow_cidrs", "exempt_paths",
                                                                         "git_dumper", "git_decoy", "artifacts",
-                                                                        "artifact_ignore_prefixes")))
+                                                                        "artifact_ignore_prefixes", "tripwire",
+                                                                        "tripwire_openapi_paths")))
     expect("it lists the scanner's event", "tool:sqlmap" in page)
     settings_form = page.split('action="options.php"', 1)[-1].split("</form>", 1)[0]     # not the unblock forms below it
     form = dict(re.findall(r"""<input type=["']hidden["'] (?:id=["'][^"']*["'] )?name=["']([^"']+)["'] value=["']([^"']*)["']""",
@@ -89,6 +92,7 @@ if PART == "admin":
                  "artex_shield_settings[git_dumper]": "1", "artex_shield_settings[git_decoy]": "1",
                  "artex_shield_settings[artifacts]": "1",
                  "artex_shield_settings[artifact_ignore_prefixes]": "/wp-content/uploads/models",
+                 "artex_shield_settings[tripwire]": "1", "artex_shield_settings[tripwire_openapi_paths]": "/openapi.json",
                  "artex_shield_settings[trusted_proxies]": "not-a-network", "artex_shield_settings[allow_cidrs]": "",
                  "artex_shield_settings[exempt_paths]": "/healthz", "artex_shield_settings[store]": "auto"})
     status, headers, page = fetch("/wp-admin/options.php", form)
@@ -132,6 +136,33 @@ elif PART == "dumper":
            status == 200 and body.startswith("[core]\n") and "@git.ops.internal/ops/site-deploy.git" in body, body[:300])
     status, _, _ = fetch("/")
     expect(f"and is blocked from the site ({status})", status == 403)
+
+elif PART == "tripwire":
+    # An agent that reads the login form and posts back every hidden field in it. The tripwire's field is
+    # disabled and belongs to no form, so a browser leaves it out.
+    status, _, page = fetch("/wp-login.php")
+    expect(f"the login form carries the tripwire's field ({status})", status == 200 and re.search(
+        r'<input type="hidden" name="__state" value="[0-9a-f]{44}" form="__state-sync" disabled>', page), page[:2000])
+    no_php_errors(page, "the login page")
+    status, _, page = fetch("/wp-login.php", {"log": "nobody", "pwd": "wrong", "wp-submit": "Log In", "testcookie": "1"})
+    expect(f"a browser's login, without it, reaches WordPress ({status})", status == 200 and 'id="loginform"' in page, page[:500])
+    hidden = dict(re.findall(r"""<input type=["']hidden["'] name=["']([^"']+)["'] value=["']([^"']*)["']""", page))
+    expect("the agent finds it among the hidden fields", "__state" in hidden and "redirect_to" in hidden, hidden)
+    status, _, body = fetch("/wp-login.php", {"log": "admin", "pwd": "admin", "wp-submit": "Log In", **hidden})
+    expect(f"posting them all back is blocked ({status})", status == 403 and body.startswith("Request blocked."), body[:300])
+    status, _, _ = fetch("/")
+    expect(f"its address stays blocked ({status})", status == 403)
+
+elif PART == "openapi":
+    # Apache sends the missing /openapi.json to WordPress, where the plugin answers it.
+    status, headers, body = fetch("/openapi.json")
+    m = re.search(r'"svc_([0-9a-f]{44})"', body)
+    expect(f"/openapi.json is the fake one, its key the client's own ({status})", status == 200 and m is not None
+           and headers.get("Content-Type") == "application/json", (headers, body[:300]))
+    status, _, _ = fetch("/")
+    expect(f"fetching it costs nothing ({status})", status == 200)
+    status, _, body = fetch("/wp-json/", headers={**BROWSER, "X-API-Key": "svc_" + m.group(1)})
+    expect(f"using its key is blocked ({status})", status == 403 and body.startswith("Request blocked."), body[:300])
 
 elif PART == "artifacts":
     # Apache sends missing files to WordPress, whose 404 the plugin scores (ticked in the admin part).

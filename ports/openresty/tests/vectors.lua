@@ -285,6 +285,37 @@ t.check("the decoy .git/, byte for byte, and its answers", function()
     end
 end)
 
+t.check("tripwire tokens, the hidden field and the fake openapi.json", function()
+    local w = data.tripwires
+    for _, item in ipairs(w.tokens) do
+        t.same(item.token, decoys.tripwire_token(item.secret, item.place, item.ip, item.when), t.show(item))
+    end
+    for _, item in ipairs(w.reads) do
+        t.same(null(item.expect) and "none" or item.expect, decoys.read_tripwire(item.secret, item.token) or "none",
+            item.token)
+    end
+    for _, item in ipairs(w.fields) do
+        if item.error then
+            t.truthy(not pcall(decoys.tripwire_field, w.token, item.name), "accepted " .. t.show({item.name}))
+        else
+            t.same(item.field, decoys.tripwire_field(w.token, item.name))
+        end
+    end
+    t.same(w.openapi, decoys.tripwire_openapi(w.token))
+    local sh = w.shield
+    fresh()
+    local s = core.new(options(sh.config, data.t0), {clock = function()
+        return data.t0 + sh.at
+    end})
+    for _, item in ipairs(sh.fields) do
+        t.same(item.field, s:tripwire_field(item.ip), item.ip)
+    end
+    for _, item in ipairs(sh.replies) do
+        local r = s:decoy_reply(item.method, item.path, item.ip)
+        t.same({item.status, item.headers, item.body}, {r.status, r.headers, r.body}, t.show(item))
+    end
+end)
+
 t.check("the client check script", function()
     t.same((data.client_check_script:gsub("PATH", '"/_artex/check"')), client_check.script("/_artex/check"))
 end)
@@ -298,7 +329,7 @@ t.check("every pattern reads the probe texts as Python does", function()
     for _, r in ipairs(sig.oob) do tbl["oob:" .. r[2]] = r[1] end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
                            "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
-                           "artifact_listing"}) do
+                           "artifact_listing", "tripwire_token"}) do
         tbl[name] = sig[name]
     end
     local wrong, texts = {}, data.pattern_probes.texts

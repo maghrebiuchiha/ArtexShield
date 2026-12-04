@@ -7,6 +7,7 @@
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_CLIENT_CHECK=1 php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_LURES=1 php examples/decoys.php
  *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_GIT_DECOY=1 php examples/decoys.php
+ *   ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_TRIPWIRE=1 php examples/decoys.php
  */
 declare(strict_types=1);
 
@@ -43,6 +44,16 @@ if (in_array((string) getenv('ARTEX_SHIELD_LURES'), ['1', 'true', 'yes', 'on'], 
 if (in_array((string) getenv('ARTEX_SHIELD_GIT_DECOY'), ['1', 'true', 'yes', 'on'], true)) {
     echo "\n# The decoy .git/ (ARTEX_SHIELD_GIT_DECOY) is answered by prepend.php at /.git/: nothing to plant. Its lures\n",
         "# are named lure:git-config, lure:git-repo and lure:git-history in the log.\n";
+}
+if (in_array((string) getenv('ARTEX_SHIELD_TRIPWIRE'), ['1', 'true', 'yes', 'on'], true)) {
+    $paths = array_values(array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS')) ?: []));
+    echo "\n# The hidden-field tripwire (ARTEX_SHIELD_TRIPWIRE): each client's own hidden field is in\n",
+        "# \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']. Print it as it is inside each form (a login form), and keep\n",
+        "# pages that hold it out of shared caches. In a PHP template:\n",
+        "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n";
+    if ($paths !== []) {
+        echo '# The fake openapi.json is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n";
+    }
 }
 if (in_array((string) getenv('ARTEX_SHIELD_CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true)) {
     echo "\n# HTML: the client check, on every page\n", ClientCheck::tag('/_artex/check'), "\n";

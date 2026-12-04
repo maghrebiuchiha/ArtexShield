@@ -2261,7 +2261,7 @@ class Cost(unittest.TestCase):
                  "1", "mozilla/5.0 ", "ARTEX-Assessment/1 ", "union ", "union all ",
                  "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
                  "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
-                 ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/"]
+                 ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "0123456789abcdef", "a" * 43 + "-"]
         slow = []
         for name, rx in patterns:
             for atom in atoms:

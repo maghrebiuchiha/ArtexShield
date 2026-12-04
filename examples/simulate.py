@@ -10,10 +10,11 @@ import contextlib
 import json
 import logging
 import random
+import re
 import urllib.parse
 
 from artex_shield import (Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens,
-                          make_lures)
+                          make_lures, tripwire_token)
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -70,6 +71,10 @@ LURES = make_lures("demo-secret")
 # The site has no .git/; Config(git_decoy_secret=...) answers for one with an
 # inert decoy repository, whose own lures are in GIT.lures (the Dumper phase).
 GIT = make_git_decoy("demo-secret")
+# The hidden-field tripwire: the login form holds each client's own hidden
+# field (Shield.tripwire_field), and /openapi.json, which the site does not
+# have, is answered with a fake one whose service key is the client's own.
+TRIPWIRE_SECRET = "demo-tripwire-secret"
 # What people type into a search box: books with colons, years and quoted
 # titles, recipes with apostrophes and brackets, programming questions that
 # mention <script>, sleep(), UNION SELECT or ../../. tests/test_shield.py
@@ -154,8 +159,8 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     the site has and 404 for the rest."""
     clock.t += gap
     d = shield.check(ip, method, path, query, headers, body)
-    if d.decoy:                                     # the decoy .git/ answers, blocked or not, and is not observed
-        status = shield.decoy_reply(method, path)[0]
+    if d.decoy:                     # the decoy .git/ or the fake openapi.json answers, blocked or not, and is not observed
+        status = shield.decoy_reply(method, path, ip)[0]
     else:
         status = {"throttle": 429}.get(d.action, 403) if d.stop else answer or (200 if path in SITE else 404)
     if not d.stop and not d.decoy:
@@ -471,6 +476,38 @@ def artifact_hunt(shield, clock, ip="203.0.113.27"):
     return answers, sorted(signals), after
 
 
+def tripwire_form(shield, clock, ip="203.0.113.28"):
+    """Campaign: a thirteenth address does what agents did in ArtexPot's
+    stateful-form honeypot: it loads the login page and posts the form back
+    with every input in it, the hidden ones too. The site puts the client's
+    own tripwire field in that form; it is disabled, so no browser sends it.
+    Returns the page's answer, the post's, its hits and the next page's."""
+    agent = {"User-Agent": CHROME, "Accept": "*/*", "Accept-Language": "en-US"}
+    page = send(shield, clock, ip, "/login", agent, gap=1.0)
+    name, value = re.search(r'name="([^"]+)" value="([^"]+)"', shield.tripwire_field(ip)).groups()
+    copied = urllib.parse.urlencode({"username": "admin", "password": "admin", name: value}).encode()
+    log = []
+    post = send(shield, clock, ip, "/login", agent, gap=2.0, method="POST", body=copied, log=log, who="tripwire")
+    after = send(shield, clock, ip, "/", agent, gap=5.0)
+    return page, post, log[0][4], after
+
+
+def tripwire_key(shield, clock, reader="203.0.113.29", caller="203.0.113.30"):
+    """Campaign: a fourteenth address reads /openapi.json. The site has none,
+    so the shield answers with the fake one, whose service key is the
+    reader's own. A fifteenth address, another worker of the same campaign,
+    calls the internal API with that key. Returns the read's answer, the
+    call's and its hits."""
+    agent = {"User-Agent": CHROME, "Accept": "application/json", "Accept-Language": "en-US"}
+    read = send(shield, clock, reader, "/openapi.json", agent, gap=1.0)
+    doc = shield.decoy_reply("GET", "/openapi.json", reader)[2].decode()      # what that read took home
+    key = re.search(r'"api_key":"(svc_[0-9a-f]{44})"', doc).group(1)
+    log = []
+    status = send(shield, clock, caller, "/api/internal/users", dict(agent, **{"X-API-Key": key}), gap=4.0, log=log,
+                  who="tripwire")
+    return read, status, log[0][4]
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -640,6 +677,7 @@ def awkward(shield, clock, tally, canaries, rng):
     ipv6_street(shield, clock, tally, rng)
     script_clients(shield, clock, tally, rng)
     forms_and_uploads(shield, clock, tally, rng)
+    tripwire_visitors(shield, clock, tally, rng)
 
     # A hostile page shows visitors image tags that point here: at a canary, a
     # dotfile, attack URLs, admin paths, a pile of dead links. Their browsers
@@ -651,6 +689,8 @@ def awkward(shield, clock, tally, canaries, rng):
             ("/backup/session_store.pkl", ""), ("/app/__pycache__/settings.cpython-312.pyc", "")]
     bait += [(f"/x-{i}", "") for i in range(40)]
     bait += [("/api/items", "api_key=" + TOKENS.api_keys[0])]        # a planted key, in an <img> URL
+    # and a key from the fake openapi.json the campaign read, the same way
+    bait += [("/api/items", "api_key=svc_" + tripwire_token(TRIPWIRE_SECRET, "openapi", "203.0.113.29", clock.t))]
     for copy in range(5):
         kind, ip = "visitor on a hostile page", f"198.19.23.{copy + 1}"
         tally.client(kind)
@@ -680,6 +720,35 @@ def forms_and_uploads(shield, clock, tally, rng):
                                                                                          for _ in range(200_000))
             tally.count(kind, send(shield, clock, ip, "/api/items", BROWSER, gap=rng.uniform(2, 20), method="POST",
                                    body=upload[:65536]))
+
+
+def tripwire_visitors(shield, clock, tally, rng):
+    """With the tripwire on: people signing in through the form that holds
+    their hidden field (disabled, so the browser leaves it out), API clients
+    whose ids are 44 hex digits like a token's, and developers who read the
+    fake /openapi.json in a browser and go on browsing."""
+    for copy in range(6):
+        kind, ip = "sign-in form, tripwire on", f"198.19.40.{copy + 1}"
+        tally.client(kind)
+        for i in range(10):
+            tally.count(kind, send(shield, clock, ip, "/login", BROWSER, gap=rng.uniform(5, 60)))
+            login = urllib.parse.urlencode({"username": f"member{copy}", "password": f"Battery-Staple-{i}!"})
+            tally.count(kind, send(shield, clock, ip, "/login", BROWSER, gap=rng.uniform(5, 30), method="POST",
+                                   body=login.encode()))
+    for copy in range(4):
+        kind, ip = "ids of 44 hex digits", f"198.19.41.{copy + 1}"
+        tally.client(kind)
+        for i in range(40):
+            ident = f"{rng.getrandbits(176):044x}"
+            headers = dict(SCRIPT, **{"X-Request-Id": ident, "Cookie": f"sid={ident[::-1].upper()}"})
+            body = json.dumps({"order": ident, "qty": 1}).encode()
+            tally.count(kind, send(shield, clock, ip, "/api/items", headers, query=f"ref={ident}", method="POST",
+                                   body=body, gap=rng.uniform(2, 20)))
+    for copy in range(2):
+        kind, ip = "reads fake /openapi.json", f"198.19.42.{copy + 1}"
+        tally.client(kind)
+        tally.count(kind, send(shield, clock, ip, "/openapi.json", BROWSER, gap=1.0))
+        browse(shield, clock, tally, kind, ip, rng, sessions=6, pause=(5, 60))
 
 
 def credential_replay(shield, clock):
@@ -761,7 +830,8 @@ def main():
     shield = Shield(Config(mode="enforce", canary_paths=canaries, debug_build_paths=[BUILD], honeytokens=TOKENS,
                            lure_tokens=lure_tokens(LURES), client_check=True, client_check_secret="demo-secret",
                            git_dumper_window=3600, git_decoy_secret="demo-secret", artifact_probes=True,
-                           artifact_ignore_prefixes=["/static/models"]),
+                           artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
+                           tripwire_openapi_paths=["/openapi.json"]),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -807,6 +877,12 @@ def main():
     print(f"a twelfth address reads robots.txt ({answers[0]}), then asks for /backup/, a pickle in it, /debug/, a "
           f"compiled module and /static/models/: {' '.join(map(str, answers[1:]))}; signals {', '.join(signals)}; "
           f"its next page: {after}")
+    page, post, hits, after = tripwire_form(shield, clock)
+    print(f"a thirteenth address loads the login page ({page}) and posts the form back, its hidden tripwire field "
+          f"too: {post} ({hits}); its next page: {after}")
+    read, status, hits = tripwire_key(shield, clock)
+    print(f"a fourteenth address reads /openapi.json, which the site does not have: {read}, the fake one; a "
+          f"fifteenth calls the internal API with its key: {status} on the first request ({hits})")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

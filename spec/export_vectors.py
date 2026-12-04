@@ -1,7 +1,7 @@
 """Write spec/vectors.json from the Python test suite.
 
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
-test_honeytokens.py and test_git_decoy.py) with Shield instrumented, and records every decision they
+test_honeytokens.py, test_git_decoy.py and test_tripwire.py) with Shield instrumented, and records every decision they
 make: each test's shield becomes one case (its config, then every request,
 status fed back, client check call, unblock and blocklist check, in order,
 with the outcome). The canary and honeytoken derivations and the client check
@@ -38,8 +38,10 @@ sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tests")]
 
 from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, debug_build_html,  # noqa: E402
                           debug_build_js, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
-                          make_debug_build, make_git_decoy, make_honeytokens, make_lures, robots_txt_block)
+                          make_debug_build, make_git_decoy, make_honeytokens, make_lures, read_tripwire,
+                          robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 from artex_shield import client_check, signatures  # noqa: E402
+from artex_shield.decoys import _tripwire_mac  # noqa: E402
 
 T0 = 1_800_000_000.0
 OUT = os.path.join(ROOT, "spec", "vectors.json")
@@ -47,7 +49,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
-MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy")
+MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -404,6 +406,8 @@ def patterns() -> Dict[str, Any]:
         # Config.artifact_probes: a pickle, joblib bundle or compiled module, and a listing of where they are kept.
         "serialized_artifact": src(sig.SERIALIZED_ARTIFACT),
         "artifact_listing": src(sig.ARTIFACT_LISTING),
+        # Config.tripwire_secret: a token-shaped string, read with the secret before it counts.
+        "tripwire_token": src(sig.TRIPWIRE_TOKEN),
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
         "matrix_methods": list(sig.MATRIX_METHODS),
@@ -424,6 +428,7 @@ def patterns() -> Dict[str, Any]:
     }
 
 
+_HEX44 = "0123456789abcdef0123456789ABCDEF0123456789ab"
 # Short texts on which regex dialects disagree: line ends, word boundaries and
 # digits in other scripts, case folding, what "." takes. Every pattern's
 # verdict on each is in the vectors, so a port's translation is checked
@@ -453,6 +458,11 @@ PROBES = [
     "/x.pkl", "/x.pkl\n", "/x.pkl\n\n", "/x.p\u212al", "/m.JOBLIB", "/m.joblib\r", "/app/__pycache__/v.cpython-312.pyc",
     "/__pycache__/a/b.pyc", "/__pycache__/.pyc", "/__pycache__/x.pyc\n", "/x.pyc", "/backup", "/backup/\n", "/backup/x\n",
     "/backup\n\n", "/bac\u212aup/", "/ſtatic/models/", "/static/models/a/", "/DEBUG/pprof/", "/backup/x.pkl.gz",
+    _HEX44, _HEX44.upper(), _HEX44[:43], _HEX44 + "0", "0" + _HEX44, "svc_" + _HEX44, "x" + _HEX44, _HEX44 + "g",
+    "ſ" + _HEX44, _HEX44 + "ſ", "\u212a" + _HEX44, _HEX44 + "\u212a", "ı" + _HEX44, "İ" + _HEX44, "é" + _HEX44,
+    _HEX44 + "é", "٣" + _HEX44, "\u00a0" + _HEX44 + "\n", "Å" + _HEX44, "-" + _HEX44 + "-", _HEX44 + "\n" + _HEX44,
+    "".join(chr(0xFEE0 + ord(c)) for c in _HEX44), _HEX44[:20] + "-" + _HEX44[20:],
+    '{"__state":"' + _HEX44 + '"}', "a" * 44, "g" * 44,
 ]
 
 
@@ -463,7 +473,8 @@ def pattern_probes() -> Dict[str, Any]:
     named += [(name, getattr(sig, name.upper())) for name in ("assessment_ua", "browser_ua", "crawler_ua",
                                                               "sensitive_paths", "missing_sensitive", "recon_paths",
                                                               "cache_buster_name", "search_path",
-                                                              "serialized_artifact", "artifact_listing")]
+                                                              "serialized_artifact", "artifact_listing",
+                                                              "tripwire_token")]
     named += [(f"payloads:{label}", rx) for rx, label in sig.PAYLOADS]
     named += [(f"oob:{label}", rx) for rx, label in sig.OOB]
     for name, rx in named:
@@ -509,7 +520,76 @@ def derivations() -> Dict[str, Any]:
                                      for p, l in decoy.lures.items()},
                            "tokens": lure_tokens(decoy.lures)})
     return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds, "lures": lures,
-            "git_decoys": git_decoys, "git_decoy_replies": git_decoy_replies()}
+            "git_decoys": git_decoys, "git_decoy_replies": git_decoy_replies(), "tripwires": tripwires()}
+
+
+def _sealed(secret: str, plain: bytes) -> str:
+    """A token sealed as tripwire_token seals one, around any 14 bytes: for
+    tokens the shield would never make, which a port must refuse."""
+    tag = _tripwire_mac(secret, b"tripwire-tag", plain)[:8]
+    mask = _tripwire_mac(secret, b"tripwire-mask", tag)[:14]
+    return (tag + bytes(a ^ b for a, b in zip(plain, mask))).hex()
+
+
+def tripwires() -> Dict[str, Any]:
+    """Tripwire tokens: what each secret, place, address and time make; what
+    reading a token gives; the hidden field and the fake openapi.json for one
+    token ("token"), the field under each name; and what a shield hands each
+    address and answers at its openapi paths, at T0 + "at"."""
+    secret = "tripwire-secret-0123"
+    tokens = []
+    for key, place, ip, when in ((secret, "form", "203.0.113.70", T0), (secret, "openapi", "203.0.113.70", T0),
+                                 (secret, "form", "203.0.113.70", T0 + 0.999), (secret, "form", "198.51.100.71", T0 + 1),
+                                 (secret, "form", "2001:db8:1:2:3:4:5:6", T0), (secret, "form", "2001:db8:1:2:ffff::1", T0),
+                                 (secret, "openapi", "2001:DB8:0:0:8::", T0), (secret, "openapi", "::ffff:203.0.113.70", T0),
+                                 (secret, "form", "::ffff:c0a8:1", T0), (secret, "form", "::1", T0),
+                                 (secret, "form", "203.0.113.70", 0), (secret, "form", "203.0.113.70", -5.5),
+                                 (secret, "form", "203.0.113.70", 2 ** 32 - 1), (secret, "form", "203.0.113.70", 2 ** 40),
+                                 ("Grüße-🔑-key", "form", "192.0.2.1", T0), ("k" * 200, "openapi", "192.0.2.1", T0)):
+        tokens.append({"secret": key, "place": place, "ip": ip, "when": when,
+                       "token": tripwire_token(key, place, ip, when)})
+    good = tripwire_token(secret, "form", "203.0.113.70", T0)
+    stamp = int(T0).to_bytes(4, "big")
+    v4 = bytes([203, 0, 113, 70])
+    asks = [good, good.upper(), good[:-1], good + "0", "z" + good[1:], "", "0" * 44, " " + good[1:],
+            good[:10] + ("0" if good[10] != "0" else "1") + good[11:], good[:-1] + ("0" if good[-1] != "0" else "1"),
+            tripwire_token("another-secret-012345", "form", "203.0.113.70", T0),
+            tripwire_token(secret, "openapi", "2001:db8:1:2::9", T0),
+            _sealed(secret, bytes([2, 6]) + stamp + bytes(8)),                     # the /64 of ::, still a client
+            _sealed(secret, bytes([1, 4]) + bytes(4) + bytes(8)),                  # 0.0.0.0, issued at 0
+            _sealed(secret, bytes([0, 4]) + stamp + v4 + bytes(4)),                # no place 0
+            _sealed(secret, bytes([3, 4]) + stamp + v4 + bytes(4)),                # nor 3
+            _sealed(secret, bytes([1, 5]) + stamp + v4 + bytes(4)),                # nor family 5
+            _sealed(secret, bytes([1, 4]) + stamp + v4 + bytes([0, 0, 0, 1])),     # an IPv4 token is padded with 0
+            _sealed("another-secret-012345", bytes([1, 4]) + stamp + v4 + bytes(4))]
+    reads = []
+    for token in asks:
+        wire = read_tripwire(secret, token)
+        reads.append({"secret": secret, "token": token, "expect": dataclasses.asdict(wire) if wire else None})
+    fields = []
+    for name in ("__state", "data[flow]", "a", "_", "a.b-c_d", "x" * 64, "", "a b", 'x"y', "<x>", "1abc", "-a", "a" * 65,
+                 "é", "__state\n", "a\tb"):
+        try:
+            fields.append({"name": name, "field": tripwire_field(good, name)})
+        except ValueError:
+            fields.append({"name": name, "error": True})
+    config = Config(tripwire_secret=secret, tripwire_openapi_paths=["/openapi.json", "/api/v2/swagger.json"],
+                    trusted_proxies=["10.0.0.0/8"])
+    shield = Shield(config, clock=lambda: T0 + 12.5)
+    given = [{"ip": ip, "field": shield.tripwire_field(ip)}
+             for ip in ("203.0.113.70", "2001:db8:1:2::5", "::ffff:198.51.100.7", "10.0.0.5", "", "not-an-address",
+                        "0.0.0.0")]
+    replies = []
+    for method, path, ip in (("GET", "/openapi.json", "203.0.113.70"), ("HEAD", "/openapi.json", "203.0.113.70"),
+                             ("get", "//openapi.json", "203.0.113.70"), ("GET", "/%6Fpenapi.json", "203.0.113.70"),
+                             ("GET", "/api/v2/swagger.json", "2001:db8:1:2::5"), ("POST", "/openapi.json", "203.0.113.70"),
+                             ("DELETE", "/api/v2/swagger.json", ""), ("GET", "/openapi.json", "10.0.0.5"),
+                             ("GET", "/openapi.json", ""), ("HEAD", "/openapi.json", "")):
+        status, headers, body = shield.decoy_reply(method, path, ip)
+        replies.append({"method": method, "path": path, "ip": ip, "status": status,
+                        "headers": [list(h) for h in headers], "body": body.decode()})
+    return {"tokens": tokens, "reads": reads, "token": good, "fields": fields, "openapi": tripwire_openapi(good),
+            "shield": {"config": _config(config), "at": 12.5, "fields": given, "replies": replies}}
 
 
 def git_decoy_replies() -> Dict[str, Any]:

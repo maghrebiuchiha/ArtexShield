@@ -19,11 +19,14 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .decoys import GIT_DECOY_PLACES, LURE_NAME, GitDecoy, git_decoy_reply, lure_tokens, make_git_decoy, make_lures
+from .decoys import (GIT_DECOY_PLACES, LURE_NAME, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire, git_decoy_reply,
+                     lure_tokens, make_git_decoy, make_lures, read_tripwire, tripwire_field, tripwire_openapi,
+                     tripwire_openapi_reply, tripwire_token)
 from .signatures import (ARTIFACT_LISTING, ASSESSMENT_UA, BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS,
                          CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS,
                          PAYLOADS, RECON_PATHS, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT,
-                         SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, WORDLIST_PATHS)
+                         SOFT_METHODS, SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN,
+                         WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
                    _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under,
                    _url_text, _usable_ip, _wider, _write_atomic)
@@ -222,6 +225,22 @@ class Config:
     # page induced are never given the decoy. Decision.decoy says when the
     # adapter answers with decoy_reply().
     git_decoy_secret: Optional[str] = None
+    # The hidden-field tripwire (see Shield.tripwire_field), off unless set: a
+    # secret of 16 bytes or more. Each client is given tokens of its own,
+    # plain text sealed with it, in a hidden form field a browser never sends
+    # and in a fake openapi.json. A request carrying one anywhere (a header, a
+    # cookie, the query, the path or the body) is blocked on the spot, and its
+    # event says where the token was planted (tripwire:form or
+    # tripwire:openapi) and, when it was given to another client, which one
+    # (tripwire:issued-to=<address>). Bodies are read up to
+    # honeytoken_body_limit bytes.
+    tripwire_secret: Optional[str] = None
+    # Paths where the shield answers with the fake openapi.json itself, never
+    # your site: ones your site does not serve, such as /openapi.json or
+    # /api/v2/swagger.json. Needs tripwire_secret. Allowlisted addresses,
+    # exempt paths, verified engagements, requests a page induced and clients
+    # with no address of their own are never given it.
+    tripwire_openapi_paths: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -260,6 +279,13 @@ class Config:
         self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
         if self.git_decoy_secret is not None and not isinstance(self.git_decoy_secret, str):
             raise ValueError("git_decoy_secret must be a string")
+        if self.tripwire_secret is not None and not isinstance(self.tripwire_secret, str):
+            raise ValueError("tripwire_secret must be a string")
+        if self.tripwire_secret and len(self.tripwire_secret.encode()) < 16:
+            raise ValueError("tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged")
+        _prefixes(self.tripwire_openapi_paths, "tripwire_openapi_paths")
+        if self.tripwire_openapi_paths and not self.tripwire_secret:
+            raise ValueError("tripwire_openapi_paths needs tripwire_secret")
         if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
             for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
                 self.lure_tokens.setdefault(token, place)
@@ -410,6 +436,8 @@ class Shield:
         self._check_api = _prefixes(self.cfg.client_check_api_prefixes, "client_check_api_prefixes")
         secret = self.cfg.git_decoy_secret
         self._git: Optional[GitDecoy] = make_git_decoy(secret) if secret else None
+        self._tripwire: Optional[str] = self.cfg.tripwire_secret or None
+        self._openapi = frozenset(_prefixes(self.cfg.tripwire_openapi_paths, "tripwire_openapi_paths"))
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
         self._unidentified_warned: Optional[float] = None
 
@@ -500,7 +528,8 @@ class Shield:
         allowed = _in_nets(ip, self._allowed)
         exempt = not allowed and _under(path, self._exempt)
         induced = not cfg.score_induced and _induced(h)
-        decoy = "git" if self._git is not None and (npath == "/.git" or npath.startswith("/.git/")) else ""
+        decoy = "openapi" if npath in self._openapi else (
+            "git" if self._git is not None and (npath == "/.git" or npath.startswith("/.git/")) else "")
         m = ASSESSMENT_UA.search(ua)
         hits: List[_Hit] = []
 
@@ -529,7 +558,9 @@ class Shield:
                 if self._unidentified_warned is None or now - self._unidentified_warned >= cfg.half_life:
                     self._unidentified_warned = now
                     self._emit("unidentified", ip, 0.0, labels, method, path, ua, ref, enforce)
-                return Decision("pass", enforce, 0.0, labels, ref, ip, decoy=decoy)
+                # The decoy .git/ is the same for everyone; the fake openapi.json
+                # holds a token for one client, and this is no one client.
+                return Decision("pass", enforce, 0.0, labels, ref, ip, decoy="" if decoy == "openapi" else decoy)
 
             # IFF 2: self-declared ARTEX assessment. Verified -> friend. Unverified -> foe.
             if m:
@@ -558,6 +589,14 @@ class Shield:
                 place = cfg.lure_tokens.get(token)
                 if place:                            # where it was harvested: no points, it is the event's record
                     seen.append((f"lure:{place}", 0.0, False))
+        if self._tripwire:
+            tripped = self._tripwire_find(npath, query, h, body)
+            if tripped:                              # a block on its own too
+                where, wire = tripped
+                seen.append((f"decoy:tripwire-{where}", max(100.0, cfg.block_score), False))
+                seen.append((f"tripwire:{wire.place}", 0.0, False))
+                if wire.client != key:               # given to another client: the event names it
+                    seen.append((f"tripwire:issued-to={wire.client}", 0.0, False))
         checked = self._client_request(path, h, now)
 
         with self._state():
@@ -736,13 +775,18 @@ class Shield:
         t.git_kinds |= kind | _GIT_FIRED
         return [("behavior:git-dumper", 100.0, False)]
 
-    def decoy_reply(self, method: str, path: str) -> Tuple[int, List[Tuple[str, str]], bytes]:
-        """The answer to a request check() gave Decision.decoy "git":
-        (status, headers, body). GET or HEAD of a file in the decoy .git/
-        gets it (200, application/octet-stream), anything else there 404, and
-        other methods 405. Call it instead of the site, and do not pass its
-        status to observe()."""
+    def decoy_reply(self, method: str, path: str, ip: str = "") -> Tuple[int, List[Tuple[str, str]], bytes]:
+        """The answer to a request check() gave a Decision.decoy:
+        (status, headers, body). Call it instead of the site, and do not pass
+        its status to observe().
+
+        "git": GET or HEAD of a file in the decoy .git/ gets it (200,
+        application/octet-stream), anything else there 404, and other
+        methods 405. "openapi": GET or HEAD gets the fake openapi.json made
+        for the client at `ip` (Decision.ip), other methods 405."""
         npath = _norm_path(path)
+        if npath in self._openapi:
+            return tripwire_openapi_reply(method, self.tripwire_openapi(ip))
         return git_decoy_reply(self._git, method, npath[6:] if npath.startswith("/.git/") else None)
 
     # ---- ARTEX's opening probe -------------------------------------------------
@@ -877,13 +921,34 @@ class Shield:
             del t.missing_at[0]
         return last is None or now - last > self.cfg.half_life
 
-    # ---- honeytokens ----------------------------------------------------------
+    # ---- honeytokens and tripwire tokens ----------------------------------------
+    def _places(self, npath: str, query: str, h: Dict[str, str],
+                body: Optional[bytes]) -> Iterable[Tuple[str, str]]:
+        """Where a planted value is looked for, in order, as (where, text):
+        each header but the Referer (it is the browser repeating an address),
+        the credentials in Basic auth, the query, the path and the body."""
+        for name, value in h.items():
+            if name == "referer":
+                continue
+            value = value[:16384]
+            yield ("cookie" if name == "cookie" else "header"), value
+            if name in ("authorization", "proxy-authorization"):
+                m = re.match(r"\s*basic\s+([A-Za-z0-9+/_=-]{4,8192})", value, re.I)
+                if m:
+                    try:
+                        raw = base64.b64decode(m.group(1) + "===", altchars=b"-_" if "-" in m.group(1) or "_" in m.group(1) else None)
+                    except (ValueError, binascii.Error):
+                        raw = b""
+                    yield "header", raw.decode("latin-1")
+        yield "query", query[:65536]
+        yield "path", npath
+        if body and self.cfg.honeytoken_body_limit:
+            yield "body", body[:self.cfg.honeytoken_body_limit].decode("latin-1")
+
     def _honeytoken(self, npath: str, query: str, h: Dict[str, str],
                     body: Optional[bytes]) -> Optional[Tuple[str, str]]:
         """Where a planted credential turns up in this request, and which one,
-        or None. Each place is searched as sent and URL-decoded; Basic auth is
-        unpacked. The Referer is skipped: it is the browser repeating an
-        address."""
+        or None. Each place is searched as sent and URL-decoded."""
         tokens = self._tokens
 
         def has(text: str) -> Optional[str]:
@@ -899,32 +964,58 @@ class Shield:
                         return t
             return None
 
-        for name, value in h.items():
-            if name == "referer":
-                continue
-            value = value[:16384]
-            token = has(value)
-            if token:
-                return ("cookie" if name == "cookie" else "header"), token
-            if name in ("authorization", "proxy-authorization"):
-                m = re.match(r"\s*basic\s+([A-Za-z0-9+/_=-]{4,8192})", value, re.I)
-                if m:
-                    try:
-                        raw = base64.b64decode(m.group(1) + "===", altchars=b"-_" if "-" in m.group(1) or "_" in m.group(1) else None)
-                    except (ValueError, binascii.Error):
-                        raw = b""
-                    token = has(raw.decode("latin-1"))
-                    if token:
-                        return "header", token
-        for where, text in (("query", query[:65536]), ("path", npath)):
+        for where, text in self._places(npath, query, h, body):
             token = has(text)
             if token:
                 return where, token
-        if body and self.cfg.honeytoken_body_limit:
-            token = has(body[:self.cfg.honeytoken_body_limit].decode("latin-1"))
-            if token:
-                return "body", token
         return None
+
+    def _tripwire_find(self, npath: str, query: str, h: Dict[str, str],
+                       body: Optional[bytes]) -> Optional[Tuple[str, Tripwire]]:
+        """The first tripwire token this request carries, and where, or None.
+        The places are those honeytokens are looked for, each as sent and then
+        URL-decoded; at most TRIPWIRE_CANDIDATES token-shaped strings are read
+        per request, so a request full of them costs little."""
+        secret, left = self._tripwire or "", TRIPWIRE_CANDIDATES
+        for where, text in self._places(npath, query, h, body):
+            if not text:
+                continue
+            decoded = _decode(text)
+            for t in (text, decoded) if decoded != text else (text,):
+                for m in TRIPWIRE_TOKEN.finditer(t):
+                    if left <= 0:
+                        return None
+                    left -= 1
+                    wire = read_tripwire(secret, m.group(0))
+                    if wire:
+                        return where, wire
+        return None
+
+    def tripwire_field(self, ip: str, name: str = "__state") -> str:
+        """The hidden form field for the client at `ip`, holding a token of its
+        own: put it inside a form whose posts an agent would copy, such as a
+        login form. A browser never sends it (it is disabled and belongs to no
+        form); a client that sends it back is blocked. "" when the tripwire is
+        off or `ip` cannot stand for one client. The adapters give the app the
+        field for each request (see the README)."""
+        if not self._tripwire or not self._identified(ip):
+            return ""
+        return tripwire_field(tripwire_token(self._tripwire, "form", ip, self.clock()), name)
+
+    def tripwire_openapi(self, ip: str) -> str:
+        """The fake openapi.json for the client at `ip`, its service key a
+        token of the client's own; "" when the tripwire is off or `ip` cannot
+        stand for one client. The shield serves it itself at
+        tripwire_openapi_paths."""
+        if not self._tripwire or not self._identified(ip):
+            return ""
+        return tripwire_openapi(tripwire_token(self._tripwire, "openapi", ip, self.clock()))
+
+    @property
+    def reads_body(self) -> bool:
+        """Whether check() looks at the body: for honeytokens and tripwire
+        tokens. The adapters read the first honeytoken_body_limit bytes then."""
+        return bool(self.cfg.honeytokens or self._tripwire) and self.cfg.honeytoken_body_limit > 0
 
     # ---- client check (optional) --------------------------------------------
     def client_check_reply(self, ip: str, query: str, headers: Optional[Dict[str, str]] = None,

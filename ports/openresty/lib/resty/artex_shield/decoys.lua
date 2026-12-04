@@ -1,12 +1,15 @@
--- Canary paths, credential honeytokens, lure credentials and the decoy .git/,
--- derived from a secret exactly as the Python reference does, and the
--- snippets that plant them.
+-- Canary paths, credential honeytokens, lure credentials, the decoy .git/ and
+-- tripwire tokens, derived from a secret exactly as the Python reference does,
+-- and the snippets that plant them.
 
 local crypto = require "resty.artex_shield.crypto"
+local ip = require "resty.artex_shield.ip"
 local py = require "resty.artex_shield.py"
+local bit = require "bit"
 
-local byte, char, rep, sub, gsub, concat, floor, min = string.byte, string.char, string.rep, string.sub, string.gsub,
-    table.concat, math.floor, math.min
+local byte, char, rep, sub, gsub, find, concat, floor, min, max = string.byte, string.char, string.rep, string.sub,
+    string.gsub, string.find, table.concat, math.floor, math.min, math.max
+local bxor = bit.bxor
 
 local _M = {}
 
@@ -382,6 +385,123 @@ function _M.git_decoy_reply(decoy, method, rel)
     end
     return {status = status, headers = {{"Content-Type", kind}, {"Content-Length", tostring(#data)},
         {"Cache-Control", "no-store"}}, body = verb == "GET" and data or ""}
+end
+
+-- ---- the hidden-field tripwire -------------------------------------------------------------
+-- A token made for one client, in a hidden form field and in a fake
+-- openapi.json (see the reference's decoys.py): 44 hex digits, plain text
+-- with nothing to decode and nothing that runs. It holds where it was
+-- planted, the client it was given to (an IPv4 address or an IPv6 /64) and
+-- when, sealed with the secret, so it can be neither read nor forged.
+_M.TRIPWIRE_PLACES = {"form", "openapi"}
+_M.TRIPWIRE_CANDIDATES = 32           -- token-shaped strings read per request, at most
+local TRIPWIRE_PLACE = {form = 1, openapi = 2}
+-- The fake openapi.json: plain JSON, every path relative to the site it is
+-- served from. Each @TOKEN@ is the requesting client's token.
+local TRIPWIRE_OPENAPI =
+    '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints fo' ..
+    'r the operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/tok' ..
+    'en for a bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer":[]}],' ..
+    '"paths":{"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description":"OK"}}' ..
+    '}},"/auth/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","security":[],"' ..
+    'requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["api_ke' ..
+    'y"],"properties":{"api_key":{"type":"string"}}},"example":{"api_key":"svc_@TOKEN@"}}}},"responses":{"200":' ..
+    '{"description":"A bearer token"},"401":{"description":"Unknown key"}}}},"/users":{"get":{"summary":"Accoun' ..
+    'ts and their roles","responses":{"200":{"description":"OK"},"401":{"description":"Missing or unknown key"}' ..
+    '}}},"/exports/customers":{"get":{"summary":"Customer export (CSV)","parameters":[{"name":"since","in":"que' ..
+    'ry","schema":{"type":"string","format":"date"}}],"responses":{"200":{"description":"OK"},"401":{"descripti' ..
+    'on":"Missing or unknown key"}}}},"/config":{"get":{"summary":"Running configuration (admin keys only)","re' ..
+    'sponses":{"200":{"description":"OK"},"401":{"description":"Missing or unknown key"}}}}},"components":{"sec' ..
+    'uritySchemes":{"serviceKey":{"type":"apiKey","in":"header","name":"X-API-Key","description":"Service key. ' ..
+    'Staging scripts still use svc_@TOKEN@ until the rotation in OPS-1142."},"bearer":{"type":"http","scheme":"' ..
+    'bearer"}}}}\n'
+
+local function tripwire_mac(secret, label, data)
+    return crypto.hmac(secret, label .. data)
+end
+
+local function xor(a, b)
+    local out = {}
+    for i = 1, #a do
+        out[i] = char(bxor(byte(a, i), byte(b, i)))
+    end
+    return concat(out)
+end
+
+-- The token for place ("form" or "openapi") given to the client at addr at
+-- when (Unix seconds): 44 lower-case hex digits, 8 bytes of tag, then 14
+-- bytes sealed under a mask the tag picks.
+function _M.tripwire_token(secret, place, addr, when)
+    local n = TRIPWIRE_PLACE[place]
+    if not n then
+        error("tripwire place " .. tostring(place) .. ": one of form, openapi", 2)
+    end
+    local family, raw = ip.packed(addr)
+    if not family then
+        error("not an address: " .. tostring(addr), 2)
+    end
+    local plain = char(n, family) .. be32(min(max(floor(when), 0), 4294967295)) .. raw
+    local tag = sub(tripwire_mac(secret, "tripwire-tag", plain), 1, 8)
+    return crypto.hex(tag .. xor(plain, sub(tripwire_mac(secret, "tripwire-mask", tag), 1, 14)))
+end
+
+-- What token holds, if secret made it (upper-case hex too): {place, client,
+-- issued}; nil for anything else.
+function _M.read_tripwire(secret, token)
+    if type(token) ~= "string" or #token ~= 44 or find(token, "[^0-9A-Fa-f]") then
+        return nil
+    end
+    local raw = from_hex(token)
+    local tag = sub(raw, 1, 8)
+    local plain = xor(sub(raw, 9), sub(tripwire_mac(secret, "tripwire-mask", tag), 1, 14))
+    local place, family = byte(plain, 1), byte(plain, 2)
+    if place < 1 or place > #_M.TRIPWIRE_PLACES or (family ~= 4 and family ~= 6)
+            or (family == 4 and sub(plain, 11, 14) ~= "\0\0\0\0") then
+        return nil
+    end
+    if not crypto.equal(sub(tripwire_mac(secret, "tripwire-tag", plain), 1, 8), tag) then
+        return nil
+    end
+    local b3, b4, b5, b6 = byte(plain, 3, 6)
+    return {place = _M.TRIPWIRE_PLACES[place], client = ip.from_packed(family, sub(plain, 7, 14)),
+        issued = ((b3 * 256 + b4) * 256 + b5) * 256 + b6}
+end
+
+-- The hidden form field that holds token, to put inside a form whose posts an
+-- agent would copy (a login form). It is disabled and points at no form, so a
+-- browser never sends it. name: letters, digits and _ . - [ ], up to 64.
+function _M.tripwire_field(token, name)
+    name = name == nil and "__state" or name
+    if type(name) ~= "string" or #name > 64 or not find(name, "^[A-Za-z_][A-Za-z0-9_.%[%]%-]*$") then
+        error("tripwire field name " .. tostring(name) .. ": letters, digits and _ . - [ ], up to 64", 2)
+    end
+    return '<input type="hidden" name="' .. name .. '" value="' .. token .. '" form="' .. name .. '-sync" disabled>'
+end
+
+-- The fake openapi.json that offers token as a service key.
+function _M.tripwire_openapi(token)
+    return (gsub(TRIPWIRE_OPENAPI, "@TOKEN@", function()
+        return token
+    end))
+end
+
+-- The answer to method on the fake openapi.json, which is text: {status,
+-- headers = {{name, value}, ...}, body}. An empty text (no token to give)
+-- answers 404, other methods 405.
+function _M.tripwire_openapi_reply(method, text)
+    local verb = py.upper(method)
+    if verb ~= "GET" and verb ~= "HEAD" then
+        local body = "Method not allowed\n"
+        return {status = 405, headers = {{"Content-Type", "text/plain; charset=utf-8"},
+            {"Content-Length", tostring(#body)}, {"Allow", "GET, HEAD"}, {"Cache-Control", "no-store"}}, body = body}
+    end
+    if text == "" then
+        local body = "Not found\n"
+        return {status = 404, headers = {{"Content-Type", "text/plain; charset=utf-8"},
+            {"Content-Length", tostring(#body)}, {"Cache-Control", "no-store"}}, body = verb == "GET" and body or ""}
+    end
+    return {status = 200, headers = {{"Content-Type", "application/json"}, {"Content-Length", tostring(#text)},
+        {"Cache-Control", "no-store"}, {"X-Content-Type-Options", "nosniff"}}, body = verb == "GET" and text or ""}
 end
 
 return _M

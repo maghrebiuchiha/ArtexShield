@@ -63,7 +63,7 @@ final class Admin
         } else {
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
-        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'client_check'] as $flag) {
+        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'tripwire', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -75,7 +75,8 @@ final class Admin
                 add_settings_error(Plugin::OPTION, $name, esc_html(sprintf('%s: %s. %s', $label, $e->getMessage(), __('Not changed.', 'artex-shield'))));
             }
         }
-        foreach (['exempt_paths' => 'Exempt paths', 'artifact_ignore_prefixes' => 'Paths that serve such files'] as $field => $label) {
+        foreach (['exempt_paths' => 'Exempt paths', 'artifact_ignore_prefixes' => 'Paths that serve such files',
+                     'tripwire_openapi_paths' => 'Fake openapi.json'] as $field => $label) {
             try {
                 $out[$field] = Util::prefixes(self::lines($in[$field] ?? ''), $label);
             } catch (\InvalidArgumentException $e) {
@@ -158,6 +159,8 @@ final class Admin
             . esc_html__('Decoy .git/: answer /.git/ with a fake repository of plain text files holding lure credentials (git-config, git-repo, git-history), even to a blocked client. Your web server must pass /.git/ to WordPress', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[artifacts]" value="1"' . $checked((bool) $s['artifacts']) . '> '
             . esc_html__('Serialized and bytecode artifacts: a "not found" for a pickle, a joblib bundle or a compiled Python module (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc), or for a listing of /backup/, /debug/ or /static/models/, is a hard signal', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
+            . esc_html__('Hidden-field tripwire: put a hidden field of each visitor\'s own in the login, registration and lost-password forms. Browsers never send it; whoever sends it back is blocked', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[client_check]" value="1"' . $checked((bool) $s['client_check']) . '> '
             . esc_html__('Client check: a small script reports browser automation (soft evidence only; visitors without JavaScript are never affected)', 'artex-shield') . '</label></td></tr>';
         $area = static function (string $field, string $label, string $help) use ($s, $name): void {
@@ -169,6 +172,7 @@ final class Admin
         $area('allow_cidrs', __('Allowlist', 'artex-shield'), __('Addresses never scored (monitoring, partners), one CIDR per line.', 'artex-shield'));
         $area('exempt_paths', __('Exempt paths', 'artex-shield'), __('Paths never scored, with everything under them, one per line, such as /healthz.', 'artex-shield'));
         $area('artifact_ignore_prefixes', __('Paths that serve such files', 'artex-shield'), __('Where your site really serves pickles, joblib bundles, compiled modules or those listings, one per line, such as /static/models: a "not found" there never counts.', 'artex-shield'));
+        $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
         echo '<tr><th scope="row">' . esc_html__('State', 'artex-shield') . '</th><td><select name="' . esc_attr($name) . '[store]">';
         foreach (['auto' => __('Automatic: the object cache if it is persistent, else files', 'artex-shield'),
                      'files' => __('Files', 'artex-shield'), 'cache' => __('The object cache', 'artex-shield')] as $value => $label) {

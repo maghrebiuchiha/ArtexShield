@@ -64,6 +64,29 @@ t.check("git_decoy_secret: the decoy repository's lures join lure_tokens, off un
     edge.configure({on_event = function() end})
 end)
 
+t.check("tripwire_secret: off unless set; on, the field and the fake openapi.json, and what to plant says so", function()
+    fresh()
+    local s = edge.configure({on_event = function() end})
+    t.same({false, "", 404}, {s:reads_body(), s:tripwire_field("203.0.113.70"), s:decoy_reply("GET", "/openapi.json").status})
+    t.truthy(not edge.decoys():find("X-Artex-Tripwire-Field", 1, true), "nothing about the tripwire")
+    s = edge.configure({tripwire_secret = "tripwire-secret-0123", tripwire_openapi_paths = {"/openapi.json"},
+        honeytoken_body_limit = 4096, on_event = function() end})
+    t.truthy(s:reads_body(), "the body is read for tripwire tokens")
+    local token = s:tripwire_field("203.0.113.70"):match('value="(%x+)"')
+    t.same({"form", "203.0.113.70"}, {decoys.read_tripwire("tripwire-secret-0123", token).place,
+        decoys.read_tripwire("tripwire-secret-0123", token).client})
+    local r = s:decoy_reply("GET", "/openapi.json", "203.0.113.70")
+    t.same({200, "application/json"}, {r.status, r.headers[1][2]})
+    local text = edge.decoys()
+    t.truthy(text:find("in X-Artex-Tripwire-Field; one a client sends itself is", 1, true), text)
+    t.truthy(text:find("The fake openapi.json is answered by access() at /openapi.json: nothing to plant.", 1, true), text)
+    for _, bad in ipairs({{tripwire_secret = "short"}, {tripwire_openapi_paths = {"/openapi.json"}},
+                          {tripwire_secret = "tripwire-secret-0123", tripwire_openapi_paths = "/openapi.json"}}) do
+        t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))
+    end
+    edge.configure({on_event = function() end})
+end)
+
 t.check("canary_paths given outright win over canary_secret", function()
     fresh()
     local s = edge.configure({canary_secret = "c-secret", canary_paths = {"/mine"}, on_event = function() end})

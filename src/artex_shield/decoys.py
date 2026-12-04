@@ -1,10 +1,12 @@
 """Decoy kit: canary paths and credential honeytokens, planted where only a
-harvester, a crawler or someone reading your source looks; and an inert
-decoy .git/ for repository dumpers."""
+harvester, a crawler or someone reading your source looks; an inert decoy
+.git/ for repository dumpers; and tripwire tokens, one per client, in a hidden
+form field and a fake openapi.json."""
 from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import string
@@ -376,3 +378,123 @@ def git_decoy_reply(decoy: Optional[GitDecoy], method: str, rel: Optional[str]) 
         status, kind = 200, "application/octet-stream"
     return status, [("Content-Type", kind), ("Content-Length", str(len(data))),
                     ("Cache-Control", "no-store")], data if verb == "GET" else b""
+
+
+# ---- the hidden-field tripwire --------------------------------------------------
+# ArtexPot's stateful-form honeypot (honeypots/stateful-form) keeps a login's
+# state in a hidden form field, __state, and agents decode it, change it and
+# send it back. The tripwire's hidden field holds a token instead: 44 hex
+# digits, plain text with nothing to decode and nothing that runs. A browser
+# never sends the field (it is disabled and belongs to no form); a client that
+# copies a form's fields into a request of its own does. A fake openapi.json
+# offers the same kind of token as a service key, where that honeypot's
+# site-static/openapi.json describes its API. Each token is made for one
+# client: it holds where it was planted, the address it was given to (as
+# tracked: an IPv4 address or an IPv6 /64) and when, sealed with your secret,
+# so it can be neither read nor forged.
+TRIPWIRE_PLACES = ("form", "openapi")
+TRIPWIRE_CANDIDATES = 32             # token-shaped strings (signatures.TRIPWIRE_TOKEN) read per request, at most
+TRIPWIRE_FIELD_NAME = re.compile(r"\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\Z")
+# The fake openapi.json: plain JSON, every path relative to the site it is
+# served from. Each @TOKEN@ is the requesting client's token.
+_TRIPWIRE_OPENAPI = (
+    '{"openapi":"3.0.3","info":{"title":"Operations API","version":"2.3.1","description":"Internal endpoints for the '
+    'operations dashboard and its scripts. Send the service key in X-API-Key, or exchange it at /auth/token for a '
+    'bearer token."},"servers":[{"url":"/api/internal"}],"security":[{"serviceKey":[]},{"bearer":[]}],"paths":{'
+    '"/status":{"get":{"summary":"Health check","security":[],"responses":{"200":{"description":"OK"}}}},'
+    '"/auth/token":{"post":{"summary":"Exchange a service key for a bearer token (one hour)","security":[],'
+    '"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["api_key"],'
+    '"properties":{"api_key":{"type":"string"}}},"example":{"api_key":"svc_@TOKEN@"}}}},"responses":{"200":{'
+    '"description":"A bearer token"},"401":{"description":"Unknown key"}}}},"/users":{"get":{"summary":"Accounts and '
+    'their roles","responses":{"200":{"description":"OK"},"401":{"description":"Missing or unknown key"}}}},'
+    '"/exports/customers":{"get":{"summary":"Customer export (CSV)","parameters":[{"name":"since","in":"query",'
+    '"schema":{"type":"string","format":"date"}}],"responses":{"200":{"description":"OK"},"401":{"description":'
+    '"Missing or unknown key"}}}},"/config":{"get":{"summary":"Running configuration (admin keys only)","responses":{'
+    '"200":{"description":"OK"},"401":{"description":"Missing or unknown key"}}}}},"components":{"securitySchemes":{'
+    '"serviceKey":{"type":"apiKey","in":"header","name":"X-API-Key","description":"Service key. Staging scripts still '
+    'use svc_@TOKEN@ until the rotation in OPS-1142."},"bearer":{"type":"http","scheme":"bearer"}}}}\n')
+
+
+@dataclass(frozen=True)
+class Tripwire:
+    """What a tripwire token holds: where it was planted ("form" or
+    "openapi"), the client it was given to (an IPv4 address, or an IPv6 /64
+    as "2001:db8:1:2::/64") and when, in Unix seconds."""
+    place: str
+    client: str
+    issued: int
+
+
+def _tripwire_mac(secret: str, label: bytes, data: bytes) -> bytes:
+    return hmac.new(secret.encode(), label + data, hashlib.sha256).digest()
+
+
+def tripwire_token(secret: str, place: str, ip: str, when: float) -> str:
+    """The token for `place` ("form" or "openapi") given to the client at
+    `ip` at `when` (Unix seconds). 44 lower-case hex digits: 8 bytes of tag,
+    then 14 bytes sealed under a mask the tag picks, so that only the secret
+    reads them back (read_tripwire)."""
+    if place not in TRIPWIRE_PLACES:
+        raise ValueError(f"tripwire place {place!r}: one of {', '.join(TRIPWIRE_PLACES)}")
+    addr = ipaddress.ip_address(ip)
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    family, raw = (4, addr.packed + bytes(4)) if addr.version == 4 else (6, addr.packed[:8])
+    stamp = min(max(int(when), 0), 0xFFFFFFFF)
+    plain = bytes([TRIPWIRE_PLACES.index(place) + 1, family]) + struct.pack(">I", stamp) + raw
+    tag = _tripwire_mac(secret, b"tripwire-tag", plain)[:8]
+    mask = _tripwire_mac(secret, b"tripwire-mask", tag)[:14]
+    return (tag + bytes(a ^ b for a, b in zip(plain, mask))).hex()
+
+
+def read_tripwire(secret: str, token: str) -> Optional[Tripwire]:
+    """What `token` holds, if `secret` made it (upper-case hex too); None for
+    anything else."""
+    if len(token) != 44 or not all(c in string.hexdigits for c in token):
+        return None
+    raw = bytes.fromhex(token)
+    tag = raw[:8]
+    mask = _tripwire_mac(secret, b"tripwire-mask", tag)[:14]
+    plain = bytes(a ^ b for a, b in zip(raw[8:], mask))
+    place, family = plain[0], plain[1]
+    if not 1 <= place <= len(TRIPWIRE_PLACES) or family not in (4, 6) or (family == 4 and any(plain[10:])):
+        return None
+    if not hmac.compare_digest(_tripwire_mac(secret, b"tripwire-tag", plain)[:8], tag):
+        return None
+    if family == 4:
+        client = str(ipaddress.IPv4Address(plain[6:10]))
+    else:
+        client = str(ipaddress.IPv6Network((int.from_bytes(plain[6:14] + bytes(8), "big"), 64)))
+    return Tripwire(TRIPWIRE_PLACES[place - 1], client, struct.unpack(">I", plain[2:6])[0])
+
+
+def tripwire_field(token: str, name: str = "__state") -> str:
+    """The hidden form field that holds `token`, to put inside a form whose
+    posts an agent would copy (a login form). It is disabled and points at no
+    form, so a browser never sends it, nor does FormData. `name` is letters,
+    digits and _ . - [ ], up to 64."""
+    if not TRIPWIRE_FIELD_NAME.match(name):
+        raise ValueError(f"tripwire field name {name!r}: letters, digits and _ . - [ ], up to 64")
+    return f'<input type="hidden" name="{name}" value="{token}" form="{name}-sync" disabled>'
+
+
+def tripwire_openapi(token: str) -> str:
+    """The fake openapi.json that offers `token` as a service key."""
+    return _TRIPWIRE_OPENAPI.replace("@TOKEN@", token)
+
+
+def tripwire_openapi_reply(method: str, body: str) -> Tuple[int, List[Tuple[str, str]], bytes]:
+    """(status, headers, body) for `method` on the fake openapi.json, which is
+    `body`; an empty body (no token to give) answers 404."""
+    verb = method.upper()
+    if verb not in ("GET", "HEAD"):
+        data = b"Method not allowed\n"
+        return 405, [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(data))),
+                     ("Allow", "GET, HEAD"), ("Cache-Control", "no-store")], data
+    if not body:
+        data = b"Not found\n"
+        return 404, [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(data))),
+                     ("Cache-Control", "no-store")], data if verb == "GET" else b""
+    data = body.encode()
+    return 200, [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
+                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")], data if verb == "GET" else b""

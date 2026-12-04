@@ -31,6 +31,10 @@ local _M = {_VERSION = "1.0.0"}
 
 local shield, honeytoken_set, lure_set, admin_token
 
+-- The hidden tripwire field access() hands the site with each request it lets
+-- through; one a client sends itself is dropped, as artex-shield-proxy does.
+local TRIPWIRE_HEADER = "X-Artex-Tripwire-Field"
+
 -- Settings the edge adds to the shield's own, as artex-shield-proxy does.
 local EDGE = {tracks_dict = true, blocks_dict = true, clock = true, canary_secret = true, canary_count = true,
     honeytoken_secret = true, honeytoken_count = true, lure_secret = true, admin_token = true}
@@ -59,7 +63,10 @@ end
 --   lure_secret                              derive lure credentials, one set per place (off unless set);
 --                                            lure_config() serves the fake config file
 -- (git_dumper_window and git_decoy_secret are the shield's own: the decoy
--- .git/ is answered by access(), at /.git/ on every server it runs in.)
+-- .git/ is answered by access(), at /.git/ on every server it runs in. So are
+-- tripwire_secret and tripwire_openapi_paths: access() answers the fake
+-- openapi.json, and hands the site each client's hidden field in
+-- X-Artex-Tripwire-Field.)
 --   tracks_dict, blocks_dict                 lua_shared_dict names (artex_shield, artex_shield_blocks)
 --   admin_token                              admin() then wants "Authorization: Bearer <admin_token>"
 function _M.configure(settings)
@@ -213,7 +220,7 @@ local function target()
     return py.unquote(py.latin1(path)), py.latin1(query)
 end
 
--- The first limit bytes of the body, for the honeytokens. nginx keeps the
+-- The first limit bytes of the body, for honeytokens and tripwire tokens. nginx keeps the
 -- body it read for the upstream; one too big for memory is read back from
 -- its temporary file.
 local function read_body(limit)
@@ -270,7 +277,10 @@ end
 
 -- ---- the phases ---------------------------------------------------------------------------
 -- access_by_lua: decide, and answer the request here when it is stopped, is
--- for the decoy .git/ (git_decoy_secret) or is the client check's own.
+-- for a decoy (the decoy .git/, the fake openapi.json) or is the client
+-- check's own. A request that goes on to the site carries the client's hidden
+-- tripwire field in X-Artex-Tripwire-Field when the tripwire is on, and never
+-- one the client sent.
 function _M.access()
     local s = _M.shield()
     if ngx.req.is_internal() then
@@ -282,16 +292,15 @@ function _M.access()
     local method = ngx.req.get_method()
     local path, query = target()
     local body
-    local limit = s.cfg.honeytoken_body_limit
-    if s.cfg.honeytokens[1] and limit > 0 then
-        body = read_body(limit)
+    if s:reads_body() then
+        body = read_body(s.cfg.honeytoken_body_limit)
     end
     local d = s:check(addr, method, path, query, headers, body)
     local ctx = {ip = addr, path = path, induced = d.induced, method = d.method, watch = d.watch}
     ngx.ctx.artex_shield = ctx
-    if d.decoy ~= "" then                              -- the decoy .git/ answers, whatever the decision; not observed
+    if d.decoy ~= "" then                              -- a decoy answers, whatever the decision; not observed
         ctx.answered = true
-        return respond(s:decoy_reply(method, path))
+        return respond(s:decoy_reply(method, path, addr))
     end
     if d.stop then
         ctx.answered = true
@@ -305,6 +314,17 @@ function _M.access()
         end
         local secure = ngx.var.https == "on" or (first_token(h["x-forwarded-proto"]) == "https" and s:trusted_peer(peer))
         return respond(s:client_check_reply(addr, query, headers, secure))
+    end
+    -- A field the client sent itself never reaches the site, however it is
+    -- spelled: CGI and FastCGI read X_Artex_Tripwire_Field as the same name.
+    for _, pair in ipairs(headers) do
+        if find(pair[1], "tripwire", 1, true) and gsub(pair[1], "_", "-") == "x-artex-tripwire-field" then
+            ngx.req.clear_header(pair[1])
+        end
+    end
+    local field = s.tripwire and s:tripwire_field(addr) or ""
+    if field ~= "" then
+        ngx.req.set_header(TRIPWIRE_HEADER, field)
     end
 end
 
@@ -421,8 +441,23 @@ function _M.decoys()
         out[#out + 1] = "# are named lure:git-config, lure:git-repo and lure:git-history in the log."
         out[#out + 1] = ""
     end
+    if cfg.tripwire_secret and cfg.tripwire_secret ~= "" then
+        out[#out + 1] = "# The hidden-field tripwire (tripwire_secret): each request access() lets through carries the"
+        out[#out + 1] = "# client's own hidden field, as HTML, in X-Artex-Tripwire-Field; one a client sends itself is"
+        out[#out + 1] = "# dropped. Print it as it is inside each form whose posts an agent would copy, such as a login"
+        out[#out + 1] = "# form, and keep pages that hold it out of shared caches. Only nginx can set it while your site"
+        out[#out + 1] = "# is reachable through nginx alone. In PHP behind fastcgi_pass or proxy_pass, for instance:"
+        out[#out + 1] = "#   <?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>"
+        out[#out + 1] = ""
+    end
+    if cfg.tripwire_openapi_paths[1] then
+        out[#out + 1] = "# The fake openapi.json is answered by access() at " .. concat(cfg.tripwire_openapi_paths, ", ")
+            .. ": nothing to plant."
+        out[#out + 1] = ""
+    end
     if not out[1] then
-        return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret or client_check."
+        return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, tripwire_secret"
+            .. " or client_check."
     end
     return (gsub(concat(out, "\n"), "%s+$", ""))
 end

@@ -87,6 +87,22 @@ t.check("oversized requests are checked quickly", function()
             core.new({honeytokens = {"api_live_0123456789abcdef"}, on_event = function() end})
                 :check("192.0.2.96", "POST", "/", "", BROWSER, string.rep("%", 65536))
         end},
+        {"a request full of token-shaped strings, the tripwire on", function()
+            fresh()
+            local noise = {}
+            for i = 1, 1499 do
+                noise[i] = string.format("%044x", i)
+            end
+            noise = table.concat(noise, "-")
+            local headers = with({})
+            for i = 0, 39 do
+                headers[#headers + 1] = {"X-Pad-" .. i, noise:sub(1, 8000)}
+            end
+            local d = core.new({tripwire_secret = "tripwire-secret-0123", honeytokens = {"api_live_0123456789abcdef"},
+                on_event = function() end}):check("192.0.2.98", "POST", "/" .. noise:sub(1, 8000),
+                noise:sub(1, 65536), headers, noise:sub(1, 65536))
+            assert(d.action == "pass", d.action)
+        end},
         {"240 requests of one client's history", function()
             for i = 1, 240 do
                 s:check("192.0.2.97", "GET", "/page-" .. i, "", BROWSER)

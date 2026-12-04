@@ -41,6 +41,8 @@ final class Shield
     private array $tokens = [];              // honeytokens in the order they are looked for
     private bool $gitOn;                     // the decoy .git/ is on (git_decoy_secret),
     private ?array $git = null;              // and its files, made when first asked for (Decoys::gitDecoy)
+    private ?string $tripwire;               // the tripwire's secret (tripwire_secret), null when it is off
+    private array $openapi = [];             // tripwire_openapi_paths: path => true
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
     private array $matrixBits = [];          // method -> its bit in a method-matrix record
@@ -91,6 +93,11 @@ final class Shield
         }
         $this->engagements = array_map(static fn (array $e): array => $e + ['nets' => $nets($e['cidrs'])], $this->cfg['engagements']);
         $this->gitOn = $this->cfg['git_decoy_secret'] !== null && $this->cfg['git_decoy_secret'] !== '';
+        $tripwire = $this->cfg['tripwire_secret'];
+        $this->tripwire = $tripwire !== null && $tripwire !== '' ? (string) $tripwire : null;
+        foreach ($this->cfg['tripwire_openapi_paths'] as $p) {
+            $this->openapi[$p] = true;
+        }
         $secret = $this->cfg['client_check_secret'];
         $this->checkKey = ($secret !== null && $secret !== '') ? (string) $secret : random_bytes(32);
         $this->checkPath = Util::prefixes([$this->cfg['client_check_path']], 'client_check_path')[0];
@@ -180,7 +187,8 @@ final class Shield
         $allowed = Ip::inNets($ip, $this->allowed);
         $exempt = !$allowed && Util::under($path, $cfg['exempt_paths']);
         $induced = !$cfg['score_induced'] && Util::induced($h);
-        $decoy = $this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : '';
+        $decoy = isset($this->openapi[$npath]) ? 'openapi'
+            : ($this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : '');
         $sig = Signatures::get();
         $m = null;
         $assessment = Signatures::search($sig['assessment_ua'], $ua, $m);
@@ -206,7 +214,9 @@ final class Shield
                 $this->store->set('unidentified', $now, (int) ceil($cfg['half_life']) + 60);
                 $this->emit('unidentified', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce);
             }
-            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy);
+            // The decoy .git/ is the same for everyone; the fake openapi.json holds
+            // a token for one client, and this is no one client.
+            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy === 'openapi' ? '' : $decoy);
         }
         if ($assessment) {
             $eref = $m[1] ?? '';
@@ -235,6 +245,17 @@ final class Shield
                 $place = $cfg['lure_tokens'][$token] ?? null;
                 if ($place !== null) {              // where it was harvested: the event's record
                     $seen[] = ["lure:$place", 0.0, false];
+                }
+            }
+        }
+        if ($this->tripwire !== null) {
+            $tripped = $this->tripwireFind($npath, $query, $h, $body);
+            if ($tripped !== null) {                // a block on its own too
+                [$where, $wire] = $tripped;
+                $seen[] = ["decoy:tripwire-$where", max(100.0, $cfg['block_score']), false];
+                $seen[] = ["tripwire:{$wire['place']}", 0.0, false];
+                if ($wire['client'] !== $key) {     // given to another client: the event names it
+                    $seen[] = ["tripwire:issued-to={$wire['client']}", 0.0, false];
                 }
             }
         }
@@ -449,13 +470,17 @@ final class Shield
     }
 
     /**
-     * The answer to a request check() gave Decision::$decoy "git": ['status' => 200, 'headers' => [[name, value]],
-     * 'body' => '...']. GET or HEAD of a file in the decoy .git/ gets it (200, application/octet-stream), anything
-     * else there 404, and other methods 405. Send it instead of running the site, and do not pass its status to
-     * observe().
+     * The answer to a request check() gave a Decision::$decoy: ['status' => 200, 'headers' => [[name, value]],
+     * 'body' => '...']. Send it instead of running the site, and do not pass its status to observe(). "git": GET or
+     * HEAD of a file in the decoy .git/ gets it (200, application/octet-stream), anything else there 404, and other
+     * methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the client at $ip (Decision::$ip),
+     * other methods 405.
      */
-    public function decoyReply(string $method, string $path): array
+    public function decoyReply(string $method, string $path, string $ip = ''): array
     {
+        if (isset($this->openapi[Util::normPath($path)])) {
+            return Decoys::tripwireOpenapiReply($method, $this->tripwireOpenapi($ip));
+        }
         if ($this->gitOn && $this->git === null) {
             $this->git = Decoys::gitDecoy((string) $this->cfg['git_decoy_secret']);
         }
@@ -664,10 +689,43 @@ final class Shield
         return $last === null || $now - $last > $this->cfg['half_life'];
     }
 
-    // ---- honeytokens ------------------------------------------------------------------
+    // ---- honeytokens and tripwire tokens ------------------------------------------------
+    /**
+     * Where a planted value is looked for, in order, as [where, text]: each header but the Referer (it is the browser
+     * repeating an address), the credentials in Basic auth, the query, the path and the body.
+     */
+    private function places(string $npath, string $query, array $h, ?string $body): \Generator
+    {
+        foreach ($h as $name => $raw) {
+            $name = (string) $name;
+            if ($name === 'referer') {
+                continue;
+            }
+            $value = Py::slice($raw, 16384);
+            yield [$name === 'cookie' ? 'cookie' : 'header', $value];
+            if (($name === 'authorization' || $name === 'proxy-authorization')
+                && preg_match('~^[' . Py::SPACE . ']*basic[' . Py::SPACE . ']+([A-Za-z0-9+/_=-]{4,8192})~iu', $value, $m)) {
+                $b64 = strpbrk($m[1], '-_') !== false ? strtr($m[1], '-_', '+/') : $m[1];
+                try {
+                    $decoded = Py::latin1(Py::b64decode($b64 . '==='));
+                } catch (\InvalidArgumentException $e) {
+                    $decoded = '';
+                }
+                yield ['header', $decoded];
+            }
+        }
+        yield ['query', Py::slice($query, 65536)];
+        yield ['path', $npath];
+        $limit = $this->cfg['honeytoken_body_limit'];
+        if ($body !== null && $body !== '' && $limit) {
+            yield ['body', Py::latin1(substr($body, 0, $limit))];
+        }
+    }
+
     /**
      * Where a planted credential turns up in this request, and which one:
      * [where, token], or null. Lure values are looked for first (SPEC.md).
+     * Each place is searched as sent and URL-decoded.
      */
     private function honeytoken(string $npath, string $query, array $h, ?string $body): ?array
     {
@@ -691,44 +749,76 @@ final class Shield
             $decoded = Util::decode($text);
             return $decoded === $text ? null : $find($decoded);
         };
-        foreach ($h as $name => $raw) {
-            $name = (string) $name;
-            if ($name === 'referer') {
-                continue;
-            }
-            $value = Py::slice($raw, 16384);
-            $token = $has($value);
-            if ($token !== null) {
-                return [$name === 'cookie' ? 'cookie' : 'header', $token];
-            }
-            if (($name === 'authorization' || $name === 'proxy-authorization')
-                && preg_match('~^[' . Py::SPACE . ']*basic[' . Py::SPACE . ']+([A-Za-z0-9+/_=-]{4,8192})~iu', $value, $m)) {
-                $b64 = strpbrk($m[1], '-_') !== false ? strtr($m[1], '-_', '+/') : $m[1];
-                try {
-                    $decoded = Py::latin1(Py::b64decode($b64 . '==='));
-                } catch (\InvalidArgumentException $e) {
-                    $decoded = '';
-                }
-                $token = $has($decoded);
-                if ($token !== null) {
-                    return ['header', $token];
-                }
-            }
-        }
-        foreach (['query' => Py::slice($query, 65536), 'path' => $npath] as $where => $text) {
+        foreach ($this->places($npath, $query, $h, $body) as [$where, $text]) {
             $token = $has($text);
             if ($token !== null) {
                 return [$where, $token];
             }
         }
-        $limit = $this->cfg['honeytoken_body_limit'];
-        if ($body !== null && $body !== '' && $limit) {
-            $token = $has(Py::latin1(substr($body, 0, $limit)));
-            if ($token !== null) {
-                return ['body', $token];
+        return null;
+    }
+
+    /**
+     * The first tripwire token this request carries, and where: [where, ['place', 'client', 'issued']], or null. The
+     * places are those honeytokens are looked for, each as sent and then URL-decoded; at most
+     * Decoys::TRIPWIRE_CANDIDATES token-shaped strings are read per request.
+     */
+    private function tripwireFind(string $npath, string $query, array $h, ?string $body): ?array
+    {
+        $rx = Signatures::get()['tripwire_token'];
+        $left = Decoys::TRIPWIRE_CANDIDATES;
+        foreach ($this->places($npath, $query, $h, $body) as [$where, $text]) {
+            if ($text === '') {
+                continue;
+            }
+            $decoded = Util::decode($text);
+            foreach ($decoded === $text ? [$text] : [$text, $decoded] as $t) {
+                foreach (Signatures::all($rx, $t) as $candidate) {
+                    if ($left <= 0) {
+                        return null;
+                    }
+                    $left--;
+                    $wire = Decoys::readTripwire((string) $this->tripwire, $candidate);
+                    if ($wire !== null) {
+                        return [$where, $wire];
+                    }
+                }
             }
         }
         return null;
+    }
+
+    /**
+     * The hidden form field for the client at $ip, holding a token of its own: put it inside a form whose posts an
+     * agent would copy, such as a login form. A browser never sends it (it is disabled and belongs to no form); a
+     * client that sends it back is blocked. '' when the tripwire is off or $ip cannot stand for one client. Guard
+     * puts it in $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] for each request.
+     */
+    public function tripwireField(string $ip, string $name = '__state'): string
+    {
+        if ($this->tripwire === null || !$this->identified($ip)) {
+            return '';
+        }
+        return Decoys::tripwireField(Decoys::tripwireToken($this->tripwire, 'form', $ip, $this->now()), $name);
+    }
+
+    /**
+     * The fake openapi.json for the client at $ip, its service key a token of the client's own; '' when the tripwire
+     * is off or $ip cannot stand for one client. The shield serves it itself at tripwire_openapi_paths.
+     */
+    public function tripwireOpenapi(string $ip): string
+    {
+        if ($this->tripwire === null || !$this->identified($ip)) {
+            return '';
+        }
+        return Decoys::tripwireOpenapi(Decoys::tripwireToken($this->tripwire, 'openapi', $ip, $this->now()));
+    }
+
+    /** Whether check() looks at the body: for honeytokens and tripwire tokens. Guard reads the first
+     * honeytoken_body_limit bytes then. */
+    public function readsBody(): bool
+    {
+        return ($this->cfg['honeytokens'] || $this->tripwire !== null) && $this->cfg['honeytoken_body_limit'] > 0;
     }
 
     // ---- client check (optional) ---------------------------------------------------------

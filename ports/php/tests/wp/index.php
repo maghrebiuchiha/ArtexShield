@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/stubs.php';
 require dirname(__DIR__, 2) . '/artex-shield/artex-shield.php';
+wp_magic_quotes();
 
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 $input = (string) file_get_contents('php://input');
@@ -21,11 +22,29 @@ switch ($path) {
         do_action('wp_footer');
         echo "</body></html>\n";
         break;
+    case '/my-account':
+        // A theme's own login form, printing the field through the plugin's action.
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!doctype html><html><body><form id="account">';
+        do_action('artex_shield_tripwire_field');
+        echo '<input name="username"></form></body></html>', "\n";
+        break;
     case '/robots.txt':
         header('Content-Type: text/plain; charset=utf-8');
         echo apply_filters('robots_txt', "User-agent: *\nDisallow: /wp-admin/\n", true);
         break;
     case '/wp-login.php':
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+            // The form, with the hook WordPress fires inside it for the action asked for.
+            $hook = ['register' => 'register_form', 'lostpassword' => 'lostpassword_form'][$_GET['action'] ?? ''] ?? 'login_form';
+            header('Content-Type: text/html; charset=UTF-8');
+            echo '<!doctype html><html><body><form name="loginform" id="loginform" method="post" action="/wp-login.php">',
+                '<input type="text" name="log"><input type="password" name="pwd">', "\n";
+            do_action($hook);
+            echo '<input type="submit" name="wp-submit" value="Log In"></form></body></html>', "\n";
+            break;
+        }
+        // A form posted: answered as /echo answers.
     case '/echo':
         header('Content-Type: application/json');
         echo json_encode(['input' => strlen($input), 'sha' => hash('sha256', $input), 'post' => count($_POST)]);

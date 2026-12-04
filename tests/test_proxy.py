@@ -26,7 +26,7 @@ from unittest import mock
 import artex_shield
 from artex_shield import (GIT_DECOY_PLACES, Config, Shield, debug_build_html, debug_build_js, lure_config, lure_html,
                           lure_js, lure_robots, lure_tokens, make_debug_build, make_git_decoy, make_honeytokens,
-                          make_lures)
+                          make_lures, read_tripwire)
 from artex_shield.proxy import Proxy, Settings, _connection_cap, _host_port, load_settings, main
 
 from test_git_decoy import FILES as GIT_FILES, GIT, git, tree_entries
@@ -909,6 +909,60 @@ class ArtifactProbes(ProxyTest):
         self.assertRaises(ValueError, load_settings, env=dict(env, ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES="static"))
 
 
+class Tripwire(ProxyTest):
+    SECRET = "tripwire-secret-0123"
+    config = {"mode": "enforce", "tripwire_secret": SECRET, "tripwire_openapi_paths": ["/openapi.json"]}
+
+    def read(self, token, place):
+        wire = read_tripwire(self.SECRET, token)
+        self.assertEqual((wire.place, wire.client), (place, "127.0.0.1"))
+        self.assertLessEqual(abs(wire.issued - time.time()), 5)
+
+    async def test_the_site_gets_each_clients_field_and_never_one_a_client_sent(self):
+        r = await self.fetch(get("/login", extra=b"X-Artex-Tripwire-Field: <script>alert(1)</script>\r\n"
+                                                  b"X_Artex_Tripwire_Field: <script>alert(2)</script>\r\n"))
+        self.assertEqual(r.status, 200)
+        field = self.origin.seen[0].get("X-Artex-Tripwire-Field")
+        self.assertEqual(len(field), 1)
+        self.assertEqual(self.origin.seen[0].get("X_Artex_Tripwire_Field"), [])   # CGI would read it as the same
+        m = re.fullmatch(r'<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>',
+                         field[0])
+        self.read(m.group(1), "form")
+        form = urllib.parse.urlencode({"csrf_token": "x1", "__state": m.group(1), "log": "admin"}).encode()
+        r = await self.fetch(b"POST /login HTTP/1.1\r\nHost: x\r\n" + BROWSER +
+                             b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n\r\n%s"
+                             % (len(form), form))
+        self.assertEqual(r.status, 403)
+        self.assertEqual(self.decisions[-1][4].hits, ["decoy:tripwire-body", "tripwire:form"])
+        self.assertEqual(len(self.origin.seen), 1)                              # the post never reached the site
+
+    async def test_the_proxy_answers_the_fake_openapi_json_and_its_key_blocks(self):
+        r = await self.fetch(get("/openapi.json"))
+        self.assertEqual((r.status, r.one("Content-Type"), r.one("Cache-Control")), (200, "application/json", "no-store"))
+        key = r.json()["paths"]["/auth/token"]["post"]["requestBody"]["content"]["application/json"]["example"]["api_key"]
+        self.read(key[len("svc_"):], "openapi")
+        r = await self.fetch(get("/openapi.json", method=b"HEAD"), "HEAD")
+        self.assertEqual((r.status, r.body), (200, b""))
+        r = await self.fetch(get("/openapi.json", method=b"POST", extra=b"Content-Length: 0\r\n"))
+        self.assertEqual((r.status, r.one("Allow")), (405, "GET, HEAD"))
+        self.assertEqual((self.origin.seen, self.observed), ([], []))
+        r = await self.fetch(get("/api/internal/users", extra=b"X-API-Key: %s\r\n" % key.encode()))
+        self.assertEqual(r.status, 403)
+        self.assertEqual(self.decisions[-1][4].hits, ["decoy:tripwire-header", "tripwire:openapi"])
+        self.assertEqual(self.origin.seen, [])
+
+    def test_the_settings_are_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        s = load_settings(env=env).shield
+        self.assertEqual((s.tripwire_secret, s.tripwire_openapi_paths), (None, []))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_TRIPWIRE_SECRET=self.SECRET,
+                                   ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS="/openapi.json, /api/v2/swagger.json")).shield
+        self.assertEqual((s.tripwire_secret, s.tripwire_openapi_paths),
+                         (self.SECRET, ["/openapi.json", "/api/v2/swagger.json"]))
+        for bad in ({"ARTEX_SHIELD_TRIPWIRE_SECRET": "short"}, {"ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json"}):
+            self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
 class ClientCheck(ProxyTest):
     config = {"mode": "enforce", "client_check": True, "client_check_secret": "s", "client_check_grace": 0,
               "trusted_proxies": ["127.0.0.0/8"]}
@@ -1238,6 +1292,17 @@ class Configuration(unittest.TestCase):
         finally:
             root.handlers[:], root.level = handlers, level
         self.assertIn("The decoy .git/ (git_decoy_secret) is answered by the proxy at /.git/", out.getvalue())
+        self.assertNotIn("tripwire", out.getvalue())                             # off unless set
+        out = StringIO()
+        try:
+            with mock.patch.dict(os.environ, {"ARTEX_SHIELD_BACKEND": "http://a:1",
+                                              "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123",
+                                              "ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json"}), redirect_stdout(out):
+                self.assertEqual(main(["--print-decoys"]), 0)
+        finally:
+            root.handlers[:], root.level = handlers, level
+        self.assertIn("in X-Artex-Tripwire-Field;", out.getvalue())
+        self.assertIn("The fake openapi.json is answered by the proxy at /openapi.json", out.getvalue())
 
     def test_the_git_dumper_window_and_the_decoy_secret(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
@@ -1545,8 +1610,7 @@ class ProxyRunner(Runner):
         payload, cfg = vector_body(r), self.shield.cfg
         if payload is not None:
             headers_sent["content-length"] = str(len(payload))
-        read_ahead = payload[:cfg.honeytoken_body_limit] if payload and cfg.honeytokens and cfg.honeytoken_body_limit \
-            else None
+        read_ahead = payload[:cfg.honeytoken_body_limit] if payload and self.shield.reads_body else None
         if self.asked != (r["ip"], r.get("method", "GET"), r["path"], self.h.query, headers_sent, read_ahead):
             self.fail(where, f"the shield was asked about {str(self.asked)[:300]}")
         if expect is not None:
@@ -1554,7 +1618,7 @@ class ProxyRunner(Runner):
         method = r.get("method", "GET")
         route = type(self.shield).client_check_route(self.shield, r["path"])
         forwarded = not d.decoy and not d.stop and not route and method != "CONNECT"
-        decoy = self.shield.decoy_reply(method, r["path"]) if d.decoy else None
+        decoy = self.shield.decoy_reply(method, r["path"], d.ip) if d.decoy else None
         want = (decoy[0] if decoy else (403 if d.action in ("block", "refuse") else 429) if d.stop else
                 {"script": 200, "check": 204}[route] if route else 405 if not forwarded else status)
         if code != want:
@@ -1595,7 +1659,7 @@ class VectorsThroughTheProxy(unittest.TestCase):
         finally:
             h.close()
         self.assertEqual(failures[:20], [])
-        self.assertLessEqual(len(skipped), 3)
+        self.assertLessEqual(len(skipped), 4)
         self.assertGreater(h.proxied, 0.95 * (h.proxied + h.direct), (h.proxied, h.direct))
         if os.environ.get("VECTORS_VERBOSE"):
             print(f"\n{h.proxied} requests through the proxy, {h.direct} steps direct, cases skipped: {skipped}")

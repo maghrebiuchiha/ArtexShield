@@ -283,6 +283,34 @@ check('the decoy .git/, byte for byte, and its answers', function () use ($data)
     }
 });
 
+check('tripwire tokens, the hidden field and the fake openapi.json', function () use ($data) {
+    $w = $data['tripwires'];
+    foreach ($w['tokens'] as $item) {
+        same($item['token'], Decoys::tripwireToken($item['secret'], $item['place'], $item['ip'], $item['when']), json_encode($item));
+    }
+    foreach ($w['reads'] as $item) {
+        same($item['expect'], Decoys::readTripwire($item['secret'], $item['token']), $item['token']);
+    }
+    foreach ($w['fields'] as $item) {
+        if (!empty($item['error'])) {
+            throws(fn () => Decoys::tripwireField($w['token'], $item['name']), json_encode($item['name']));
+        } else {
+            same($item['field'], Decoys::tripwireField($w['token'], $item['name']));
+        }
+    }
+    same($w['openapi'], Decoys::tripwireOpenapi($w['token']));
+    $sh = $w['shield'];
+    $at = (float) $data['t0'] + $sh['at'];
+    $s = new Shield(options($sh['config'], (float) $data['t0']), null, fn (): float => $at);
+    foreach ($sh['fields'] as $item) {
+        same($item['field'], $s->tripwireField($item['ip']), $item['ip']);
+    }
+    foreach ($sh['replies'] as $item) {
+        $r = $s->decoyReply($item['method'], $item['path'], $item['ip']);
+        same([$item['status'], $item['headers'], $item['body']], [$r['status'], $r['headers'], $r['body']], json_encode($item));
+    }
+});
+
 check('strikes outlive a track that lapsed, until strike_memory after the block ends', function () {
     $now = 1800000000.0;
     $store = new MemoryStore();
@@ -330,7 +358,7 @@ check('every pattern reads the probe texts as Python does', function () use ($da
         $table["oob:$label"] = $rx;
     }
     foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
-                 'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing'] as $name) {
+                 'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing', 'tripwire_token'] as $name) {
         $table[$name] = $sig[$name];
     }
     $wrong = [];

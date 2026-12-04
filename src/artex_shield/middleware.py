@@ -133,10 +133,10 @@ class ShieldWSGI:
         ip = s.client_ip(environ.get("REMOTE_ADDR", ""), environ.get("HTTP_X_FORWARDED_FOR"))
         headers = {k[5:].replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")}
         path = environ.get("PATH_INFO", "/")
-        body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.cfg.honeytokens else None
+        body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.reads_body else None
         d = s.check(ip, environ.get("REQUEST_METHOD", "GET"), path, environ.get("QUERY_STRING", ""), headers, body)
-        if d.decoy:                                 # the decoy .git/ answers, whatever the decision
-            code, hdrs, body = s.decoy_reply(environ.get("REQUEST_METHOD", "GET"), path)
+        if d.decoy:                                 # a decoy answers, whatever the decision
+            code, hdrs, body = s.decoy_reply(environ.get("REQUEST_METHOD", "GET"), path, ip)
             start_response(_STATUS[code], hdrs)
             return [body]
         if d.stop:
@@ -152,6 +152,8 @@ class ShieldWSGI:
                                                             environ.get("REMOTE_ADDR", ""), lower)))
             start_response(_STATUS[code], hdrs)
             return [body]
+        if s.cfg.tripwire_secret:                   # for the app's templates: {{ environ[...] | safe }} in a form
+            environ["artex_shield.tripwire_field"] = s.tripwire_field(ip)
 
         def watching(status, hdrs, exc_info=None):
             try:
@@ -203,7 +205,7 @@ class ShieldASGI:
         ip = s.client_ip(peer, headers.get("x-forwarded-for"))
         path = scope.get("path", "/")
         body = None
-        if kind == "http" and s.cfg.honeytokens and s.cfg.honeytoken_body_limit and (
+        if kind == "http" and s.reads_body and (
                 headers.get("content-length", "0").strip() not in ("", "0") or "transfer-encoding" in headers):
             body, receive = await _asgi_body(receive, s.cfg.honeytoken_body_limit)
         d = s.check(ip, scope.get("method", "GET"), path,
@@ -215,8 +217,8 @@ class ShieldASGI:
                 await receive()                     # websocket.connect
                 return await send({"type": "websocket.close", "code": 1008})
             return await self.app(scope, receive, send)     # no status code to observe afterwards
-        if d.decoy:                                 # the decoy .git/ answers, whatever the decision
-            code, hdrs, body = s.decoy_reply(scope.get("method", "GET"), path)
+        if d.decoy:                                 # a decoy answers, whatever the decision
+            code, hdrs, body = s.decoy_reply(scope.get("method", "GET"), path, ip)
             await send({"type": "http.response.start", "status": code,
                         "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs]})
             return await send({"type": "http.response.body", "body": body})
@@ -233,6 +235,8 @@ class ShieldASGI:
             await send({"type": "http.response.start", "status": code,
                         "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs]})
             return await send({"type": "http.response.body", "body": body})
+        if s.cfg.tripwire_secret:                   # for the app's templates: request.scope[...] in a form
+            scope = dict(scope, **{"artex_shield.tripwire_field": s.tripwire_field(ip)})
 
         async def watching(message):
             if message.get("type") == "http.response.start":

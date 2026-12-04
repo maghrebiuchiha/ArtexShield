@@ -7,7 +7,8 @@ const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
 const { makeConfig, nets } = require("./config");
-const { makeGitDecoy, gitDecoyReply } = require("./decoys");
+const { TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, tripwireField, tripwireOpenapi,
+  tripwireOpenapiReply, tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, under, extension, induced: isInduced, ownPage, paramNames, stripSqlComments,
   urlText } = require("./util");
 
@@ -42,6 +43,7 @@ function ones(n) {
   return count;
 }
 const BASIC = new RegExp(`^[${py.SPACE}]*basic[${py.SPACE}]+([A-Za-z0-9+/_=-]{4,8192})`, "iu");
+const TRIPWIRE_ALL = new RegExp(S.TRIPWIRE_TOKEN.source, S.TRIPWIRE_TOKEN.flags + "g");   // for matchAll
 
 class Decision {
   constructor(action, enforced, score, hits, ref, ipAddr, extra = {}) {
@@ -56,8 +58,8 @@ class Decision {
     this.induced = Boolean(extra.induced);   // a page made the browser send it; pass on to observe()
     this.method = "";                // the method, as observe() wants it: "" for a CORS preflight and for
                                      // methods outside the method matrix; pass on to observe()
-    this.decoy = extra.decoy || "";  // "git": answer with Shield#decoyReply(), not the app and not 403/429,
-                                     // and do not call observe()
+    this.decoy = extra.decoy || "";  // "git" or "openapi": answer with Shield#decoyReply(), not the app and
+                                     // not 403/429, and do not call observe()
   }
 
   /** True when the request must not reach the app. */
@@ -164,6 +166,8 @@ class Shield {
     this.checkPath = prefixes([this.cfg.clientCheckPath], "clientCheckPath")[0];
     this.checkApi = this.cfg.clientCheckApiPrefixes;
     this.git = this.cfg.gitDecoySecret ? makeGitDecoy(this.cfg.gitDecoySecret) : null;
+    this.tripwire = this.cfg.tripwireSecret || null;
+    this.openapi = new Set(this.cfg.tripwireOpenapiPaths);
     this.stats = { requests: 0, throttled: 0, blocked: 0, friendly: 0, unidentified: 0, refused: 0 };
     this.unidentifiedWarned = null;
   }
@@ -212,7 +216,8 @@ class Shield {
     const allowed = ip.inNets(clientIp, this.allowed);
     const exempt = !allowed && under(path, this.exempt);
     const induced = !cfg.scoreInduced && isInduced(h);
-    const decoy = this.git !== null && (npath === "/.git" || npath.startsWith("/.git/")) ? "git" : "";
+    const decoy = this.openapi.has(npath) ? "openapi"
+      : this.git !== null && (npath === "/.git" || npath.startsWith("/.git/")) ? "git" : "";
     const m = S.ASSESSMENT_UA.exec(ua);
     const hits = [];
     query = query || "";
@@ -232,7 +237,9 @@ class Shield {
         this.unidentifiedWarned = now;
         this.emit("unidentified", clientIp, 0, labels, method, path, ua, ref, enforce);
       }
-      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy });
+      // The decoy .git/ is the same for everyone; the fake openapi.json holds a
+      // token for one client, and this is no one client.
+      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy: decoy === "openapi" ? "" : decoy });
     }
     if (m) {
       const eref = m[1] || "";
@@ -259,6 +266,15 @@ class Shield {
         seen.push([`decoy:honeytoken-${where}`, Math.max(100, cfg.blockScore), false]);
         const place = cfg.lureTokens.get(token);
         if (place) seen.push([`lure:${place}`, 0, false]);   // where it was harvested: the event's record
+      }
+    }
+    if (this.tripwire) {
+      const tripped = this.tripwireFind(npath, query, h, body);
+      if (tripped) {                       // a block on its own too
+        const [where, wire] = tripped;
+        seen.push([`decoy:tripwire-${where}`, Math.max(100, cfg.blockScore), false]);
+        seen.push([`tripwire:${wire.place}`, 0, false]);
+        if (wire.client !== key) seen.push([`tripwire:issued-to=${wire.client}`, 0, false]);   // given to another client
       }
     }
     const checked = this.clientRequest(path, h, now);
@@ -413,12 +429,15 @@ class Shield {
     return [["behavior:git-dumper", 100, false]];
   }
 
-  /** The answer to a request check() gave Decision.decoy "git": {status,
-   * headers, body}. GET or HEAD of a file in the decoy .git/ gets it (200,
+  /** The answer to a request check() gave a Decision.decoy: {status,
+   * headers, body}. Send it instead of the app's answer, and do not pass it to
+   * observe(). "git": GET or HEAD of a file in the decoy .git/ gets it (200,
    * application/octet-stream), anything else there 404, other methods 405.
-   * Send it instead of the app's answer, and do not pass it to observe(). */
-  decoyReply(method, path) {
+   * "openapi": GET or HEAD gets the fake openapi.json made for the client at
+   * `clientIp` (Decision.ip), other methods 405. */
+  decoyReply(method, path, clientIp = "") {
     const npath = normPath(path);
+    if (this.openapi.has(npath)) return tripwireOpenapiReply(method, this.tripwireOpenapi(clientIp));
     return gitDecoyReply(this.git, method, npath.startsWith("/.git/") ? npath.slice(6) : null);
   }
 
@@ -544,25 +563,15 @@ class Shield {
     return last === undefined || now - last > this.cfg.halfLife;
   }
 
-  // ---- honeytokens -----------------------------------------------------------------
-  /** Where a planted credential turns up in this request, and which one:
-   * [where, token], or null. Lure values are looked for first, in code point
-   * order, then the other honeytokens in the order given (SPEC.md). */
-  honeytoken(npath, query, h, body) {
-    const tokens = this.tokens;
-    const find = (text) => tokens.find((t) => text.includes(t));
-    const has = (text) => {
-      if (!text) return null;
-      const found = find(text);
-      if (found) return found;
-      const decoded = decode(text);
-      return decoded !== text ? find(decoded) || null : null;
-    };
+  // ---- honeytokens and tripwire tokens ---------------------------------------------
+  /** Where a planted value is looked for, in order, as [where, text]: each
+   * header but the Referer (it is the browser repeating an address), the
+   * credentials in Basic auth, the query, the path and the body. */
+  * places(npath, query, h, body) {
     for (const [name, raw] of h) {
       if (name === "referer") continue;
       const value = py.cpSlice(raw, 16384);
-      let token = has(value);
-      if (token) return [name === "cookie" ? "cookie" : "header", token];
+      yield [name === "cookie" ? "cookie" : "header", value];
       if (name === "authorization" || name === "proxy-authorization") {
         const m = BASIC.exec(value);
         if (m) {
@@ -573,21 +582,82 @@ class Shield {
           } catch {
             decoded = "";
           }
-          token = has(decoded);
-          if (token) return ["header", token];
+          yield ["header", decoded];
         }
       }
     }
-    for (const [where, text] of [["query", py.cpSlice(query, 65536)], ["path", npath]]) {
+    yield ["query", py.cpSlice(query, 65536)];
+    yield ["path", npath];
+    const limit = this.cfg.honeytokenBodyLimit;
+    if (body && body.length && limit) yield ["body", Buffer.from(body).subarray(0, limit).toString("latin1")];
+  }
+
+  /** Where a planted credential turns up in this request, and which one:
+   * [where, token], or null. Lure values are looked for first, in code point
+   * order, then the other honeytokens in the order given (SPEC.md). Each
+   * place is searched as sent and URL-decoded. */
+  honeytoken(npath, query, h, body) {
+    const tokens = this.tokens;
+    const find = (text) => tokens.find((t) => text.includes(t));
+    const has = (text) => {
+      if (!text) return null;
+      const found = find(text);
+      if (found) return found;
+      const decoded = decode(text);
+      return decoded !== text ? find(decoded) || null : null;
+    };
+    for (const [where, text] of this.places(npath, query, h, body)) {
       const token = has(text);
       if (token) return [where, token];
     }
-    const limit = this.cfg.honeytokenBodyLimit;
-    if (body && body.length && limit) {
-      const token = has(Buffer.from(body).subarray(0, limit).toString("latin1"));
-      if (token) return ["body", token];
+    return null;
+  }
+
+  /** The first tripwire token this request carries, and where: [where,
+   * {place, client, issued}], or null. The places are those honeytokens are
+   * looked for, each as sent and then URL-decoded; at most
+   * TRIPWIRE_CANDIDATES token-shaped strings are read per request. */
+  tripwireFind(npath, query, h, body) {
+    let left = TRIPWIRE_CANDIDATES;
+    for (const [where, text] of this.places(npath, query, h, body)) {
+      if (!text) continue;
+      const decoded = decode(text);
+      for (const t of decoded !== text ? [text, decoded] : [text]) {
+        for (const m of t.matchAll(TRIPWIRE_ALL)) {
+          if (left <= 0) return null;
+          left -= 1;
+          const wire = readTripwire(this.tripwire, m[0]);
+          if (wire) return [where, wire];
+        }
+      }
     }
     return null;
+  }
+
+  /** The hidden form field for the client at `clientIp`, holding a token of
+   * its own: put it inside a form whose posts an agent would copy, such as a
+   * login form. A browser never sends it (it is disabled and belongs to no
+   * form); a client that sends it back is blocked. "" when the tripwire is
+   * off or `clientIp` cannot stand for one client. The middleware gives the
+   * app the field for each request (res.locals.artexTripwireField). */
+  tripwireField(clientIp, name = "__state") {
+    if (!this.tripwire || !this.identified(clientIp)) return "";
+    return tripwireField(tripwireToken(this.tripwire, "form", clientIp, this.clock()), name);
+  }
+
+  /** The fake openapi.json for the client at `clientIp`, its service key a
+   * token of the client's own; "" when the tripwire is off or `clientIp`
+   * cannot stand for one client. The shield serves it itself at
+   * tripwireOpenapiPaths. */
+  tripwireOpenapi(clientIp) {
+    if (!this.tripwire || !this.identified(clientIp)) return "";
+    return tripwireOpenapi(tripwireToken(this.tripwire, "openapi", clientIp, this.clock()));
+  }
+
+  /** Whether check() looks at the body: for honeytokens and tripwire tokens.
+   * The middleware reads the first honeytokenBodyLimit bytes then. */
+  get readsBody() {
+    return Boolean(this.cfg.honeytokens.length || this.tripwire) && this.cfg.honeytokenBodyLimit > 0;
   }
 
   // ---- client check (optional) -------------------------------------------------------

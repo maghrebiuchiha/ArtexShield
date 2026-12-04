@@ -128,8 +128,11 @@ function _M.step()
     elseif not null(step.route) then
         return answer({route = s:client_check_route(step.route) or cjson.null})
     elseif not null(step.decoy_reply) then
-        local r = s:decoy_reply(step.decoy_reply.method, step.decoy_reply.path)
+        local r = s:decoy_reply(step.decoy_reply.method, step.decoy_reply.path,
+            not null(step.decoy_reply.ip) and step.decoy_reply.ip or nil)
         return answer({status = r.status, headers = r.headers, body_base64 = ngx.encode_base64(r.body)})
+    elseif not null(step.tripwire_field) then
+        return answer({field = s:tripwire_field(step.tripwire_field)})
     end
     local networks = {}
     for network in pairs(s:blocklist()) do

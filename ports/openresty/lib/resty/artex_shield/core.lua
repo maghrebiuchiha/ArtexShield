@@ -153,6 +153,12 @@ function _M.new(options, opts)
     self.check_path = util.prefixes({cfg.client_check_path}, "client_check_path")[1]
     -- The decoy .git/ is on; its files are made when first asked for (decoy_reply).
     self.git_on = cfg.git_decoy_secret ~= nil and cfg.git_decoy_secret ~= ""
+    -- The hidden-field tripwire's secret, when it is on, and where the fake openapi.json answers.
+    self.tripwire = cfg.tripwire_secret ~= nil and cfg.tripwire_secret ~= "" and cfg.tripwire_secret or nil
+    self.openapi = {}
+    for _, p in ipairs(cfg.tripwire_openapi_paths) do
+        self.openapi[p] = true
+    end
     self.history = max(cfg.rate_limit, cfg.cadence_samples)
     self.track_ttl = max(7 * 86400, 2 * cfg.max_block_ttl, 2 * cfg.client_check_ttl)
     self.stats = {requests = 0, throttled = 0, blocked = 0, friendly = 0, unidentified = 0, refused = 0}
@@ -555,11 +561,55 @@ local function header_map(headers)
     return h, order
 end
 
--- ---- honeytokens -----------------------------------------------------------------------------
+-- ---- honeytokens and tripwire tokens -------------------------------------------------------
 local BASIC = "^[" .. py.SPACE .. "]*basic[" .. py.SPACE .. "]+([A-Za-z0-9+/_=-]{4,8192})"
 
+-- Where a planted value is looked for, in order (SPEC.md): each header but the
+-- Referer (it is the browser repeating an address), the credentials in Basic
+-- auth, the query, the path and the body. Calls visit(where, text) for each
+-- until it returns something other than nil, and returns that.
+local function each_place(self, npath, query, h, order, body, visit)
+    local a, b
+    for _, name in ipairs(order) do
+        if name ~= "referer" then
+            local value = py.slice(h[name], 16384)
+            a, b = visit(name == "cookie" and "cookie" or "header", value)
+            if a ~= nil then
+                return a, b
+            end
+            if name == "authorization" or name == "proxy-authorization" then
+                local m = ngx.re.match(value, BASIC, "ijou")
+                if m then
+                    local b64 = m[1]
+                    if find(b64, "[-_]") then
+                        b64 = gsub(gsub(b64, "-", "+"), "_", "/")
+                    end
+                    a, b = visit("header", py.latin1(py.b64decode(b64 .. "===") or ""))
+                    if a ~= nil then
+                        return a, b
+                    end
+                end
+            end
+        end
+    end
+    a, b = visit("query", py.slice(query, 65536))
+    if a ~= nil then
+        return a, b
+    end
+    a, b = visit("path", npath)
+    if a ~= nil then
+        return a, b
+    end
+    local limit = self.cfg.honeytoken_body_limit
+    if body and body ~= "" and limit > 0 then
+        return visit("body", py.latin1(sub(body, 1, limit)))
+    end
+    return nil
+end
+
 -- Where a planted credential turns up in this request, and which one (where,
--- token), or nil. Lure values are looked for first (SPEC.md).
+-- token), or nil. Each place is searched as sent and URL-decoded. Lure values
+-- are looked for first (SPEC.md).
 local function honeytoken(self, npath, query, h, order, body)
     local tokens = self.tokens
     local function first(text)
@@ -570,57 +620,51 @@ local function honeytoken(self, npath, query, h, order, body)
         end
         return nil
     end
-    local function has(text)
+    return each_place(self, npath, query, h, order, body, function(where, text)
         if text == "" then
             return nil
         end
         local found = first(text)
-        if found then
-            return found
+        if not found then
+            local decoded = util.decode(text)
+            if decoded ~= text then
+                found = first(decoded)
+            end
         end
-        local decoded = util.decode(text)
-        if decoded == text then
+        if found then
+            return where, found
+        end
+        return nil
+    end)
+end
+
+-- The first tripwire token this request carries, and where (where, {place,
+-- client, issued}), or nil. The places are the honeytokens', each as sent
+-- and then URL-decoded; at most decoys.TRIPWIRE_CANDIDATES token-shaped
+-- strings are read per request, so a request full of them costs little.
+local function tripwire_find(self, npath, query, h, order, body)
+    local secret, rx, left = self.tripwire, self.sig.tripwire_token, decoys.TRIPWIRE_CANDIDATES
+    local where, wire = each_place(self, npath, query, h, order, body, function(place, text)
+        if text == "" then
             return nil
         end
-        return first(decoded)
-    end
-    for _, name in ipairs(order) do
-        if name ~= "referer" then
-            local value = py.slice(h[name], 16384)
-            local token = has(value)
-            if token then
-                return name == "cookie" and "cookie" or "header", token
-            end
-            if name == "authorization" or name == "proxy-authorization" then
-                local m = ngx.re.match(value, BASIC, "ijou")
-                if m then
-                    local b64 = m[1]
-                    if find(b64, "[-_]") then
-                        b64 = gsub(gsub(b64, "-", "+"), "_", "/")
-                    end
-                    local raw = py.b64decode(b64 .. "===")
-                    token = has(py.latin1(raw or ""))
-                    if token then
-                        return "header", token
-                    end
+        local decoded = util.decode(text)
+        for pass = 1, decoded ~= text and 2 or 1 do
+            for _, m in ipairs(signatures.all(rx, pass == 1 and text or decoded, left + 1)) do
+                if left <= 0 then
+                    return false                    -- read enough: stop looking
+                end
+                left = left - 1
+                local found = decoys.read_tripwire(secret, m)
+                if found then
+                    return place, found
                 end
             end
         end
-    end
-    local token = has(py.slice(query, 65536))
-    if token then
-        return "query", token
-    end
-    token = has(npath)
-    if token then
-        return "path", token
-    end
-    local limit = self.cfg.honeytoken_body_limit
-    if body and body ~= "" and limit > 0 then
-        token = has(py.latin1(sub(body, 1, limit)))
-        if token then
-            return "body", token
-        end
+        return nil
+    end)
+    if where then
+        return where, wire
     end
     return nil
 end
@@ -1041,7 +1085,8 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local allowed = ip.in_nets(addr, self.allowed)
     local exempt = not allowed and util.under(path, cfg.exempt_paths)
     local induced = not cfg.score_induced and util.induced(h)
-    local decoy = self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
+    local decoy = self.openapi[npath] and "openapi"
+        or self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
     local eref = signatures.capture(sig.assessment_ua, ua)
     local hits = {}
 
@@ -1065,7 +1110,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             self.tdict:set("unidentified", now, ceil(cfg.half_life) + 60)
             emit(self, "unidentified", addr, 0, labels, method, path, ua, ref, enforce)
         end
-        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy})
+        -- The decoy .git/ is the same for everyone; the fake openapi.json holds
+        -- a token for one client, and this is no one client.
+        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy ~= "openapi" and decoy or ""})
     end
     if eref then
         for _, e in ipairs(cfg.engagements) do
@@ -1093,6 +1140,16 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             local place = cfg.lure_tokens[token]
             if place then                           -- where it was harvested: the event's record
                 seen[#seen + 1] = {"lure:" .. place, 0, false}
+            end
+        end
+    end
+    if self.tripwire then
+        local where, wire = tripwire_find(self, npath, query, h, order, body)
+        if where then                               -- a block on its own too
+            seen[#seen + 1] = {"decoy:tripwire-" .. where, max(100, cfg.block_score), false}
+            seen[#seen + 1] = {"tripwire:" .. wire.place, 0, false}
+            if wire.client ~= key then              -- given to another client: the event names it
+                seen[#seen + 1] = {"tripwire:issued-to=" .. wire.client, 0, false}
             end
         end
     end
@@ -1146,11 +1203,12 @@ end
 
 -- Decide on one request. addr: the client address (from client_ip); path:
 -- percent-decoded once; query: as sent, without "?"; headers: see
--- header_map; body: the start of the body, read only for honeytokens.
--- Returns a decision: {action, enforced, stop, score, hits, ref, ip,
--- retry_after, friendly, induced, method, decoy}; pass induced and method on
--- to observe(). decoy "git": answer with decoy_reply(), not the site and not
--- 403/429, and do not call observe().
+-- header_map; body: the start of the body, read only for honeytokens and
+-- tripwire tokens (reads_body()). Returns a decision: {action, enforced,
+-- stop, score, hits, ref, ip, retry_after, friendly, induced, method, decoy};
+-- pass induced and method on to observe(). decoy "git" or "openapi": answer
+-- with decoy_reply(), not the site and not 403/429, and do not call
+-- observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
     local verb = self:observe_method(method, headers)
@@ -1160,17 +1218,52 @@ function Shield:check(addr, method, path, query, headers, body)
     return d
 end
 
--- The answer to a request check() gave decision.decoy "git": {status = 200,
--- headers = {{name, value}, ...}, body = "..."}. GET or HEAD of a file in the
--- decoy .git/ gets it (200, application/octet-stream), anything else there
--- 404, and other methods 405. Send it instead of the site, and do not pass its
--- status to observe().
-function Shield:decoy_reply(method, path)
+-- The answer to a request check() gave a decision.decoy: {status, headers =
+-- {{name, value}, ...}, body}. Send it instead of the site, and do not pass
+-- its status to observe(). "git": GET or HEAD of a file in the decoy .git/
+-- gets it (200, application/octet-stream), anything else there 404, and other
+-- methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the
+-- client at addr (decision.ip), other methods 405.
+function Shield:decoy_reply(method, path, addr)
+    local npath = util.norm_path(py.utf8(path or "/"))
+    if self.openapi[npath] then
+        return decoys.tripwire_openapi_reply(py.utf8(method or "GET"), self:tripwire_openapi(addr))
+    end
     if self.git_on and not self.git then
         self.git = decoys.git_decoy(self.cfg.git_decoy_secret)
     end
-    local npath = util.norm_path(py.utf8(path or "/"))
     return decoys.git_decoy_reply(self.git, py.utf8(method or "GET"), sub(npath, 1, 6) == "/.git/" and sub(npath, 7) or nil)
+end
+
+-- ---- the hidden-field tripwire ----------------------------------------------------------------
+-- The hidden form field for the client at addr, holding a token of its own:
+-- put it inside a form whose posts an agent would copy, such as a login form.
+-- A browser never sends it (it is disabled and belongs to no form); a client
+-- that sends it back is blocked. "" when the tripwire is off or addr cannot
+-- stand for one client. access() hands it to the site in X-Artex-Tripwire-Field.
+function Shield:tripwire_field(addr, name)
+    addr = py.utf8(addr or "")
+    if not self.tripwire or not self:identified(addr) then
+        return ""
+    end
+    return decoys.tripwire_field(decoys.tripwire_token(self.tripwire, "form", addr, self:now()), name)
+end
+
+-- The fake openapi.json for the client at addr, its service key a token of
+-- the client's own; "" when the tripwire is off or addr cannot stand for one
+-- client. decoy_reply() serves it at tripwire_openapi_paths.
+function Shield:tripwire_openapi(addr)
+    addr = py.utf8(addr or "")
+    if not self.tripwire or not self:identified(addr) then
+        return ""
+    end
+    return decoys.tripwire_openapi(decoys.tripwire_token(self.tripwire, "openapi", addr, self:now()))
+end
+
+-- Whether check() looks at the body: for honeytokens and tripwire tokens.
+-- access() reads the first honeytoken_body_limit bytes then.
+function Shield:reads_body()
+    return (self.cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and self.cfg.honeytoken_body_limit > 0
 end
 
 -- ---- after the site answered ------------------------------------------------------------------

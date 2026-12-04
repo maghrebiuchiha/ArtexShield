@@ -211,6 +211,36 @@ check('artifact probes are off unless turned on; on, a hunt for pickles is stopp
     truthy(str_contains($log(), '"recon:artifact-listing"'), 'the event names it');
 });
 
+check("the tripwire is off unless turned on; on, wp-login.php's forms carry a field of the visitor's own, and it blocks", function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    site(['mode' => 'enforce', 'tripwire_openapi_paths' => ['/openapi.json']]);
+    truthy(!str_contains(http('GET', '/wp-login.php')[2], 'type="hidden"'), 'off by default: no field');
+    same(404, http('GET', '/openapi.json')[0], 'and no openapi.json, even with paths set');
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json']]);
+    $wire = hash_hmac('sha256', 'tripwire', SECRET);
+    foreach (['', '?action=register', '?action=lostpassword'] as $query) {
+        [$status, $headers, $page] = http('GET', "/wp-login.php$query");
+        truthy(preg_match('~<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>\n'
+            . '<input type="submit"~', $page, $m) === 1, "/wp-login.php$query: $page");
+        same(['form', '127.0.0.1'], [ArtexShield\Decoys::readTripwire($wire, $m[1])['place'] ?? null,
+            ArtexShield\Decoys::readTripwire($wire, $m[1])['client'] ?? null]);
+    }
+    [, , $page] = http('GET', '/my-account');                  // a theme's own form, with the plugin's action in it
+    truthy(str_contains($page, '<form id="account"><input type="hidden" name="__state" value="'), $page);
+    same(200, http('POST', '/wp-login.php', $post, 'log=ann&pwd=hunter2&wp-submit=Log+In')[0], 'a browser leaves the field out');
+    same(403, http('POST', '/wp-login.php', $post, "log=ann&pwd=x&__state=$m[1]&wp-submit=Log+In")[0], 'an agent sends it back');
+    same(403, http('GET', '/')[0], 'and stays blocked');
+    truthy(str_contains($log(), '"decoy:tripwire-body"') && str_contains($log(), '"tripwire:form"'), 'the event names the form');
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json']]);    // a fresh start
+    [$status, $headers, $json] = http('GET', '/openapi.json');
+    same([200, ['application/json'], ['no-store']], [$status, $headers['content-type'] ?? null, $headers['cache-control'] ?? null]);
+    truthy(preg_match('~"svc_([0-9a-f]{44})"~', $json, $key) === 1, $json);
+    same(200, http('GET', '/')[0], 'fetching it is not counted');
+    same(403, http('GET', '/wp-json/wp/v2/users', BROWSER + ['Authorization' => "Bearer svc_$key[1]"])[0], 'its key is');
+    truthy(str_contains($log(), '"decoy:tripwire-header"') && str_contains($log(), '"tripwire:openapi"'), 'the event names it');
+});
+
 check('a login with a planted password is blocked before the site', function () {
     site(['mode' => 'enforce']);
     $tokens = ArtexShield\Decoys::honeytokens(SECRET);
@@ -281,19 +311,22 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     $GLOBALS['__settings_errors'] = [];
     $out = ArtexShield\WordPress\Admin::sanitize(['mode' => 'enforce', 'secret' => 'short', 'decoys' => '1',
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
-        'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files']);
+        'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
+        'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
     same(['192.0.2.0/24', '2001:db8::/32'], $out['allow_cidrs']);
     same(['/healthz', '/status'], $out['exempt_paths']);
     same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
-    same([true, false, false, false, false, false], [$out['decoys'], $out['honeytokens'], $out['client_check'],
-        $out['git_dumper'], $out['git_decoy'], $out['artifacts']]);
+    same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
+    same([true, false, false, false, false, false, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
+        $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
-        'store' => 'redis']);
-    same(['monitor', [], [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'], $bad['store']]);
+        'tripwire_openapi_paths' => 'openapi.json', 'store' => 'redis']);
+    same(['monitor', [], [], [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'],
+        $bad['tripwire_openapi_paths'], $bad['store']]);
     $GLOBALS['__settings_errors'] = [];
     ArtexShield\WordPress\Admin::sanitize(['secret' => SECRET, 'allow_cidrs' => '<img src=x onerror=alert(1)>']);
     same([['allow_cidrs', 'Allowlist: not a network: &lt;img src=x onerror=alert(1)&gt;. Not changed.']],

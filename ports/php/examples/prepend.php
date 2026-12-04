@@ -58,6 +58,16 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         if ($on('GIT_DECOY')) {
             $settings['git_decoy_secret'] = $secret;
         }
+        // The hidden-field tripwire, off unless ARTEX_SHIELD_TRIPWIRE is on: each client
+        // gets a hidden field of its own in $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'], for
+        // your forms to print. Browsers never send it back; the token in it, sent back
+        // in any request, blocks the client. ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS (e.g.
+        // /openapi.json) answers a fake API description whose key is such a token; the
+        // web server must hand those paths to PHP (to the front controller) for it.
+        if ($on('TRIPWIRE')) {
+            $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+            $settings['tripwire_openapi_paths'] = $list('TRIPWIRE_OPENAPI_PATHS');
+        }
     }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and

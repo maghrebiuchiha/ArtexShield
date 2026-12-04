@@ -49,9 +49,10 @@ See `examples/http.js`.
 - **Path and query.** The path is taken from `req.originalUrl` (or `req.url`) and percent-decoded as UTF-8; the query is used as sent. Headers come from `req.rawHeaders`, in order, with repeats joined.
 - **Stopped requests.** A blocked or refused request gets a 403, and a throttled one a 429 with `Retry-After`. The body names a reference that is also logged. Monitor mode never stops a request.
 - **Feedback from your app.** The status code and `Content-Type` your app answers with go back to the shield, whether it calls `res.writeHead` or sets `res.statusCode`. That is how 404s count as guessing, and how the client check knows who loaded pages.
-- **Honeytokens in bodies.** With honeytokens set, the first `honeytokenBodyLimit` bytes (64 KiB) of a request body are read before the shield decides. They are then handed back to the request stream in order, so `express.json()`, `multer` or your own reader gets the whole body as sent. Without honeytokens, bodies are not touched.
+- **Honeytokens and tripwire tokens in bodies.** With honeytokens or the tripwire set, the first `honeytokenBodyLimit` bytes (64 KiB) of a request body are read before the shield decides. They are then handed back to the request stream in order, so `express.json()`, `multer` or your own reader gets the whole body as sent. Without either, bodies are not touched.
 - **The client check**, when on, is answered by the middleware: it serves the script at `/_artex/check.js` and the check at `/_artex/check`. Neither reaches your app. Put `clientCheckTag(shield)` on every HTML page.
 - **The decoy `.git/`**, with `gitDecoySecret` set, is answered by the middleware too: a request for `/.git/` gets the decoy repository, even from a blocked client, and never reaches your app, nor goes back to the shield as feedback. A WebSocket handshake there gets the same plain answer and is never upgraded. See "Repository dumpers" in the main README.
+- **The hidden-field tripwire**, with `tripwireSecret` set: each request the middleware lets through carries the client's own hidden field in `res.locals.artexTripwireField` (and `req.artexTripwireField`), as HTML to print unescaped inside your forms (`<%- artexTripwireField %>` in EJS). It is `""` for a client with no address of its own. Whoever sends the field's value back is blocked. With `tripwireOpenapiPaths` set (`["/openapi.json"]`), the middleware answers those paths with a fake openapi.json whose key does the same. See "A hidden-field tripwire" in the main README.
 
 ## Settings
 
@@ -72,7 +73,7 @@ Two settings are Node's own:
 
 ## The decoy helpers
 
-`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml`, `makeLures`, `lureTokens`, `lureHtml`, `lureJs`, `lureRobots`, `lureConfig`, `makeGitDecoy` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret. Lures are off unless you set `lureTokens: lureTokens(makeLures(secret))`; a request presenting one is blocked, and its event names the place (`lure:robots-txt`, ...).
+`makeCanaries`, `robotsTxtBlock`, `htmlTrap`, `jsTrap`, `makeDebugBuild`, `debugBuildHtml`, `debugBuildJs`, `makeHoneytokens`, `honeytokenJs`, `honeytokenHtml`, `makeLures`, `lureTokens`, `lureHtml`, `lureJs`, `lureRobots`, `lureConfig`, `makeGitDecoy`, `tripwireToken`, `readTripwire`, `tripwireField`, `tripwireOpenapi` and `clientCheckTag` produce the same values and snippets as the Python helpers, from the same secret. Lures are off unless you set `lureTokens: lureTokens(makeLures(secret))`; a request presenting one is blocked, and its event names the place (`lure:robots-txt`, ...).
 
 The repository-dumper sensor and the decoy `.git/` are off unless you set `gitDumperWindow` (3600 is reasonable) and `gitDecoySecret`. The decoy needs nothing planted; its lures join `lureTokens` as `git-config`, `git-repo` and `git-history`, and `makeGitDecoy(secret)` gives its files and lures.
 

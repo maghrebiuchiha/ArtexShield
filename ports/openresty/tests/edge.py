@@ -8,10 +8,11 @@ origin, with test hooks. Each request step goes over HTTP with the vector's
 client address in X-Forwarded-For (the shield trusts 127.0.0.1), and the
 hooks report what the shield was asked: the address, method, path, query,
 headers and body prefix must be exactly what the vector says. Then the
-decision, the HTTP status the client got and what the edge passed back to
-observe() are checked. Steps that are not requests (observe, unblock,
-blocklist, the client check) run on the shield directly, as in the proxy's
-test, so the shield ends up in the state the reference reached.
+decision, the HTTP status the client got, what the edge passed back to
+observe() and the tripwire field the site was handed are checked. Steps that
+are not requests (observe, unblock, blocklist, the client check) run on the
+shield directly, as in the proxy's test, so the shield ends up in the state
+the reference reached.
 
 nginx itself refuses some requests before any phase runs (TRACE, methods in
 lower case, a path that climbs above /): the shield is never asked, and no
@@ -235,9 +236,10 @@ class EdgeRunner:
             route = None
             if self.cfg.get("client_check"):
                 route = self.conn.control("/__test/step", {"now": t, "step": {"route": r["path"]}})["route"]
-            # The decoy .git/ answers whatever the decision: what decoy_reply() makes, never the site.
+            # A decoy (the .git/, the fake openapi.json) answers whatever the decision: what decoy_reply() makes
+            # for the client, never the site.
             decoy = self.conn.control("/__test/step", {"now": t, "step": {"decoy_reply": {
-                "method": method, "path": r["path"]}}}) if d.get("decoy") else None
+                "method": method, "path": r["path"], "ip": asked[0]}}}) if d.get("decoy") else None
             forwarded = not d["stop"] and not route and not decoy
             want = (decoy["status"] if decoy else
                     (403 if d["action"] in ("block", "refuse") else 429) if d["stop"] else
@@ -261,6 +263,13 @@ class EdgeRunner:
                 else []
             if report["reported"] != want_reported:
                 self.fail(where, f"the edge passed on {report['reported']}, expected {want_reported}")
+            # What the site was handed: the client's own hidden tripwire field, with the tripwire on, and no other.
+            if forwarded:
+                field = self.conn.control("/__test/step", {"now": t, "step": {"tripwire_field": asked[0]}})["field"] \
+                    if self.cfg.get("tripwire_secret") else ""
+                handed = json.loads(headers.get("x-test-tripwire", "[]"))
+                if handed != ([field] if field else []):
+                    self.fail(where, f"the site was handed the tripwire fields {handed}, expected {field!r}")
             # The check's own path is answered by the edge; the reply is recorded, not made (edge_hooks.lua).
             want_replied = [[r["ip"], query]] if route == "check" and not d["stop"] else []
             if report["replied"] != want_replied:
@@ -274,7 +283,8 @@ class EdgeRunner:
         if payload is not None:
             headers["content-length"] = str(len(payload))
         limit = self.cfg.get("honeytoken_body_limit", 65536)
-        watched = self.cfg.get("honeytokens") or self.cfg.get("lure_tokens") or self.cfg.get("git_decoy_secret")
+        watched = (self.cfg.get("honeytokens") or self.cfg.get("lure_tokens") or self.cfg.get("git_decoy_secret")
+                   or self.cfg.get("tripwire_secret"))
         prefix = payload[:limit] if payload and watched and limit else None
         got_headers = dict((k, v) for k, v in asked[4])
         want = [r["ip"], r.get("method", "GET"), r["path"], query, headers,
@@ -411,7 +421,7 @@ def main(argv):
           f"skipped: {skipped}")
     for f in failures[:25]:
         print("FAIL ", f)
-    ok = not failures and len(skipped) <= 3 and stats.proxied > 0.9 * total
+    ok = not failures and len(skipped) <= 4 and stats.proxied > 0.9 * total
     print("all good" if ok else f"{len(failures)} failures")
     return 0 if ok else 1
 

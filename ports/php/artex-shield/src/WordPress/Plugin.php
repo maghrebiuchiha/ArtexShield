@@ -31,6 +31,8 @@ final class Plugin
         'git_decoy' => false,           // answer /.git/ with an inert decoy repository holding lure credentials
         'artifacts' => false,           // a 404 for a pickle, joblib bundle, compiled module or a listing of where they are kept: hard
         'artifact_ignore_prefixes' => [],   // where the site really serves such files: its 404s there never count
+        'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
+        'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -108,6 +110,10 @@ final class Plugin
             if ($s['git_decoy']) {
                 $options['git_decoy_secret'] = $secret;
             }
+            if ($s['tripwire']) {
+                $options['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+                $options['tripwire_openapi_paths'] = array_values((array) $s['tripwire_openapi_paths']);
+            }
             if ($s['client_check']) {
                 $options['client_check'] = true;
                 $options['client_check_secret'] = hash_hmac('sha256', 'client-check', $secret);
@@ -169,7 +175,8 @@ final class Plugin
     }
 
     /** Canaries and the decoy debug build in robots.txt and the page, honeytokens in a comment and a script,
-     * lures (if on) in all three and a fake config file, the check's tag. */
+     * lures (if on) in all three and a fake config file, the tripwire's field (if on) in the login forms, the
+     * check's tag. */
     private static function plant(): void
     {
         $s = self::settings();
@@ -204,6 +211,18 @@ final class Plugin
             add_action('wp_footer', static function () use ($lures): void {
                 echo Decoys::lureHtml($lures), "\n<script>\n", Decoys::lureJs($lures, '__opsConfig'), "\n</script>\n";
             }, 100);
+        }
+        if ($s['tripwire']) {
+            // The visitor's own hidden field in wp-login.php's login, registration and
+            // lost-password forms (pages no cache keeps: the field differs per visitor),
+            // and wherever a theme or plugin calls do_action('artex_shield_tripwire_field')
+            // inside a form of its own. Browsers never send it; a request that sends it
+            // back is blocked. Read now: once plugins are loaded, WordPress adds slashes
+            // to everything in $_SERVER.
+            $field = (string) ($_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '');
+            foreach (['login_form', 'register_form', 'lostpassword_form', 'artex_shield_tripwire_field'] as $form) {
+                add_action($form, static fn () => print($field . "\n"));
+            }
         }
         if ($s['client_check']) {
             add_action('wp_head', static fn () => print(self::shield()->clientCheckTag() . "\n"), 1);

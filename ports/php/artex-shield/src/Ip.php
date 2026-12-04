@@ -125,6 +125,27 @@ final class Ip
         return ['version' => 6, 'v6' => array_map('intval', $groups), 'scope' => $scope];
     }
 
+    /** The address packed as Python's ipaddress packs it, an IPv4-mapped IPv6 address as its IPv4 address:
+     * [4, 4 bytes] or [6, 16 bytes]; null when $ip is not an address. */
+    public static function packed(string $ip): ?array
+    {
+        $a = self::parse($ip);
+        if ($a === null) {
+            return null;
+        }
+        $a = self::unmapped($a);
+        return $a['version'] === 4 ? [4, pack('N', $a['v4'])] : [6, pack('n8', ...$a['v6'])];
+    }
+
+    /** An IPv4 address from its 4 bytes, or the IPv6 /64 that 8 bytes begin, written as Python writes them. */
+    public static function fromPacked(int $version, string $bytes): string
+    {
+        if ($version === 4) {
+            return self::formatV4(unpack('N', $bytes)[1]);
+        }
+        return self::formatNetwork(['version' => 6, 'v6' => [...array_values(unpack('n4', $bytes)), 0, 0, 0, 0], 'prefix' => 64]);
+    }
+
     /** The IPv4 address inside ::ffff:a.b.c.d, or the address itself. */
     private static function unmapped(array $a): array
     {
