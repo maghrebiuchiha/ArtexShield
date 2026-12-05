@@ -81,7 +81,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
 | `client_check_points` | 20 | `decoy_surfaces` | `[]` (any of `admin`, `api`, `backup`; refused without `tripwire_secret`; see "Decoy surfaces") |
-| `callback_domain` | `""`: off (a domain name, refused without `tripwire_secret`; see "Callback names") | | |
+| `callback_domain` | `""`: off (a domain name, refused without `tripwire_secret`; see "Callback names") | `campaign_window` | 0 s: off (refused below 0, and when not 0 without `tripwire_secret`; see "Campaigns") |
 
 ## Who a client is
 
@@ -102,7 +102,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Otherwise: hit `artex:unverified-assessment-label` (100), and go on.
 4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`.
 5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
-6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals. Nothing is stopped and the client's own score stays frozen until the block would have ended.
+6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
    - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site`, a `Referer` from another host than `Host`.
    - What happens: no score and no tracking. Pass if no hard signal fired; otherwise `refuse`, score 0, with the hard signals as hits.
@@ -117,6 +117,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Add ARTEX's opening probe (see "Opening probe"), last: whether it is hard depends on the hits before it.
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
+   - Link a campaign (see "Campaigns"); its hits go after the others.
 9. **Respond.**
    - **Score ≥ `block_score`:** `block`.
      - The block lasts `min(block_ttl × 2^(strikes−1), max_block_ttl)`, where `strikes` counts this client's blocks so far, this one included. Strikes are forgotten `strike_memory` after the block that last counted one ends: a block after that time has `strikes` = 1 again. Each block records the client's strikes and that time, apart from its score track, and a track made for the client while that time is ahead starts with them, so they outlive a track that was pushed out or lapsed.
@@ -131,7 +132,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 With `tripwire_openapi_paths` set, a request whose normalised path is exactly one of them gets `decoy: "openapi"` in the same way, and before the `.git` test, except that step 2 never gives it: the fake openapi.json holds a token for one client, and an unidentified address is no one client. `decoy_reply(method, path, ip)` answers it (see "Tripwire").
 
 With `decoy_surfaces` set, in enforce mode only, a request whose normalised path is a surface's path or lies below it (see "Decoy surfaces") and that would be stopped gets `decoy: "<surface>"`, unless it already has `git` or `openapi`, and never on an induced request:
-- Step 4, and the check that the client was not blocked meanwhile, become: `block`, score = `block_score`, hits `blocklist`, `surface:<surface>`, then the honeytoken and tripwire hits the request carries (searched as in step 5, nothing else read or scored). This is logged as a `decoy` event.
+- Step 4, and the check that the client was not blocked meanwhile, become: `block`, score = `block_score`, hits `blocklist`, `surface:<surface>`, then the honeytoken and tripwire hits the request carries (searched as in step 5, nothing else read or scored), then the campaign's (see "Campaigns"). This is logged as a `decoy` event.
 - Step 9, with a score of at least `throttle_score`, adds the hit `surface:<surface>` to the `block` or `throttle`, and gives the decoy. As with the other decoys, a `throttle` with it does not tell the client to wait.
 - Steps 1, 2, 3, 6 and 7, and a `pass`, never give it.
 
@@ -369,6 +370,25 @@ The vectors' `callback_domains` gives the cases, and `config_errors` the same re
 The vectors' `reply` and `openapi_callback` give them byte for byte.
 
 **Reading them back** is outside the shield: `artex-shield callbacks` (`src/artex_shield/callbacks.py`) finds `<token>.<domain>` in a request's `Host`, an absolute request target, a TLS handshake's server name or a DNS query log line, and reads the token with `read_tripwire`. No port needs it. A name that reaches the shield itself, in any header or body it reads, is a tripwire token like any other (step 5).
+
+## Campaigns
+
+Off while `campaign_window` is 0. A campaign is an id, when it was created, when it was last linked, and up to 64 members (track keys, in the order they joined). A key is in at most one. The campaign *for* a key is the one it is in or, failing that, the one whose id is `c-<key>`. A campaign is forgotten once `linked + campaign_window ≤ now`; look for one only after that.
+
+**Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request. A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
+- Neither: a new one, `c-<the token's client>`, created now.
+- One of them, or both the same: that one.
+- Two: the one created earlier keeps (on a tie, the smaller id by code point). The other's members join it in order, and the other is forgotten. The request's hits get `campaign:merged=<the other's id>`.
+- The token's client joins, then this client. Joining adds a key that is not a member while there are fewer than 64. The campaign's last link is now.
+- The request's hits get `campaign:<id>` before any `campaign:merged=`, after its other hits and before a `surface:` hit step 9 adds.
+
+**Blocking**, after the request is decided. *Until* is the latest end of the blocks covering this client (its key and, for IPv6, the wider prefixes). If it is after now, every member but this client that is not allowlisted and not blocked is blocked until *until*. That adds to no one's strikes. Each such block is counted, and logged as a `block` event for the member, score `block_score`, hits `campaign:<id>` and `campaign:linked-by=<this client's key>`, method and path `-`, `ua` empty and `ref` `-`.
+
+`unblock` takes the client out of its campaign. A campaign left with no members is forgotten.
+
+**Events.** Every event about a client whose score track is held carries `first`, the time of the track's first request, and one for a request that presented a tripwire token carries `issued`, when the token was issued. Both are written as the event's `ts` is (UTC, whole seconds, `+00:00`). `unidentified` events and the `block` events of IPv6 widening carry neither. Events are not in the vectors; the ports' tests check one case each: X loads `/login` at `t0`, Y loads `/` at `t0 + 40` and presents a `form` token made for X at `t0 + 5` at `t0 + 60`, which gives a `block` for Y with `first` `t0 + 40` and `issued` `t0 + 5`, then a `block` for X with `first` `t0` and no `issued`.
+
+The command `artex-shield timeline` (`src/artex_shield/timeline.py`) reads these events back from the logs. No port needs it.
 
 ## Cloud probes
 

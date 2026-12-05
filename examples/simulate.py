@@ -18,6 +18,7 @@ import urllib.parse
 from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy,
                           make_honeytokens, make_lures, tripwire_token)
 from artex_shield.callbacks import Reader, Receiver, read_log
+from artex_shield.timeline import Log, render_campaign
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
 logging.getLogger("artex_shield").addHandler(logging.NullHandler())
@@ -87,7 +88,10 @@ TRIPWIRE_SECRET = "demo-tripwire-secret"
 # /api/internal and a listing of backups at /backup, seeded with tripwire
 # tokens of its own (the Surfaces phase). With a callback domain, the configs
 # among them name hosts under it, each made for that client: a later lookup
-# or request to one is a callback event (the Callbacks phase).
+# or request to one is a callback event (the Callbacks phase). Campaigns are on
+# (Config(campaign_window=...)): a token made for one client and presented by
+# another links the two, and every address linked is blocked (the Linked
+# phase, which reads them back from the log as `artex-shield timeline` does).
 CALLBACK_DOMAIN = "cb.example.com"
 # Cloud probes are on, and AWS talks to this site: CloudFront is in front of
 # it, SNS and Firehose post to its hooks, and its own S3-compatible store
@@ -658,6 +662,44 @@ def callbacks(shield, clock, ip="203.0.113.33"):
     return answer, events
 
 
+def linked(shield, clock, reader="203.0.113.35", caller="203.0.113.36", poster="203.0.113.37"):
+    """Campaign: three machines of one operator, sharing what each found. A
+    twentieth address reads /openapi.json and browses on, unstopped; a
+    twenty-first loads the login page, then calls the API with the key the
+    fake one held: it is blocked for it, and so is the twentieth, the key
+    being its own. A twenty-second
+    posts the login form the twenty-first loaded, hidden tripwire field and
+    all, and joins them. Returns the reader's answers, the caller's, the
+    poster's, the reader's and caller's next pages, and the log's campaign
+    as `artex-shield timeline` prints it."""
+    agent = {"User-Agent": CHROME, "Accept": "application/json", "Accept-Language": "en-US"}
+    lines = []
+
+    class Lines(logging.Handler):
+        def emit(self, record):
+            lines.append(record.getMessage())
+
+    handler = Lines()
+    shield.log.addHandler(handler)
+    try:
+        read = [send(shield, clock, reader, "/openapi.json", agent, gap=1.0),
+                send(shield, clock, reader, "/", agent, gap=3.0)]
+        doc = shield.decoy_reply("GET", "/openapi.json", reader)[2].decode()       # what that read took home
+        key = re.search(r'"api_key":"(svc_[0-9a-f]{44})"', doc).group(1)
+        call = [send(shield, clock, caller, "/login", agent, gap=40.0)]
+        name, value = re.search(r'name="([^"]+)" value="([^"]+)"', shield.tripwire_field(caller)).groups()
+        call.append(send(shield, clock, caller, "/api/items", dict(agent, **{"X-API-Key": key}), gap=5.0))
+        copied = urllib.parse.urlencode({"username": "admin", "password": "admin", name: value}).encode()
+        posted = send(shield, clock, poster, "/login", agent, gap=120.0, method="POST", body=copied)
+        after = [send(shield, clock, reader, "/", agent, gap=10.0), send(shield, clock, caller, "/", agent, gap=1.0)]
+    finally:
+        shield.log.removeHandler(handler)
+    log = Log()
+    log.read(lines)
+    found = log.campaign_of(reader)
+    return read, call, posted, after, list(render_campaign(log, found)) if found else []
+
+
 def resumed_block(shield, clock, ip="203.0.113.21"):
     """A scanner request; how long the block it earns lasts."""
     shield.check(ip, "GET", "/", "", {"User-Agent": "sqlmap/1.9"})
@@ -1031,7 +1073,7 @@ def main():
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
-                           callback_domain=CALLBACK_DOMAIN),
+                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400),
                     clock=clock)
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
@@ -1100,6 +1142,13 @@ def main():
     print(f"an hour later, another of the eighteenth's machines looks up the replica host its app.env.bak names and "
           f"posts to the deploy webhook (the receiver answers {answer!r}): "
           + "; ".join(f"{e['hits'][0]} from {e['ip']}, {e['hits'][1]}, issued to {e['issued_to']}" for e in events))
+    read, call, posted, after, timeline = linked(shield, clock)
+    print(f"a twentieth address reads /openapi.json and browses on: {' '.join(map(str, read))}; a twenty-first "
+          f"loads the login page and calls the API with the twentieth's key: {' '.join(map(str, call))}; a twenty-second posts the form the twenty-first "
+          f"loaded: {posted}; the twentieth's and twenty-first's next pages: {' '.join(map(str, after))}. "
+          f"The log, read back as `artex-shield timeline` does:")
+    for line in timeline:
+        print("    " + line if line else "")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

@@ -9,6 +9,7 @@ missing files must reach the shield as an app's would.
       -e ARTEX_SHIELD_CLOUD_PROBES=1 -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example \\
       -e ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json \\
       -e ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup -e ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.net \\
+      -e ARTEX_SHIELD_CAMPAIGN_WINDOW=86400 \\
       -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \\
       -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \\
       -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \\
@@ -17,7 +18,8 @@ missing files must reach the shield as an app's would.
       ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES=/assets/models ARTEX_SHIELD_TRIPWIRE_SECRET=ci-only-tripwire-secret \\
       ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_CLOUD_PROBES=1 \\
       ARTEX_SHIELD_CLOUD_IGNORE_HOSTS=s3.media.example ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup \\
-      ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.net python3 ports/openresty/tests/static.py http://127.0.0.1:8085
+      ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.net ARTEX_SHIELD_CAMPAIGN_WINDOW=86400 \\
+      python3 ports/openresty/tests/static.py http://127.0.0.1:8085
 
 Visitors' addresses travel in X-Forwarded-For from Docker's bridge, which
 the container trusts. Standard library only; the canary paths come from the
@@ -46,6 +48,7 @@ CLOUD = os.environ.get("ARTEX_SHIELD_CLOUD_PROBES", "") in ("1", "true", "yes")
 CLOUD_HOST = (os.environ.get("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS", "").replace(",", " ").split() or [""])[0]
 SURFACES = os.environ.get("ARTEX_SHIELD_DECOY_SURFACES", "").replace(",", " ").split()
 CALLBACK = os.environ.get("ARTEX_SHIELD_CALLBACK_DOMAIN", "")
+CAMPAIGNS = float(os.environ.get("ARTEX_SHIELD_CAMPAIGN_WINDOW", "") or 0) > 0
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-GB,en;q=0.7"}
 failures = []
@@ -132,6 +135,9 @@ if TRIPWIRE and OPENAPI:
     expect(f"and costs the client nothing ({status})", status == 200)
     status, _, body = fetch("/", "203.0.113.61", {**BROWSER, "X-API-Key": "svc_" + (key.group(1) if key else "")})
     expect(f"its key, presented, is a block ({status})", status == 403 and body.startswith("Request blocked. Reference: "))
+    status = fetch("/", "203.0.113.60")[0]
+    expect(f"with campaigns, the client it was made for is blocked too, and without, it is not ({status})",
+           status == (403 if CAMPAIGNS else 200))
 
 expect("cloud probes were turned on, with a host name the site takes AWS requests at", CLOUD and bool(CLOUD_HOST))
 if CLOUD and CLOUD_HOST:

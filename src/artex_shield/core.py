@@ -28,6 +28,7 @@ from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, A
                          SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS, SOFT_UA,
                          TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced, _is_network,
+                   _key_in_nets,
                    _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments,
                    _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
 
@@ -46,6 +47,7 @@ _KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most on
 # a listing), HEAD, config and index; anything under objects/ is 16.
 _GIT_KINDS = {"": 1, "HEAD": 2, "config": 4, "index": 8}
 _GIT_FIRED = 32                      # behavior:git-dumper has fired in this window
+_CAMPAIGN_SIZE = 64                  # addresses one campaign holds
 
 
 def _printable(data: "Optional[str | bytes]", limit: int = 1024) -> str:
@@ -55,6 +57,10 @@ def _printable(data: "Optional[str | bytes]", limit: int = 1024) -> str:
         return ""
     text = data[:limit].decode("latin-1") if isinstance(data, bytes) else data[:limit]
     return _UNPRINTABLE.sub(".", text)
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
 
 
 def _sent(query: str, body: Optional[bytes]) -> Dict[str, str]:
@@ -292,6 +298,16 @@ class Config:
     # that client. Letters are lower-cased and trailing dots dropped. Needs
     # tripwire_secret.
     callback_domain: str = ""
+    # Campaign linking, off unless set: a number of seconds. A tripwire token
+    # given to one client that comes back from another address within this
+    # long of being given puts both in one campaign, and every address in it is
+    # blocked, as long as the one that presented it. Campaigns merge when an
+    # address in one presents a token of an address in another; the older one
+    # keeps its name, c-<the address whose token first linked it>. Up to 64
+    # addresses a campaign; one is kept until this long after its last link.
+    # Allowlisted addresses are never linked, nor is a request a page induced.
+    # Needs tripwire_secret; 86400 is a reasonable setting.
+    campaign_window: float = 0.0
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -312,6 +328,8 @@ class Config:
             raise ValueError("opening_probe_window must be 0 (off) or positive")
         if not self.git_dumper_window >= 0:
             raise ValueError("git_dumper_window must be 0 (off) or positive")
+        if not self.campaign_window >= 0:
+            raise ValueError("campaign_window must be 0 (off) or positive")
         if not self.strike_memory >= 0:
             raise ValueError("strike_memory must be 0 or more")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
@@ -349,6 +367,8 @@ class Config:
         self.callback_domain = callback_domain(self.callback_domain)
         if self.callback_domain and not self.tripwire_secret:
             raise ValueError("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
+        if self.campaign_window and not self.tripwire_secret:
+            raise ValueError("campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens")
         if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
             for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
                 self.lure_tokens.setdefault(token, place)
@@ -415,9 +435,10 @@ class _Track:
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
-                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at")
+                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first")
 
     def __init__(self, now: float):
+        self.first = now             # its first request, as far as this table remembers
         self.hard = 0.0              # points from signals that repeat on every hit
         self.soft_points = 0.0       # points from once-per-half-life signals, capped at Config.soft_cap
         self.updated = now
@@ -450,6 +471,19 @@ class _Track:
     @property
     def score(self) -> float:
         return self.hard + self.soft_points
+
+
+class _Campaign:
+    """Addresses linked by tripwire tokens one presented and another was given
+    (Config.campaign_window): up to _CAMPAIGN_SIZE track keys, first linked
+    first."""
+    __slots__ = ("id", "created", "linked", "members")
+
+    def __init__(self, cid: str, now: float):
+        self.id = cid
+        self.created = now           # when it was made: of two that merge, the older keeps its name
+        self.linked = now            # its last link: it is kept until campaign_window after
+        self.members: List[str] = []
 
 
 def _ignored_param(name: str) -> bool:
@@ -495,6 +529,9 @@ class Shield:
             t for t in self.cfg.honeytokens if t not in self.cfg.lure_tokens)
         # Strike counts outliving their tracks: key -> (strikes, until when they count), earliest remembered first.
         self._strikes: "OrderedDict[str, Tuple[int, float]]" = OrderedDict()
+        # Campaigns (Config.campaign_window): id -> campaign, least recently linked first, and key -> its campaign.
+        self._campaigns: "OrderedDict[str, _Campaign]" = OrderedDict()
+        self._campaign_of: Dict[str, str] = {}
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
@@ -640,7 +677,8 @@ class Shield:
                     self.stats["friendly"] += 1
                     t = self._track(key, now)
                     if self._soft_due(t, "friendly", now):
-                        self._emit("friendly", ip, 0.0, [f"iff:engagement={eref}"], method, path, ua, ref, enforce)
+                        self._emit("friendly", ip, 0.0, [f"iff:engagement={eref}"], method, path, ua, ref, enforce,
+                                   self._info(key))
                     return Decision("pass", enforce, 0.0, [f"iff:engagement={eref}"], ref, ip, friendly=True)
                 hits.append(("artex:unverified-assessment-label", 100.0, False))
 
@@ -652,15 +690,15 @@ class Shield:
                     return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
                 cornered = True
         if cornered:
-            lured = self._lure_hits(npath, query, h, body, key)
-            return self._cornered(ip, method, path, query, body, ua, ref, surface, lured)
+            lured, wire = self._lure_hits(npath, query, h, body, key)
+            return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured, wire)
 
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
         seen = self._scan(method, npath, query, h, ua)
         if cfg.cloud_probes:
             seen += self._cloud_hits(path, h)
-        lured = self._lure_hits(npath, query, h, body, key)
+        lured, wire = self._lure_hits(npath, query, h, body, key)
         seen += lured
         checked = self._client_request(path, h, now)
 
@@ -668,16 +706,20 @@ class Shield:
             if self._blocked(key, now):
                 if enforce:                         # blocked by another request in the meantime
                     if surface:
-                        return self._cornered(ip, method, path, query, body, ua, ref, surface, lured)
+                        return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured, wire)
                     return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
                 # Monitor mode: enforce would be refusing this address, so its
                 # score stays frozen, but what it goes on to do is the evidence
                 # the operator needs. Report requests that carry a hard signal,
                 # and the rest once per half-life.
-                labels = ["blocklist"] + [l for l, _, _ in hits + seen]
+                campaign, linked = self._link(key, wire, now)
+                labels = ["blocklist"] + [l for l, _, _ in hits + seen] + linked
                 loud = any(not soft for _, _, soft in hits + seen)
                 if loud or self._soft_due(self._track(key, now), "blocked", now):
-                    self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce)
+                    self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce,
+                               self._info(key, wire))
+                if campaign is not None:
+                    self._fan_out(campaign, key, now)
                 return Decision("block", enforce, cfg.block_score, labels, ref, ip, decoy=decoy)
 
             # A page made the browser send this, so it says nothing about the
@@ -688,7 +730,7 @@ class Shield:
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
                 self.stats["refused"] += 1
-                self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce)
+                self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, self._info(key, wire))
                 return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=True)
 
             t = self._track(key, now)
@@ -712,8 +754,14 @@ class Shield:
                 hits.append(("behavior:ignored-retry-after", cfg.ignored_throttle_points, False))
 
             self._add(t, hits)
-            return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce, decoy,
-                                surface, _sent(query, body) if surface and lured else None)
+            # A token given to another client links the two (campaign_window).
+            # The request is blocked for it, and then so is everyone linked.
+            campaign, linked = self._link(key, wire, now)
+            d = self._engage(t, key, ip, now, [l for l, _, _ in hits] + linked, method, path, ua, ref, enforce,
+                             decoy, surface, _sent(query, body) if surface and lured else None, self._info(key, wire))
+            if campaign is not None:
+                self._fan_out(campaign, key, now)
+            return d
 
     # ---- after the app answered -------------------------------------------
     def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "",
@@ -819,9 +867,9 @@ class Shield:
             score = t.score
             if score >= cfg.block_score:
                 self._block(t, key, now)
-                self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce")
+                self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
             else:
-                self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce")
+                self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
 
     # ---- repository dumpers ------------------------------------------------------
     def _git_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:
@@ -865,7 +913,7 @@ class Shield:
             if not self._tripwire or not self._identified(ip):     # no one client to make credentials for
                 return tripwire_openapi_reply("GET", "")
             h = {k.lower(): v for k, v in (headers or {}).items()}
-            signed_in = bool(self._lure_hits(npath, query, h, body, _track_key(ip)))
+            signed_in = bool(self._lure_hits(npath, query, h, body, _track_key(ip))[0])
             secret, now = self._tripwire, self.clock()
             return surface_reply(surface, method, npath[len(SURFACE_PATHS[surface]):], signed_in,
                                  lambda n: tripwire_token(secret, surface, ip, now + n), now, self.cfg.callback_domain)
@@ -879,16 +927,23 @@ class Shield:
                 return name
         return ""
 
-    def _cornered(self, ip: str, method: str, path: str, query: str, body: Optional[bytes], ua: str, ref: str,
-                  surface: str, lured: List[_Hit]) -> Decision:
+    def _cornered(self, ip: str, key: str, now: float, method: str, path: str, query: str, body: Optional[bytes],
+                  ua: str, ref: str, surface: str, lured: List[_Hit], wire: Optional[Tripwire]) -> Decision:
         """A blocked client on a decoy surface: the surface answers it, and the
         request is logged as a "decoy" event. One that presents a credential
         the shield planted is signed in there, so what it sends (the query
-        and the start of the body, printable ASCII only) is logged too."""
-        labels = ["blocklist", f"surface:{surface}"] + [l for l, _, _ in lured]
-        self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True,
-                   _sent(query, body) if lured else None)
-        return Decision("block", True, self.cfg.block_score, labels, ref, ip, decoy=surface)
+        and the start of the body, printable ASCII only) is logged too; a
+        token given to another client links the two (campaign_window)."""
+        with self._state():
+            campaign, linked = self._link(key, wire, now)
+            labels = ["blocklist", f"surface:{surface}"] + [l for l, _, _ in lured] + linked
+            info = self._info(key, wire)
+            if lured:
+                info.update(_sent(query, body))
+            self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True, info)
+            if campaign is not None:
+                self._fan_out(campaign, key, now)
+            return Decision("block", True, self.cfg.block_score, labels, ref, ip, decoy=surface)
 
     # ---- cloud-credential misuse -------------------------------------------------
     def _cloud_hits(self, path: str, h: Dict[str, str]) -> List[_Hit]:
@@ -1094,12 +1149,13 @@ class Shield:
         return None
 
     def _lure_hits(self, npath: str, query: str, h: Dict[str, str], body: Optional[bytes],
-                   key: str) -> List[_Hit]:
+                   key: str) -> Tuple[List[_Hit], Optional[Tripwire]]:
         """The hits for a credential the shield planted, if this request
         presents one: a honeytoken (and the place of a lure), then a tripwire
         token (its place, and the client it was made for when that is not
-        `key`). Each is worth a block on its own, whatever block_score is."""
-        cfg, hits = self.cfg, []
+        `key`). Each is worth a block on its own, whatever block_score is.
+        Also the tripwire token's contents, or None."""
+        cfg, hits, wire = self.cfg, [], None
         if cfg.honeytokens:
             found = self._honeytoken(npath, query, h, body)
             if found:
@@ -1116,7 +1172,7 @@ class Shield:
                 hits.append((f"tripwire:{wire.place}", 0.0, False))
                 if wire.client != key:               # given to another client: the event names it
                     hits.append((f"tripwire:issued-to={wire.client}", 0.0, False))
-        return hits
+        return hits, wire
 
     def _tripwire_find(self, npath: str, query: str, h: Dict[str, str],
                        body: Optional[bytes]) -> Optional[Tuple[str, Tripwire]]:
@@ -1315,16 +1371,18 @@ class Shield:
 
     # ---- fire control ----------------------------------------------------
     def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce, decoy="", surface="",
-                sent=None) -> Decision:
+                sent=None, info=None) -> Decision:
         cfg = self.cfg
         score = t.score
         if surface and score >= cfg.throttle_score:  # stopped, on a decoy surface: the surface answers
             decoy, labels = surface, labels + [f"surface:{surface}"]
         else:
             sent = None
+        if sent:
+            info = dict(info or {}, **sent)
         if score >= cfg.block_score:
             self._block(t, key, now)
-            self._emit("block", ip, score, labels, method, path, ua, ref, enforce, sent)
+            self._emit("block", ip, score, labels, method, path, ua, ref, enforce, info)
             return Decision("block", enforce, score, labels, ref, ip, decoy=decoy)
         if score >= cfg.throttle_score:
             # Tell the truth: wait at least as long as the score needs to decay.
@@ -1333,11 +1391,11 @@ class Shield:
             if not decoy:                           # the decoy answers with no Retry-After: nothing to ignore
                 t.throttled_until = now + wait
             self.stats["throttled"] += 1
-            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, sent)
+            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, info)
             return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait, decoy=decoy)
         t.throttled_until = 0.0
         if labels:
-            self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce)
+            self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce, info)
         return Decision("pass", enforce, t.score, labels, ref, ip, decoy=decoy)
 
     def _block(self, t: _Track, key: str, now: float) -> None:
@@ -1407,6 +1465,93 @@ class Shield:
             for key, _ in nearest[:max(over, self.cfg.max_blocks // 10)]:
                 self._drop_block(key)
 
+    # ---- campaigns -------------------------------------------------------------
+    def _link(self, key: str, wire: Optional[Tripwire], now: float) -> Tuple[Optional[_Campaign], List[str]]:
+        """Put `key` in one campaign with the client the tripwire token it
+        presented was given to: when that is another client, the token was
+        given no more than campaign_window ago, and that client is not
+        allowlisted. Returns the campaign and the labels for the request,
+        campaign:<id> and, when two campaigns merged, campaign:merged=<the
+        one taken in>; (None, []) when nothing is linked."""
+        window = self.cfg.campaign_window
+        if (not window or wire is None or wire.client == key or now - wire.issued > window
+                or _key_in_nets(wire.client, self._allowed)):
+            return None, []
+        self._prune_campaigns(now)
+        theirs, mine = self._campaign_for(wire.client), self._campaign_for(key)
+        labels = []
+        if theirs is None and mine is None:
+            c = self._campaigns[f"c-{wire.client}"] = _Campaign(f"c-{wire.client}", now)
+        elif theirs is None or mine is None or theirs is mine:
+            c = theirs or mine
+        else:                                       # two campaigns: the older one takes the other in
+            c, gone = sorted((theirs, mine), key=lambda x: (x.created, x.id))
+            del self._campaigns[gone.id]
+            for member in gone.members:
+                del self._campaign_of[member]
+                self._join(c, member)
+            labels.append(f"campaign:merged={gone.id}")
+        self._join(c, wire.client)
+        self._join(c, key)
+        c.linked = now
+        self._campaigns.move_to_end(c.id)
+        return c, [f"campaign:{c.id}"] + labels
+
+    def _campaign_for(self, key: str) -> Optional[_Campaign]:
+        """The campaign `key` is in or, failing that, the one named after it
+        (which it left when it was unblocked)."""
+        return self._campaigns.get(self._campaign_of.get(key) or f"c-{key}")
+
+    def _join(self, c: _Campaign, key: str) -> None:
+        """Add `key` to `c`, unless it is there already or `c` is full."""
+        if key not in c.members and len(c.members) < _CAMPAIGN_SIZE:
+            c.members.append(key)
+            self._campaign_of[key] = c.id
+
+    def _prune_campaigns(self, now: float) -> None:
+        """Forget campaigns not linked within campaign_window, and the least
+        recently linked while the addresses in them outnumber max_tracks."""
+        window, campaigns = self.cfg.campaign_window, self._campaigns
+        while campaigns:
+            c = next(iter(campaigns.values()))
+            if c.linked + window > now and len(self._campaign_of) <= self.cfg.max_tracks:
+                break
+            del campaigns[c.id]
+            for member in c.members:
+                del self._campaign_of[member]
+
+    def _fan_out(self, c: _Campaign, key: str, now: float) -> None:
+        """Block every address in `c` not blocked already, until the block on
+        `key`, whose request linked it, ends."""
+        until = max((self._blocks.get(k, 0.0) for k in self._covering(key, wide=True)), default=0.0)
+        if until <= now:
+            return
+        if len(self._blocks) + len(c.members) >= self.cfg.max_blocks:
+            self._prune_blocks(now)
+        enforce, blocked = self.cfg.mode == "enforce", False
+        for member in c.members:
+            if member == key or _key_in_nets(member, self._allowed) or self._blocked(member, now):
+                continue
+            self._set_block(member, until)
+            self.stats["blocked"] += 1
+            blocked = True
+            self._emit("block", member, self.cfg.block_score, [f"campaign:{c.id}", f"campaign:linked-by={key}"],
+                       "-", "-", "", "-", enforce, self._info(member))
+        if blocked:
+            self._want_export()
+
+    def _info(self, key: str, wire: Optional[Tripwire] = None) -> Dict[str, str]:
+        """What an event about a client carries besides its request: when the
+        client was first seen, if its track is still held, and when the
+        tripwire token it presented, if any, was given."""
+        info = {}
+        t = self._tracks.get(key)
+        if t is not None:
+            info["first"] = _iso(t.first)
+        if wire is not None:
+            info["issued"] = _iso(wire.issued)
+        return info
+
     # ---- command post ------------------------------------------------------
     def blocklist(self) -> Dict[str, float]:
         """Active blocks: network -> expiry (unix time)."""
@@ -1418,11 +1563,17 @@ class Shield:
 
     def unblock(self, ip: str) -> bool:
         """Lift the block on `ip`, including a wider IPv6 prefix that covers it,
-        and forget its score and its past blocks."""
+        forget its score and its past blocks, and take it out of its
+        campaign."""
         with self._state():
             key = _track_key(ip)
             self._tracks.pop(key, None)
             self._strikes.pop(key, None)            # its next block, if any, is a first one again
+            c = self._campaigns.get(self._campaign_of.pop(key, ""))
+            if c is not None:
+                c.members.remove(key)
+                if not c.members:
+                    del self._campaigns[c.id]
             dropped = [k for k in self._covering(key, wide=True) if self._drop_block(k)]
             if dropped:
                 self._want_export(dropped)
@@ -1475,7 +1626,7 @@ class Shield:
         self._timer.start()
 
     def _emit(self, action, ip, score, labels, method, path, ua, ref, enforced, extra=None) -> None:
-        event = {"ts": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(timespec="seconds"),
+        event = {"ts": _iso(self.clock()),
                  "action": action, "enforced": enforced, "ip": ip, "score": round(score, 1),
                  "hits": labels, "method": method, "path": path[:512], "ua": ua[:256], "ref": ref}
         if extra:

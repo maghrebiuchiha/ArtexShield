@@ -301,6 +301,27 @@ function _M.in_nets(ip, nets)
     return false
 end
 
+-- Whether track key key is in nets: an IPv4 address that is, or an IPv6 /64
+-- that holds any address that is.
+function _M.key_in_nets(key, nets)
+    if not find(key, "/", 1, true) then
+        return _M.in_nets(key, nets)
+    end
+    local n = _M.network(key)
+    if not n then
+        return false
+    end
+    for _, m in ipairs(nets) do
+        if m.version == 6 then
+            local prefix = math.min(m.prefix, n.prefix)
+            if same_net(masked(m, prefix), masked(n, prefix)) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- An address that can stand for one client: parseable and not unspecified.
 function _M.usable(ip)
     local parsed = _M.parse(ip)

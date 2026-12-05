@@ -23,6 +23,7 @@ const KNOWN_REFRESH = 86400;       // a known name's time is renewed at most onc
 // (for a listing), HEAD, config and index; anything under objects/ is 16.
 const GIT_KINDS = new Map([["", 1], ["HEAD", 2], ["config", 4], ["index", 8]]);
 const GIT_FIRED = 32;              // behavior:git-dumper has fired in this window
+const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 
 /** A path as a short digest: kept whole, paths a client chose would make its track hold megabytes. */
 function digest(npath) {
@@ -85,6 +86,7 @@ class Ring {
 
 class Track {
   constructor(now, history, slowBudget) {
+    this.first = now;               // its first request, as far as this table remembers
     this.hard = 0;
     this.softPoints = 0;
     this.updated = now;
@@ -174,6 +176,10 @@ class Shield {
     this.matrixBits = new Map(S.MATRIX_METHODS.map((m, i) => [m, 1 << i]));
     this.known = new Map();         // parameter names the site's pages send (digests) -> when
     this.strikes = new Map();       // strike counts outliving their tracks: key -> [strikes, until], earliest first
+    // Campaigns (campaignWindow): id -> {id, created, linked, members}, least
+    // recently linked first, and key -> its campaign's id.
+    this.campaigns = new Map();
+    this.campaignOf = new Map();
     this.probeBits = new Map(S.OPENING_PROBE_PATHS.map((p, i) => [p, 1 << i]));
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
@@ -268,7 +274,7 @@ class Shield {
         this.stats.friendly += 1;
         const t = this.track(key, now);
         if (this.softDue(t, "friendly", now)) {
-          this.emit("friendly", clientIp, 0, [`iff:engagement=${eref}`], method, path, ua, ref, enforce);
+          this.emit("friendly", clientIp, 0, [`iff:engagement=${eref}`], method, path, ua, ref, enforce, this.info(key));
         }
         return new Decision("pass", enforce, 0, [`iff:engagement=${eref}`], ref, clientIp, { friendly: true });
       }
@@ -276,29 +282,34 @@ class Shield {
     }
     if (enforce && this.blocked(key, now)) {
       if (!surface) return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
-      return this.cornered(clientIp, method, path, query, body, ua, ref, surface, this.lureHits(npath, query, h, body, key));
+      const [cornerLured, cornerWire] = this.lureHits(npath, query, h, body, key);
+      return this.cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, cornerLured, cornerWire);
     }
 
     const seen = this.scan(method, npath, query, h, ua);
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
-    const lured = this.lureHits(npath, query, h, body, key);
+    const [lured, wire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
     const checked = this.clientRequest(path, h, now);
 
     if (this.blocked(key, now)) {
+      // Monitor mode (Node runs one request at a time, so enforce mode turned
+      // it away above): what it goes on to do is the evidence.
       const all = hits.concat(seen);
-      const labels = ["blocklist"].concat(all.map(([l]) => l));
+      const [campaign, linked] = this.link(key, wire, now);
+      const labels = ["blocklist"].concat(all.map(([l]) => l), linked);
       const loud = all.some(([, , soft]) => !soft);
       if (loud || this.softDue(this.track(key, now), "blocked", now)) {
-        this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce);
+        this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce, this.info(key, wire));
       }
+      if (campaign) this.fanOut(campaign, key, now);
       return new Decision("block", enforce, cfg.blockScore, labels, ref, clientIp, { decoy });
     }
     if (induced) {
       const labels = hits.concat(seen).filter(([, , soft]) => !soft).map(([l]) => l);
       if (!labels.length) return new Decision("pass", enforce, 0, [], ref, clientIp, { induced: true });
       this.stats.refused += 1;
-      this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce);
+      this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, this.info(key, wire));
       return new Decision("refuse", enforce, 0, labels, ref, clientIp, { induced: true });
     }
     const t = this.track(key, now);
@@ -314,8 +325,13 @@ class Shield {
     t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
-    return this.engage(t, key, clientIp, now, hits.map(([l]) => l), method, path, ua, ref, enforce, decoy, surface,
-      surface && lured.length ? sent(query, body) : null);
+    // A token given to another client links the two (campaignWindow). The
+    // request is blocked for it, and then so is everyone linked.
+    const [campaign, linked] = this.link(key, wire, now);
+    const d = this.engage(t, key, clientIp, now, hits.map(([l]) => l).concat(linked), method, path, ua, ref, enforce,
+      decoy, surface, surface && lured.length ? sent(query, body) : null, this.info(key, wire));
+    if (campaign) this.fanOut(campaign, key, now);
+    return d;
   }
 
   // ---- after the app answered ------------------------------------------------------
@@ -410,9 +426,9 @@ class Shield {
     const score = t.score;
     if (score >= cfg.blockScore) {
       this.block(t, key, now);
-      this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce");
+      this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
     } else {
-      this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce");
+      this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
     }
   }
 
@@ -451,7 +467,7 @@ class Shield {
     const surface = this.surface(npath);
     if (surface) {
       if (!this.tripwire || !this.identified(clientIp)) return tripwireOpenapiReply("GET", "");  // no one client
-      const signedIn = this.lureHits(npath, query || "", headerMap(headers), body, ip.trackKey(clientIp)).length > 0;
+      const signedIn = this.lureHits(npath, query || "", headerMap(headers), body, ip.trackKey(clientIp))[0].length > 0;
       const secret = this.tripwire;
       const now = this.clock();
       return surfaceReply(surface, method, npath.slice(SURFACE_PATHS[surface].length), signedIn,
@@ -472,11 +488,14 @@ class Shield {
   /** A blocked client on a decoy surface: the surface answers it, and the
    * request is logged as a "decoy" event. One that presents a credential the
    * shield planted is signed in there, so what it sends (the query and the
-   * start of the body, printable ASCII only) is logged too. */
-  cornered(clientIp, method, path, query, body, ua, ref, surface, lured) {
-    const labels = ["blocklist", `surface:${surface}`].concat(lured.map(([l]) => l));
+   * start of the body, printable ASCII only) is logged too; a token given to
+   * another client links the two (campaignWindow). */
+  cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, lured, wire) {
+    const [campaign, linked] = this.link(key, wire, now);
+    const labels = ["blocklist", `surface:${surface}`].concat(lured.map(([l]) => l), linked);
     this.emit("decoy", clientIp, this.cfg.blockScore, labels, method, path, ua, ref, true,
-      lured.length ? sent(query, body) : null);
+      { ...this.info(key, wire), ...(lured.length ? sent(query, body) : {}) });
+    if (campaign) this.fanOut(campaign, key, now);
     return new Decision("block", true, this.cfg.blockScore, labels, ref, clientIp, { decoy: surface });
   }
 
@@ -655,10 +674,12 @@ class Shield {
   /** The hits for a credential the shield planted, if this request presents
    * one: a honeytoken (and the place of a lure), then a tripwire token (its
    * place, and the client it was made for when that is not `key`). Each is
-   * worth a block on its own, whatever blockScore is. */
+   * worth a block on its own, whatever blockScore is. Returns [hits, the
+   * tripwire token's contents or null]. */
   lureHits(npath, query, h, body, key) {
     const cfg = this.cfg;
     const hits = [];
+    let wire = null;
     if (cfg.honeytokens.length) {
       const found = this.honeytoken(npath, query, h, body);
       if (found) {
@@ -671,13 +692,14 @@ class Shield {
     if (this.tripwire) {
       const tripped = this.tripwireFind(npath, query, h, body);
       if (tripped) {
-        const [where, wire] = tripped;
+        const where = tripped[0];
+        wire = tripped[1];
         hits.push([`decoy:tripwire-${where}`, Math.max(100, cfg.blockScore), false]);
         hits.push([`tripwire:${wire.place}`, 0, false]);
         if (wire.client !== key) hits.push([`tripwire:issued-to=${wire.client}`, 0, false]);   // given to another client
       }
     }
-    return hits;
+    return [hits, wire];
   }
 
   /** The first tripwire token this request carries, and where: [where,
@@ -892,7 +914,8 @@ class Shield {
   }
 
   // ---- fire control ------------------------------------------------------------------
-  engage(t, key, clientIp, now, labels, method, path, ua, ref, enforce, decoy = "", surface = "", sent = null) {
+  engage(t, key, clientIp, now, labels, method, path, ua, ref, enforce, decoy = "", surface = "", sent = null,
+    info = null) {
     const cfg = this.cfg;
     const score = t.score;
     if (surface && score >= cfg.throttleScore) {    // stopped, on a decoy surface: the surface answers
@@ -901,9 +924,10 @@ class Shield {
     } else {
       sent = null;
     }
+    if (sent) info = { ...(info || {}), ...sent };
     if (score >= cfg.blockScore) {
       this.block(t, key, now);
-      this.emit("block", clientIp, score, labels, method, path, ua, ref, enforce, sent);
+      this.emit("block", clientIp, score, labels, method, path, ua, ref, enforce, info);
       return new Decision("block", enforce, score, labels, ref, clientIp, { decoy });
     }
     if (score >= cfg.throttleScore) {
@@ -911,11 +935,11 @@ class Shield {
       const wait = Math.max(cfg.retryAfter, Math.ceil(decay) + 1);
       if (!decoy) t.throttledUntil = now + wait;       // the decoy answers with no Retry-After: nothing to ignore
       this.stats.throttled += 1;
-      this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, sent);
+      this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, info);
       return new Decision("throttle", enforce, score, labels, ref, clientIp, { retryAfter: wait, decoy });
     }
     t.throttledUntil = 0;
-    if (labels.length) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce);
+    if (labels.length) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce, info);
     return new Decision("pass", enforce, t.score, labels, ref, clientIp, { decoy });
   }
 
@@ -987,6 +1011,99 @@ class Shield {
     }
   }
 
+  // ---- campaigns -----------------------------------------------------------------------
+  /** Put `key` in one campaign with the client the tripwire token it presented
+   * was given to: when that is another client, the token was given no more
+   * than campaignWindow ago, and that client is not allowlisted. Returns
+   * [campaign, labels]: campaign:<id> and, when two campaigns merged,
+   * campaign:merged=<the one taken in>; [null, []] when nothing is linked. */
+  link(key, wire, now) {
+    const window = this.cfg.campaignWindow;
+    if (!window || wire === null || wire.client === key || now - wire.issued > window
+        || ip.keyInNets(wire.client, this.allowed)) {
+      return [null, []];
+    }
+    this.pruneCampaigns(now);
+    const theirs = this.campaignFor(wire.client);
+    const mine = this.campaignFor(key);
+    const labels = [];
+    let c;
+    if (!theirs && !mine) {
+      c = { id: `c-${wire.client}`, created: now, linked: now, members: [] };
+      this.campaigns.set(c.id, c);
+    } else if (!theirs || !mine || theirs === mine) {
+      c = theirs || mine;
+    } else {                                      // two campaigns: the older one takes the other in
+      const older = theirs.created < mine.created || (theirs.created === mine.created && theirs.id < mine.id);
+      c = older ? theirs : mine;
+      const gone = older ? mine : theirs;
+      this.campaigns.delete(gone.id);
+      for (const member of gone.members) {
+        this.campaignOf.delete(member);
+        this.join(c, member);
+      }
+      labels.push(`campaign:merged=${gone.id}`);
+    }
+    this.join(c, wire.client);
+    this.join(c, key);
+    c.linked = now;
+    this.campaigns.delete(c.id);                  // most recently linked last
+    this.campaigns.set(c.id, c);
+    return [c, [`campaign:${c.id}`].concat(labels)];
+  }
+
+  /** The campaign `key` is in or, failing that, the one named after it (which
+   * it left when it was unblocked). */
+  campaignFor(key) {
+    return this.campaigns.get(this.campaignOf.get(key) || `c-${key}`) || null;
+  }
+
+  /** Add `key` to `c`, unless it is there already or `c` is full. */
+  join(c, key) {
+    if (!c.members.includes(key) && c.members.length < CAMPAIGN_SIZE) {
+      c.members.push(key);
+      this.campaignOf.set(key, c.id);
+    }
+  }
+
+  /** Forget campaigns not linked within campaignWindow, and the least recently
+   * linked while the addresses in them outnumber maxTracks. */
+  pruneCampaigns(now) {
+    for (const c of Array.from(this.campaigns.values())) {
+      if (c.linked + this.cfg.campaignWindow > now && this.campaignOf.size <= this.cfg.maxTracks) break;
+      this.campaigns.delete(c.id);
+      for (const member of c.members) this.campaignOf.delete(member);
+    }
+  }
+
+  /** Block every address in `c` not blocked already, until the block on
+   * `key`, whose request linked it, ends. */
+  fanOut(c, key, now) {
+    let until = 0;
+    for (const k of this.covering(key, true)) until = Math.max(until, this.blocks.get(k) || 0);
+    if (until <= now) return;
+    if (this.blocks.size + c.members.length >= this.cfg.maxBlocks) this.pruneBlocks(now);
+    const enforce = this.cfg.mode === "enforce";
+    for (const member of c.members) {
+      if (member === key || ip.keyInNets(member, this.allowed) || this.blocked(member, now)) continue;
+      this.setBlock(member, until);
+      this.stats.blocked += 1;
+      this.emit("block", member, this.cfg.blockScore, [`campaign:${c.id}`, `campaign:linked-by=${key}`], "-", "-",
+        "", "-", enforce, this.info(member));
+    }
+  }
+
+  /** What an event about a client carries besides its request: when the
+   * client was first seen, if its track is still held, and when the tripwire
+   * token it presented, if any, was given. */
+  info(key, wire = null) {
+    const out = {};
+    const t = this.tracks.get(key);
+    if (t !== undefined) out.first = isoSeconds(t.first);
+    if (wire !== null) out.issued = isoSeconds(wire.issued);
+    return out;
+  }
+
   // ---- command post --------------------------------------------------------------------
   /** Active blocks: {network: expiry in Unix seconds}. */
   blocklist() {
@@ -995,11 +1112,18 @@ class Shield {
     return Object.fromEntries(this.blocks);
   }
 
-  /** Lift the block on `addr`, including a wider IPv6 prefix that covers it. */
+  /** Lift the block on `addr`, including a wider IPv6 prefix that covers it,
+   * forget its score and its past blocks, and take it out of its campaign. */
   unblock(addr) {
     const key = ip.trackKey(addr);
     this.tracks.delete(key);
     this.strikes.delete(key);       // its next block, if any, is a first one again
+    const c = this.campaigns.get(this.campaignOf.get(key) || "");
+    this.campaignOf.delete(key);
+    if (c !== undefined) {
+      c.members.splice(c.members.indexOf(key), 1);
+      if (!c.members.length) this.campaigns.delete(c.id);
+    }
     return this.covering(key, true).filter((k) => this.dropBlock(k)).length > 0;
   }
 

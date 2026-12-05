@@ -62,6 +62,15 @@ def _in_nets(ip: str, nets) -> bool:
     return any(addr.version == n.version and addr in n for n in nets)
 
 
+def _key_in_nets(key: str, nets) -> bool:
+    """Whether track key `key` is in `nets`: an IPv4 address that is, or an
+    IPv6 /64 that holds any address that is."""
+    if "/" not in key:
+        return _in_nets(key, nets)
+    net = ipaddress.ip_network(key)
+    return any(n.version == 6 and n.overlaps(net) for n in nets)
+
+
 def _is_network(value) -> bool:
     try:
         ipaddress.ip_network(value)

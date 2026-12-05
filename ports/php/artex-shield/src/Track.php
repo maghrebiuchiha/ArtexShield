@@ -10,6 +10,7 @@ namespace ArtexShield;
  */
 final class Track
 {
+    public ?float $first;                  // its first request, as far as the store remembers (null: not known)
     public float $hard = 0.0;              // points from signals that repeat on every hit
     public float $softPoints = 0.0;        // once-per-half-life points, capped at soft_cap
     public float $updated;
@@ -41,6 +42,7 @@ final class Track
     public function __construct(float $now)
     {
         $this->updated = $now;
+        $this->first = $now;
     }
 
     public function score(): float
@@ -71,7 +73,8 @@ final class Track
             'xn' => $this->matrixNo, 'pk' => $this->paramKeys, 'pa' => $this->paramAt, 'pn' => $this->paramNames,
             'oa' => $this->probeAt, 'os' => $this->probeSeen, 'ga' => $this->gitAt, 'gk' => $this->gitKinds,
             'f' => $this->soft, 'k' => $this->strikes, 'ku' => $this->strikesUntil,
-            'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt];
+            'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
+            'fs' => $this->first];
     }
 
     public static function fromArray(array $a): self
@@ -104,6 +107,7 @@ final class Track
         $t->pageAt = $a['p'] === null ? null : (float) $a['p'];
         $t->checkedAt = $a['c'] === null ? null : (float) $a['c'];
         $t->automationAt = $a['a'] === null ? null : (float) $a['a'];
+        $t->first = isset($a['fs']) ? (float) $a['fs'] : null;      // absent from tracks saved before it
         return $t;
     }
 }

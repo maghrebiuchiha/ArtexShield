@@ -46,6 +46,10 @@ services:
       # Callback names: a domain of yours where nothing real lives (cb.example.com). The decoy configs then name
       # hosts under it, one per client; see "Callback names" in the main README. Off unless set.
       ARTEX_SHIELD_CALLBACK_DOMAIN: ${ARTEX_SHIELD_CALLBACK_DOMAIN:-}
+      # Campaigns: seconds (86400). A tripwire token given to one client that comes back from another address
+      # within it links the two, and every address in the campaign is blocked. Needs the tripwire's secret.
+      # Off unless set; `artex-shield timeline` reads the campaigns back from the log.
+      ARTEX_SHIELD_CAMPAIGN_WINDOW: ${ARTEX_SHIELD_CAMPAIGN_WINDOW:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

@@ -273,6 +273,24 @@ final class Ip
         return false;
     }
 
+    /** Whether track key $key is in $nets: an IPv4 address that is, or an IPv6 /64 that holds any address that is. */
+    public static function keyInNets(string $key, array $nets): bool
+    {
+        if (!str_contains($key, '/')) {
+            return self::inNets($key, $nets);
+        }
+        $n = self::network($key);
+        foreach ($nets as $m) {
+            if ($m['version'] === 6) {
+                $prefix = min($m['prefix'], $n['prefix']);
+                if (self::masked($m, $prefix)['v6'] === self::masked($n, $prefix)['v6']) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** An address that can stand for one client: parseable and not unspecified. */
     public static function usable(string $ip): bool
     {

@@ -357,6 +357,46 @@ t.check("a decoy surface's event keeps what a signed-in client sent: printable A
     t.same({"admin", "decoy", "a=%00.", "name=..[31m." .. string.rep("x", 1012)}, {d.decoy, e.action, e.query, e.body})
 end)
 
+t.check("campaign events: who linked whom, when each client was first seen and its token given", function()
+    -- The same requests as the reference's tests/test_campaigns.py (Events).
+    fresh()
+    local secret, x, y, now, events = "tripwire-secret-0123", "203.0.113.80", "198.51.100.81", data.t0, {}
+    local function browser(extra)
+        local h = {{"User-Agent", "Mozilla/5.0 Chrome/131.0.0.0"}, {"Accept", "*/*"}, {"Accept-Language", "en-US"}}
+        if extra then
+            h[#h + 1] = extra
+        end
+        return h
+    end
+    local s = core.new({mode = "enforce", tripwire_secret = secret, campaign_window = 86400,
+        on_event = function(e)
+            events[#events + 1] = e
+        end}, {clock = function()
+            return now
+        end})
+    s:check(x, "GET", "/login", "", browser())
+    now = now + 40
+    s:check(y, "GET", "/", "", browser())
+    now = now + 20
+    s:check(y, "GET", "/login", "", browser({"X-State", decoys.tripwire_token(secret, "form", x, data.t0 + 5)}))
+    local got = {}
+    for i, e in ipairs(events) do
+        got[i] = {e.action, e.ip, e.first or "none", e.issued or "none"}
+    end
+    t.same({{"block", y, "2027-01-15T08:00:40+00:00", "2027-01-15T08:00:05+00:00"},
+        {"block", x, "2027-01-15T08:00:00+00:00", "none"}}, got)
+    t.same("campaign:c-" .. x, events[1].hits[#events[1].hits])
+    local e = events[2]
+    t.same({{"campaign:c-" .. x, "campaign:linked-by=" .. y}, "-", "-", "", "-", 100},
+        {e.hits, e.method, e.path, e.ua, e.ref, e.score})
+    now = now + 1
+    s:check("192.0.2.82", "GET", "/", "", browser({"X-State", decoys.tripwire_token(secret, "form", "192.0.2.83", now)}))
+    t.same({"192.0.2.83", "none"}, {events[#events].ip, events[#events].first or "none"})     -- never seen
+    t.same(true, s:unblock(x))
+    local d = ngx.shared.artex_shield
+    t.same({"nil", y}, {tostring(d:get("cm:" .. x)), d:get("cg:c-" .. x):match("|([^|]*)$")})
+end)
+
 t.check("the client check script", function()
     t.same((data.client_check_script:gsub("PATH", '"/_artex/check"')), client_check.script("/_artex/check"))
 end)

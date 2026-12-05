@@ -133,6 +133,17 @@ final class Config
         // which links it back to that client. Letters are lower-cased and
         // trailing dots dropped. Needs tripwire_secret.
         'callback_domain' => '',
+        // Campaign linking, off unless set: a number of seconds. A tripwire
+        // token given to one client that comes back from another address
+        // within this long of being given puts both in one campaign, and every
+        // address in it is blocked, as long as the one that presented it.
+        // Campaigns merge when an address in one presents a token of an address
+        // in another; the older one keeps its name, c-<the address whose token
+        // first linked it>. Up to 64 addresses a campaign; one is kept until
+        // this long after its last link. Allowlisted addresses are never
+        // linked, nor is a request a page induced. Needs tripwire_secret; 86400
+        // is a reasonable setting.
+        'campaign_window' => 0.0,
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -141,7 +152,7 @@ final class Config
         'enum_window', 'rate_window', 'cadence_min_mean', 'cadence_max_mean', 'cadence_max_cv', 'slow_enum_window',
         'slow_enum_points', 'wordlist_window', 'method_matrix_window',
         'param_guess_window', 'opening_probe_window', 'client_check_grace', 'client_check_ttl', 'client_check_points',
-        'strike_memory', 'git_dumper_window'];
+        'strike_memory', 'git_dumper_window', 'campaign_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
         'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory'];
@@ -191,6 +202,9 @@ final class Config
         }
         if (!($c['git_dumper_window'] >= 0)) {
             throw new \InvalidArgumentException('git_dumper_window must be 0 (off) or positive');
+        }
+        if (!($c['campaign_window'] >= 0)) {
+            throw new \InvalidArgumentException('campaign_window must be 0 (off) or positive');
         }
         if (!($c['strike_memory'] >= 0)) {
             throw new \InvalidArgumentException('strike_memory must be 0 or more');
@@ -250,6 +264,9 @@ final class Config
         $c['callback_domain'] = Decoys::callbackDomain($c['callback_domain']);
         if ($c['callback_domain'] !== '' && ($tripwire === null || $tripwire === '')) {
             throw new \InvalidArgumentException('callback_domain needs tripwire_secret: the names it makes hold tripwire tokens');
+        }
+        if ($c['campaign_window'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens');
         }
         $c['honeytokens'] = array_values(array_unique(array_map('strval',
             array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));

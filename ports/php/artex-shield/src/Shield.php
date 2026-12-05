@@ -28,6 +28,7 @@ final class Shield
     // config, index; 16 is anything under objects/. GIT_FIRED: behavior:git-dumper has fired in this window.
     private const GIT_KINDS = ['' => 1, 'HEAD' => 2, 'config' => 4, 'index' => 8];
     private const GIT_FIRED = 32;
+    private const CAMPAIGN_SIZE = 64;            // addresses one campaign holds
 
     public array $cfg;
     public array $stats = ['requests' => 0, 'throttled' => 0, 'blocked' => 0, 'friendly' => 0, 'unidentified' => 0, 'refused' => 0];
@@ -234,7 +235,8 @@ final class Shield
                     $this->stats['friendly']++;
                     $t = $this->track($key, $now);
                     if ($this->softDue($t, 'friendly', $now)) {
-                        $this->emit('friendly', $ip, 0.0, ["iff:engagement=$eref"], $method, $path, $ua, $ref, $enforce);
+                        $this->emit('friendly', $ip, 0.0, ["iff:engagement=$eref"], $method, $path, $ua, $ref, $enforce,
+                            $this->info($key));
                     }
                     return new Decision('pass', $enforce, 0.0, ["iff:engagement=$eref"], $ref, $ip, friendly: true);
                 }
@@ -245,27 +247,33 @@ final class Shield
             if ($surface === '') {
                 return new Decision('block', $enforce, $cfg['block_score'], ['blocklist'], $ref, $ip, decoy: $decoy);
             }
-            return $this->cornered($ip, $method, $path, $query, $body, $ua, $ref, $surface,
-                $this->lureHits($npath, $query, $h, $body, $key));
+            [$cornerLured, $cornerWire] = $this->lureHits($npath, $query, $h, $body, $key);
+            return $this->cornered($ip, $key, $now, $method, $path, $query, $body, $ua, $ref, $surface, $cornerLured,
+                $cornerWire);
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
         if ($cfg['cloud_probes']) {
             array_push($seen, ...$this->cloudHits($path, $h));
         }
-        $lured = $this->lureHits($npath, $query, $h, $body, $key);
+        [$lured, $wire] = $this->lureHits($npath, $query, $h, $body, $key);
         array_push($seen, ...$lured);
         $checked = $this->clientRequest($path, $h, $now);
 
         if ($this->blocked($key, $now)) {
             if ($enforce && $surface !== '') {      // blocked in the meantime, by a wider block
-                return $this->cornered($ip, $method, $path, $query, $body, $ua, $ref, $surface, $lured);
+                return $this->cornered($ip, $key, $now, $method, $path, $query, $body, $ua, $ref, $surface, $lured, $wire);
             }
             $all = array_merge($hits, $seen);
-            $labels = array_merge(['blocklist'], array_column($all, 0));
+            [$campaign, $linked] = $this->link($key, $wire, $now);
+            $labels = array_merge(['blocklist'], array_column($all, 0), $linked);
             $loud = (bool) array_filter($all, static fn (array $x): bool => !$x[2]);
             if ($loud || $this->softDue($this->track($key, $now), 'blocked', $now)) {
-                $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce);
+                $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce,
+                    $this->info($key, $wire));
+            }
+            if ($campaign !== null) {
+                $this->fanOut($campaign, $key, $now);
             }
             return new Decision('block', $enforce, $cfg['block_score'], $labels, $ref, $ip, decoy: $decoy);
         }
@@ -275,7 +283,7 @@ final class Shield
                 return new Decision('pass', $enforce, 0.0, [], $ref, $ip, induced: true);
             }
             $this->stats['refused']++;
-            $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce);
+            $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce, $this->info($key, $wire));
             return new Decision('refuse', $enforce, 0.0, $labels, $ref, $ip, induced: true);
         }
         $t = $this->track($key, $now);
@@ -295,8 +303,16 @@ final class Shield
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
         }
         $this->add($t, $hits);
-        return $this->engage($t, $key, $ip, $now, array_column($hits, 0), $method, $path, $ua, $ref, $enforce, $decoy,
-            $surface, $surface !== '' && $lured ? self::sent($query, $body) : null);
+        // A token given to another client links the two (campaign_window). The request is blocked for it, and then
+        // so is everyone linked.
+        [$campaign, $linked] = $this->link($key, $wire, $now);
+        $d = $this->engage($t, $key, $ip, $now, array_merge(array_column($hits, 0), $linked), $method, $path, $ua, $ref,
+            $enforce, $decoy, $surface, $surface !== '' && $lured ? self::sent($query, $body) : null,
+            $this->info($key, $wire));
+        if ($campaign !== null) {
+            $this->fanOut($campaign, $key, $now);
+        }
+        return $d;
     }
 
     // ---- after the site answered -----------------------------------------------------
@@ -436,9 +452,10 @@ final class Shield
         $score = $t->score();
         if ($score >= $cfg['block_score']) {
             $this->block($t, $key, $now);
-            $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce');
+            $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce', $this->info($key));
         } else {
-            $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce');
+            $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
+                $this->info($key));
         }
     }
 
@@ -493,7 +510,7 @@ final class Shield
             foreach ($headers as $k => $v) {
                 $h[Py::lower((string) $k)] = is_array($v) ? implode(', ', $v) : (string) $v;
             }
-            $signedIn = (bool) $this->lureHits($npath, $query, $h, $body, Ip::trackKey($ip));
+            $signedIn = (bool) $this->lureHits($npath, $query, $h, $body, Ip::trackKey($ip))[0];
             $secret = $this->tripwire;
             $now = $this->now();
             return Decoys::surfaceReply($surface, $method, substr($npath, strlen(Decoys::SURFACE_PATHS[$surface])),
@@ -521,14 +538,18 @@ final class Shield
     /**
      * A blocked client on a decoy surface: the surface answers it, and the request is logged as a "decoy" event. One
      * that presents a credential the shield planted is signed in there, so what it sends (the query and the start of
-     * the body, printable ASCII only) is logged too.
+     * the body, printable ASCII only) is logged too; a token given to another client links the two (campaign_window).
      */
-    private function cornered(string $ip, string $method, string $path, string $query, ?string $body, string $ua,
-                              string $ref, string $surface, array $lured): Decision
+    private function cornered(string $ip, string $key, float $now, string $method, string $path, string $query,
+                              ?string $body, string $ua, string $ref, string $surface, array $lured, ?array $wire): Decision
     {
-        $labels = array_merge(['blocklist', "surface:$surface"], array_column($lured, 0));
+        [$campaign, $linked] = $this->link($key, $wire, $now);
+        $labels = array_merge(['blocklist', "surface:$surface"], array_column($lured, 0), $linked);
         $this->emit('decoy', $ip, (float) $this->cfg['block_score'], $labels, $method, $path, $ua, $ref, true,
-            $lured ? self::sent($query, $body) : null);
+            $this->info($key, $wire) + ($lured ? self::sent($query, $body) : []));
+        if ($campaign !== null) {
+            $this->fanOut($campaign, $key, $now);
+        }
         return new Decision('block', true, (float) $this->cfg['block_score'], $labels, $ref, $ip, decoy: $surface);
     }
 
@@ -866,12 +887,13 @@ final class Shield
     /**
      * The hits for a credential the shield planted, if this request presents one: a honeytoken (and the place of a
      * lure), then a tripwire token (its place, and the client it was made for when that is not $key). Each is worth
-     * a block on its own, whatever block_score is.
+     * a block on its own, whatever block_score is. Returns [hits, the tripwire token's contents or null].
      */
     private function lureHits(string $npath, string $query, array $h, ?string $body, string $key): array
     {
         $cfg = $this->cfg;
         $hits = [];
+        $wire = null;
         if ($cfg['honeytokens']) {
             $found = $this->honeytoken($npath, $query, $h, $body);
             if ($found !== null) {
@@ -894,7 +916,7 @@ final class Shield
                 }
             }
         }
-        return $hits;
+        return [$hits, $wire];
     }
 
     /**
@@ -1175,7 +1197,7 @@ final class Shield
     // ---- fire control ----------------------------------------------------------------------
     private function engage(Track $t, string $key, string $ip, float $now, array $labels, string $method, string $path,
                             string $ua, string $ref, bool $enforce, string $decoy = '', string $surface = '',
-                            ?array $sent = null): Decision
+                            ?array $sent = null, array $info = []): Decision
     {
         $cfg = $this->cfg;
         $score = $t->score();
@@ -1185,9 +1207,12 @@ final class Shield
         } else {
             $sent = null;
         }
+        if ($sent !== null) {
+            $info = array_merge($info, $sent);
+        }
         if ($score >= $cfg['block_score']) {
             $this->block($t, $key, $now);
-            $this->emit('block', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $sent);
+            $this->emit('block', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $info);
             return new Decision('block', $enforce, $score, $labels, $ref, $ip, decoy: $decoy);
         }
         if ($score >= $cfg['throttle_score']) {
@@ -1197,12 +1222,12 @@ final class Shield
                 $t->throttledUntil = $now + $wait;
             }
             $this->stats['throttled']++;
-            $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $sent);
+            $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $info);
             return new Decision('throttle', $enforce, $score, $labels, $ref, $ip, retryAfter: $wait, decoy: $decoy);
         }
         $t->throttledUntil = 0.0;
         if ($labels) {
-            $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce);
+            $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce, $info);
         }
         return new Decision('pass', $enforce, $t->score(), $labels, $ref, $ip, decoy: $decoy);
     }
@@ -1292,6 +1317,124 @@ final class Shield
         }
     }
 
+    // ---- campaigns ----------------------------------------------------------------------------
+    /**
+     * Put $key in one campaign with the client the tripwire token it presented was given to: when that is another
+     * client, the token was given no more than campaign_window ago, and that client is not allowlisted. Returns
+     * [campaign, labels]: campaign:<id> and, when two campaigns merged, campaign:merged=<the one taken in>; [null, []]
+     * when nothing is linked. A campaign is kept in the store as cg:<id> (['id', 'c' created, 'l' last linked, 'm'
+     * members]) and each address in it as cm:<key> => id, all lapsing a window after the last link.
+     */
+    private function link(string $key, ?array $wire, float $now): array
+    {
+        $window = (float) $this->cfg['campaign_window'];
+        if (!$window || $wire === null || $wire['client'] === $key || $now - $wire['issued'] > $window
+            || Ip::keyInNets($wire['client'], $this->allowed)) {
+            return [null, []];
+        }
+        $this->store->lock('campaigns');
+        try {
+            $theirs = $this->campaignFor($wire['client'], $now);
+            $mine = $this->campaignFor($key, $now);
+            $labels = [];
+            if ($theirs === null && $mine === null) {
+                $c = ['id' => "c-{$wire['client']}", 'c' => $now, 'l' => $now, 'm' => []];
+            } elseif ($theirs === null || $mine === null || $theirs['id'] === $mine['id']) {
+                $c = $theirs ?? $mine;
+            } else {                                // two campaigns: the older one takes the other in
+                $older = $theirs['c'] < $mine['c'] || ($theirs['c'] == $mine['c'] && strcmp($theirs['id'], $mine['id']) < 0);
+                [$c, $gone] = $older ? [$theirs, $mine] : [$mine, $theirs];
+                $this->store->delete("cg:{$gone['id']}");
+                foreach ($gone['m'] as $member) {
+                    $this->store->delete("cm:$member");
+                    self::join($c, $member);
+                }
+                $labels[] = "campaign:merged={$gone['id']}";
+            }
+            self::join($c, $wire['client']);
+            self::join($c, $key);
+            $c['l'] = $now;
+            $ttl = (int) ceil($window) + 60;
+            $this->store->set("cg:{$c['id']}", $c, $ttl);
+            foreach ($c['m'] as $member) {
+                $this->store->set("cm:$member", $c['id'], $ttl);
+            }
+            return [$c, array_merge(["campaign:{$c['id']}"], $labels)];
+        } finally {
+            $this->store->unlock('campaigns');
+        }
+    }
+
+    /** The campaign $key is in or, failing that, the one named after it (which it left when it was unblocked). */
+    private function campaignFor(string $key, float $now): ?array
+    {
+        $live = fn (mixed $c): bool => is_array($c) && $c['l'] + $this->cfg['campaign_window'] > $now;
+        $id = $this->store->get("cm:$key");
+        if (is_string($id)) {
+            $c = $this->store->get("cg:$id");
+            if ($live($c) && in_array($key, $c['m'], true)) {
+                return $c;
+            }
+        }
+        $c = $this->store->get("cg:c-$key");
+        return $live($c) ? $c : null;
+    }
+
+    /** Add $key to $c, unless it is there already or $c is full. */
+    private static function join(array &$c, string $key): void
+    {
+        if (!in_array($key, $c['m'], true) && count($c['m']) < self::CAMPAIGN_SIZE) {
+            $c['m'][] = $key;
+        }
+    }
+
+    /** Block every address in $c not blocked already, until the block on $key, whose request linked it, ends. */
+    private function fanOut(array $c, string $key, float $now): void
+    {
+        $until = 0.0;
+        foreach ($this->covering($key, true) as $k) {
+            $until = max($until, $this->blocks[$k] ?? 0.0);
+        }
+        if ($until <= $now) {
+            return;
+        }
+        if (count($this->blocks) + count($c['m']) >= $this->cfg['max_blocks']) {
+            $this->pruneBlocks($now);
+        }
+        $enforce = $this->cfg['mode'] === 'enforce';
+        foreach ($c['m'] as $member) {
+            if ($member === $key || Ip::keyInNets($member, $this->allowed) || $this->blocked($member, $now)) {
+                continue;
+            }
+            $this->setBlock($member, $until);
+            $this->stats['blocked']++;
+            $this->emit('block', $member, (float) $this->cfg['block_score'], ["campaign:{$c['id']}",
+                "campaign:linked-by=$key"], '-', '-', '', '-', $enforce, $this->info($member));
+        }
+    }
+
+    /**
+     * What an event about a client carries besides its request: when the client was first seen, if its track is
+     * still held, and when the tripwire token it presented, if any, was given.
+     */
+    private function info(string $key, ?array $wire = null): array
+    {
+        $out = [];
+        $t = $this->existing($key);
+        if ($t !== null && $t->first !== null) {
+            $out['first'] = self::iso($t->first);
+        }
+        if ($wire !== null) {
+            $out['issued'] = self::iso((float) $wire['issued']);
+        }
+        return $out;
+    }
+
+    private static function iso(float $t): string
+    {
+        return gmdate('Y-m-d\TH:i:s', (int) floor($t)) . '+00:00';
+    }
+
     // ---- command post ----------------------------------------------------------------------
     /** Active blocks: network => expiry (Unix seconds). */
     public function blocklist(): array
@@ -1308,7 +1451,10 @@ final class Shield
         return array_combine(array_map('strval', array_keys($out)), array_values($out)) ?: [];
     }
 
-    /** Lift the block on $ip, including a wider IPv6 prefix that covers it. */
+    /**
+     * Lift the block on $ip, including a wider IPv6 prefix that covers it, forget its score and its past blocks, and
+     * take it out of its campaign.
+     */
     public function unblock(string $ip): bool
     {
         $key = Ip::trackKey($ip);
@@ -1318,6 +1464,23 @@ final class Shield
             unset($this->tracks[$key], $this->dirty[$key]);
             $this->store->delete("t:$key");
             $this->store->delete("k:$key");                        // its next block, if any, is a first one again
+            $this->store->lock('campaigns');
+            try {
+                $id = $this->store->get("cm:$key");
+                $this->store->delete("cm:$key");
+                $c = is_string($id) ? $this->store->get("cg:$id") : null;
+                if (is_array($c)) {
+                    $c['m'] = array_values(array_filter($c['m'], static fn (string $m): bool => $m !== $key));
+                    if ($c['m']) {
+                        $left = $c['l'] + $this->cfg['campaign_window'] - $this->now();
+                        $this->store->set("cg:$id", $c, max(60, (int) ceil($left) + 60));
+                    } else {
+                        $this->store->delete("cg:$id");
+                    }
+                }
+            } finally {
+                $this->store->unlock('campaigns');
+            }
             $dropped = false;
             foreach ($this->covering($key, true) as $k) {
                 $dropped = $this->dropBlock($k) || $dropped;
@@ -1337,7 +1500,7 @@ final class Shield
         if (!is_callable($hook)) {
             return;
         }
-        $event = ['ts' => gmdate('Y-m-d\TH:i:s', (int) floor($this->now())) . '+00:00', 'action' => $action, 'enforced' => $enforced,
+        $event = ['ts' => self::iso($this->now()), 'action' => $action, 'enforced' => $enforced,
             'ip' => $ip, 'score' => round($score, 1), 'hits' => $labels, 'method' => $method, 'path' => Py::slice($path, 512),
             'ua' => Py::slice($ua, 256), 'ref' => $ref] + ($extra ?? []);
         try {

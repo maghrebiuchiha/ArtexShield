@@ -65,6 +65,9 @@ t.check("a track comes back from its text exactly", function()
     t.same(nil, track.decode("2|0|0"))
     -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.first = nil                                     -- saved before it: its first request is not known
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.git_at, tr.git_kinds = 0, 0
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")
@@ -236,6 +239,31 @@ t.check("updates from interleaved calls for one client are all kept", function()
     end
     local tr = track.decode(tracks:get("t:192.0.2.60"))
     t.same(50, #tr.times)
+end)
+
+t.check("a campaign is one entry both workers read; it lapses campaign_window after its last link", function()
+    local decoys = require "resty.artex_shield.decoys"
+    local secret, x, y, z, w = "tripwire-secret-0123", "203.0.113.80", "198.51.100.81", "192.0.2.82", "192.0.2.84"
+    local options = {mode = "enforce", tripwire_secret = secret, campaign_window = 3600}
+    local a, clock = shield(options)
+    local b = core.new(options, {clock = function()                -- another worker, on the same dicts
+        return clock.now
+    end})
+    local function present(s, addr, owner)
+        return s:check(addr, "GET", "/", "", {["User-Agent"] = "Mozilla/5.0",
+            ["X-State"] = decoys.tripwire_token(secret, "form", owner, clock.now)})
+    end
+    present(a, y, x)                                          -- y presents x's token: c-x holds both
+    t.same("1800000000|1800000000|" .. x .. "," .. y, tracks:get("cg:c-" .. x))
+    t.same({"c-" .. x, "c-" .. x}, {tracks:get("cm:" .. x), tracks:get("cm:" .. y)})
+    clock.now = T0 + 60
+    local d = present(b, z, y)                                -- the other worker adds z to it
+    t.same("campaign:c-" .. x, d.hits[#d.hits])
+    t.same("1800000000|1800000060|" .. x .. "," .. y .. "," .. z, tracks:get("cg:c-" .. x))
+    t.same({z, y, x}, block_keys())
+    clock.now = T0 + 60 + 3600                                -- campaign_window after its last link: gone
+    present(a, w, x)
+    t.same("1800003660|1800003660|" .. x .. "," .. w, tracks:get("cg:c-" .. x))
 end)
 
 t.check("without a secret, every shield on the same dicts signs with one key", function()

@@ -386,6 +386,18 @@ check('callback names: off without a callback domain; with one, the decoy config
     same('openapi', ArtexShield\Decoys::readTripwire($wires, $m[1])['place'] ?? null);
 });
 
+check('campaigns: off unless turned on with the tripwire; on, a token sent back from another address blocks both', function () {
+    $other = ArtexShield\Decoys::tripwireToken(hash_hmac('sha256', 'tripwire', SECRET), 'form', '198.51.100.150', time());
+    $replay = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded', 'X-Forwarded-For' => '203.0.113.151'];
+    $reader = BROWSER + ['X-Forwarded-For' => '198.51.100.150'];
+    site(['mode' => 'enforce', 'tripwire' => true, 'trusted_proxies' => ['127.0.0.1/32']]);
+    same(403, http('POST', '/wp-login.php', $replay, "log=a&__state=$other")[0], 'the replay is blocked');
+    same(200, http('GET', '/', $reader)[0], 'off: the address it was given to is not');
+    site(['mode' => 'enforce', 'tripwire' => true, 'campaigns' => true, 'trusted_proxies' => ['127.0.0.1/32']]);
+    same(403, http('POST', '/wp-login.php', $replay, "log=a&__state=$other")[0]);
+    same(403, http('GET', '/', $reader)[0], 'on: that address is blocked too');
+});
+
 // ---- settings, in the CLI ----------------------------------------------------------
 require __DIR__ . '/wp/stubs.php';
 require dirname(__DIR__) . '/artex-shield/artex-shield.php';
@@ -398,7 +410,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
-        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ']);
+        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -409,8 +421,9 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);
-    same([true, false, false, false, false, false, true, true, true], [$out['decoys'], $out['honeytokens'], $out['client_check'],
-        $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'], $out['decoy_surfaces']]);
+    same([true, false, false, false, false, false, true, true, true, true], [$out['decoys'], $out['honeytokens'],
+        $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'],
+        $out['decoy_surfaces'], $out['campaigns']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
         'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',

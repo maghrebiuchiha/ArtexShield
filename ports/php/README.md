@@ -26,13 +26,14 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 - **A fake openapi.json** (off by default, with the tripwire): the plugin answers the paths listed under "Fake openapi.json" (`/openapi.json`) with a fake API description whose service key is the visitor's own, even to a blocked client. Whoever uses the key is blocked. Keep the pages that hold the hidden field out of shared caches. See "A hidden-field tripwire" in the main README.
 - **Decoy surfaces** (off by default, enforce mode only): with "Decoy surfaces" ticked, a client the plugin is stopping that asks for `/admin`, `/api/internal` or `/backup` gets a fake staff console, internal API or backup listing instead of the 403, answered before WordPress loads its theme. They are plain HTML, JSON, CSV and text, seeded with credentials of the client's own; whoever uses one is blocked, and what a signed-in client does in the fake console is logged. Visitors who are not stopped always get your site. See "Decoy surfaces" in the main README.
 - **Callback names** (off by default): with the tripwire or the decoy surfaces on, a "Callback domain" (a domain of yours where nothing real lives, such as `cb.example.com`) makes the fake openapi.json and the decoy configs name hosts under it, `<token>.cb.example.com`, one per visitor. Point that domain at `artex-shield callbacks serve`, or log its DNS queries and read them with `artex-shield callbacks read` (both in the Python package), and a later lookup or request is linked back to the visitor it was made for. See "Callback names" in the main README.
+- **Campaigns** (off by default): with the tripwire or the decoy surfaces on and "Campaigns" ticked, a token made for one address and sent back from another within a day links the two into one campaign, and every address in it is blocked as long as the one that sent it. The events name the campaign (`campaign:c-<address>`), and `artex-shield timeline` (in the Python package) reads each address's history back from the PHP error log. Campaigns are kept in the plugin's store, so every PHP worker sees them. See "Campaigns" in the main README.
 - **Honeytokens in bodies.** With honeytokens or the tripwire on, the first 64 KiB of a request body is read for them. PHP keeps `php://input` readable, so WordPress still gets the whole body. A multipart form never reaches `php://input` (PHP parses it into `$_POST`), so its fields are read instead.
 
 **Settings → ARTEX Shield** covers:
 
 - the mode (monitor, the default, or enforce);
 - the secret;
-- the decoy, honeytoken, lure, repository-dumper, decoy `.git/`, artifact, cloud-credential, tripwire, decoy-surface and client-check switches, and the callback domain;
+- the decoy, honeytoken, lure, repository-dumper, decoy `.git/`, artifact, cloud-credential, tripwire, decoy-surface, campaign and client-check switches, and the callback domain;
 - trusted proxies, the allowlist, exempt paths, the paths that serve artifacts, the paths and host names that take AWS requests, and the fake openapi.json's paths, one per line, each checked before it is saved;
 - where state is kept.
 
@@ -92,6 +93,7 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` | where it answers with the fake openapi.json (`/openapi.json`), separated by commas or spaces; needs `ARTEX_SHIELD_TRIPWIRE` |
 | `ARTEX_SHIELD_DECOY_SURFACES` | the decoy surfaces to show clients it is stopping, in enforce mode: any of `admin`, `api`, `backup`, separated by commas or spaces (with the secret). They work where those paths reach PHP |
 | `ARTEX_SHIELD_CALLBACK_DOMAIN` | with the tripwire or the decoy surfaces on, a domain of yours where nothing real lives (`cb.example.com`): the fake openapi.json and the decoy configs then name hosts under it, one per client. See "Callback names" in the main README for the receiver and the DNS log |
+| `ARTEX_SHIELD_CAMPAIGN_WINDOW` | with the tripwire or the decoy surfaces on, seconds (`86400`): a token made for one address and sent back from another within that long links the two, and every address linked is blocked. See "Campaigns" in the main README |
 | `ARTEX_SHIELD_DATA_DIR` | where scores and blocks are kept, shared by every PHP worker; by default a directory in the system's temporary directory |
 
 PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_SHIELD_MODE] = enforce` line per variable in the pool.

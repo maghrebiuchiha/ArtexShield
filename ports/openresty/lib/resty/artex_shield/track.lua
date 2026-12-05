@@ -9,7 +9,8 @@ local tonumber = tonumber
 local _M = {}
 
 function _M.new(now)
-    return {hard = 0, soft_points = 0, updated = now, times = {}, not_found = {}, slow = {},
+    return {first = now,         -- its first request, as far as the dict remembers (nil: not known)
+        hard = 0, soft_points = 0, updated = now, times = {}, not_found = {}, slow = {},
         missing = {},            -- {{path key, when}, ...}, oldest first (128 kept)
         wordlist = {},           -- {{place in wordlist_paths, when}, ...}: ARTEX wordlist paths answered 404, oldest first
         matrix = {},             -- {{path key, began, methods answered, methods turned down}, ...}, oldest first
@@ -94,7 +95,7 @@ function _M.encode(t, now, rate_window, cadence_samples)
         num(t.page_at), num(t.checked_at), num(t.automation_at), nums(times, first), nums(t.not_found), nums(t.slow),
         concat(missing, ";"), concat(soft, ";"), concat(wordlist, ";"), concat(matrix, ";"),
         concat(params, ";"), num(t.probe_at) .. "=" .. num(t.probe_seen), num(t.strikes_until),
-        num(t.git_at) .. "=" .. num(t.git_kinds)}, "|")
+        num(t.git_at) .. "=" .. num(t.git_kinds), num(t.first)}, "|")
 end
 
 local function split(s, sep)
@@ -125,7 +126,7 @@ end
 -- A track from encode()'s text, or nil if it is not one.
 function _M.decode(text)
     local f = split(text, "|")
-    if f[1] ~= "1" or #f < 14 or #f > 20 then     -- 14 to 19: saved before the later fields
+    if f[1] ~= "1" or #f < 14 or #f > 21 then     -- 14 to 20: saved before the later fields
         return nil
     end
     local t = {hard = tonumber(f[2]), soft_points = tonumber(f[3]), updated = tonumber(f[4]),
@@ -159,6 +160,7 @@ function _M.decode(text)
     t.strikes_until = tonumber(f[19] or "") or math.huge
     local git_at, git_kinds = (f[20] or ""):match("^(.-)=(.*)$")
     t.git_at, t.git_kinds = tonumber(git_at) or 0, tonumber(git_kinds) or 0
+    t.first = tonumber(f[21] or "")          -- saved before it was kept: not known
     return t
 end
 

@@ -9104,6 +9104,26 @@
     "callback_domain": "cb.example.net"
    },
    "error": "callback_domain needs tripwire_secret: the names it makes hold tripwire tokens"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": -1
+   },
+   "error": "campaign_window must be 0 (off) or positive"
+  },
+  {
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": -0.5
+   },
+   "error": "campaign_window must be 0 (off) or positive"
+  },
+  {
+   "config": {
+    "campaign_window": 86400.0
+   },
+   "error": "campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens"
   }
  ],
  "cases": [
@@ -173117,6 +173137,1580 @@
        "body": "# production settings, saved before the 2.3 upgrade\nAPP_ENV=production\nDATABASE_URL=postgres://ops_app:3bd86217a526992c5e8969ee07044591d6550601c104@db.ops.internal:5432/ops\nSMTP_PASSWORD=13f0214a4ddf5018111ada1ad0e962350075f24b290e\nSTORAGE_ACCESS_KEY=stk_9c317d730baaf7cd468156f347983e13d0a9e7940182\nBREAKGLASS_USER=ops-breakglass\nBREAKGLASS_PASSWORD=5d25c2126c6d8a4538d3b01c8e81d10249e3a29bc604\n"
       }
      }
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_a_campaign_holds_64_addresses#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "repeat": 70,
+     "at": 1,
+     "dt": [
+      1
+     ],
+     "i_from": 1,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "*/*",
+         "Accept-Language": "en-US",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+         "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+        },
+        "ip": "192.0.2.{i}",
+        "method": "GET",
+        "path": "/login"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 70,
+       "each": [
+        {
+         "action": "block",
+         "hits": [
+          "campaign:c-203.0.113.80",
+          "decoy:tripwire-header",
+          "tripwire:form",
+          "tripwire:issued-to=203.0.113.80"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "block",
+         "hits": [
+          "campaign:c-203.0.113.80",
+          "decoy:tripwire-header",
+          "tripwire:form",
+          "tripwire:issued-to=203.0.113.80"
+         ],
+         "score": 100
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 70,
+     "expect_blocklist": [
+      "192.0.2.1",
+      "192.0.2.10",
+      "192.0.2.11",
+      "192.0.2.12",
+      "192.0.2.13",
+      "192.0.2.14",
+      "192.0.2.15",
+      "192.0.2.16",
+      "192.0.2.17",
+      "192.0.2.18",
+      "192.0.2.19",
+      "192.0.2.2",
+      "192.0.2.20",
+      "192.0.2.21",
+      "192.0.2.22",
+      "192.0.2.23",
+      "192.0.2.24",
+      "192.0.2.25",
+      "192.0.2.26",
+      "192.0.2.27",
+      "192.0.2.28",
+      "192.0.2.29",
+      "192.0.2.3",
+      "192.0.2.30",
+      "192.0.2.31",
+      "192.0.2.32",
+      "192.0.2.33",
+      "192.0.2.34",
+      "192.0.2.35",
+      "192.0.2.36",
+      "192.0.2.37",
+      "192.0.2.38",
+      "192.0.2.39",
+      "192.0.2.4",
+      "192.0.2.40",
+      "192.0.2.41",
+      "192.0.2.42",
+      "192.0.2.43",
+      "192.0.2.44",
+      "192.0.2.45",
+      "192.0.2.46",
+      "192.0.2.47",
+      "192.0.2.48",
+      "192.0.2.49",
+      "192.0.2.5",
+      "192.0.2.50",
+      "192.0.2.51",
+      "192.0.2.52",
+      "192.0.2.53",
+      "192.0.2.54",
+      "192.0.2.55",
+      "192.0.2.56",
+      "192.0.2.57",
+      "192.0.2.58",
+      "192.0.2.59",
+      "192.0.2.6",
+      "192.0.2.60",
+      "192.0.2.61",
+      "192.0.2.62",
+      "192.0.2.63",
+      "192.0.2.64",
+      "192.0.2.65",
+      "192.0.2.66",
+      "192.0.2.67",
+      "192.0.2.68",
+      "192.0.2.69",
+      "192.0.2.7",
+      "192.0.2.70",
+      "192.0.2.8",
+      "192.0.2.9",
+      "203.0.113.80"
+     ]
+    },
+    {
+     "at": 7270,
+     "expect_blocklist": []
+    },
+    {
+     "at": 7270,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "0780e56a4a5dede58426337b33baec89a3663e102039"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.1"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 7270,
+     "expect_blocklist": [
+      "192.0.2.1",
+      "192.0.2.10",
+      "192.0.2.11",
+      "192.0.2.12",
+      "192.0.2.13",
+      "192.0.2.14",
+      "192.0.2.15",
+      "192.0.2.16",
+      "192.0.2.17",
+      "192.0.2.18",
+      "192.0.2.19",
+      "192.0.2.2",
+      "192.0.2.20",
+      "192.0.2.21",
+      "192.0.2.22",
+      "192.0.2.23",
+      "192.0.2.24",
+      "192.0.2.25",
+      "192.0.2.26",
+      "192.0.2.27",
+      "192.0.2.28",
+      "192.0.2.29",
+      "192.0.2.3",
+      "192.0.2.30",
+      "192.0.2.31",
+      "192.0.2.32",
+      "192.0.2.33",
+      "192.0.2.34",
+      "192.0.2.35",
+      "192.0.2.36",
+      "192.0.2.37",
+      "192.0.2.38",
+      "192.0.2.39",
+      "192.0.2.4",
+      "192.0.2.40",
+      "192.0.2.41",
+      "192.0.2.42",
+      "192.0.2.43",
+      "192.0.2.44",
+      "192.0.2.45",
+      "192.0.2.46",
+      "192.0.2.47",
+      "192.0.2.48",
+      "192.0.2.49",
+      "192.0.2.5",
+      "192.0.2.50",
+      "192.0.2.51",
+      "192.0.2.52",
+      "192.0.2.53",
+      "192.0.2.54",
+      "192.0.2.55",
+      "192.0.2.56",
+      "192.0.2.57",
+      "192.0.2.58",
+      "192.0.2.59",
+      "192.0.2.6",
+      "192.0.2.60",
+      "192.0.2.61",
+      "192.0.2.62",
+      "192.0.2.63",
+      "192.0.2.7",
+      "192.0.2.8",
+      "192.0.2.9",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_a_campaign_is_forgotten_a_window_after_its_last_link#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 86399,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "9b91adbb315c2550cdcafc5d690bff500a1b6f03b23b"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 172798,
+     "request": {
+      "ip": "192.0.2.10",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "5b74861f3419af4b52c527141a4c892169fe307261f5"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.82"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 172798,
+     "expect_blocklist": [
+      "192.0.2.10",
+      "192.0.2.82",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    },
+    {
+     "at": 259198,
+     "expect_blocklist": []
+    },
+    {
+     "at": 259198,
+     "request": {
+      "ip": "192.0.2.11",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "2944e23455810c985fffe1f702cfe37e6d5b767ddb35"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-192.0.2.82",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.82"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 259198,
+     "expect_blocklist": [
+      "192.0.2.11",
+      "192.0.2.82"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_a_cornered_client_on_a_decoy_surface_links_too#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "decoy_surfaces": [
+     "api"
+    ],
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/api/internal/users",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-API-Key": "svc_36f130765102b68e3d6a562ea6f64b7b80ddcf8905b2"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "surface:api",
+       "tripwire:api",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100,
+      "decoy": "api"
+     }
+    },
+    {
+     "at": 10,
+     "expect_blocklist": [
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_a_merge_the_other_way_keeps_the_older_name#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "192.0.2.11",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "f50948fac820ebd654d365d4271f239179e2db691219"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-192.0.2.10",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.10"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3660,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "f50948fac820ebd654d365d4271f239179e2db691219"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "campaign:merged=c-192.0.2.10",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.10"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_a_third_address_joins_and_everyone_is_blocked_again#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3601,
+     "expect_blocklist": []
+    },
+    {
+     "at": 3601,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "b8a8decaa8a77c229d589999d307eb60606a9c678d34"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=198.51.100.81"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3601,
+     "expect_blocklist": [
+      "192.0.2.82",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_monitor_mode_links_and_records_blocks_without_stopping_anyone#1",
+   "config": {
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    },
+    {
+     "at": 10,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "a3c3b6996bfdc77db69addd3c0a31c7e0d5efb3c8681"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.82"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 10,
+     "expect_blocklist": [
+      "192.0.2.82",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_two_campaigns_merge_into_the_older#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "192.0.2.11",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "f50948fac820ebd654d365d4271f239179e2db691219"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-192.0.2.10",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.10"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3660,
+     "expect_blocklist": []
+    },
+    {
+     "at": 3660,
+     "request": {
+      "ip": "192.0.2.11",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "42ac21f38d3e42d6a10c0d3569da64cb5cd924349485"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "campaign:merged=c-192.0.2.10",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=198.51.100.81"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3660,
+     "expect_blocklist": [
+      "192.0.2.10",
+      "192.0.2.11",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    },
+    {
+     "at": 10861,
+     "expect_blocklist": []
+    },
+    {
+     "at": 10861,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3368a7b462b11aa788b699a14a60de2edba8a0b85d6e"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=192.0.2.10"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 10861,
+     "expect_blocklist": [
+      "192.0.2.10",
+      "192.0.2.11",
+      "192.0.2.82",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Campaigns/test_unblocking_an_address_takes_it_out_of_its_campaign#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "unblock": "203.0.113.80",
+     "expect": true
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "198.51.100.81"
+     ]
+    },
+    {
+     "at": 3601,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "b8a8decaa8a77c229d589999d307eb60606a9c678d34"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=198.51.100.81"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3601,
+     "expect_blocklist": [
+      "192.0.2.82",
+      "198.51.100.81"
+     ]
+    },
+    {
+     "at": 10803,
+     "request": {
+      "ip": "192.0.2.10",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "6b1704d873b117fbc51b00d6e47e613ac729b520ba0c"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 10803,
+     "expect_blocklist": [
+      "192.0.2.10",
+      "192.0.2.82",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Events/test_an_address_never_seen_has_no_first#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Events/test_each_event_says_when_the_client_was_first_seen_and_when_its_token_was_given#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 40,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "2a414bdc85178fb60d907059c91e799ead78dca4ffdd"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Events/test_score_and_observe_events_carry_first_too#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 7,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "python-requests/2.31"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [
+       "ua:http-library"
+      ],
+      "score": 15
+     }
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_a_blocked_client_turned_away_at_the_door_links_nothing#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 5,
+     "expect_blocklist": [
+      "198.51.100.81"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_a_request_a_page_induced_links_nothing#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "cross-site",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": []
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_a_token_from_another_address_blocks_both#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 30,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 30,
+     "expect_blocklist": [
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    },
+    {
+     "at": 31,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 3631,
+     "expect_blocklist": []
+    },
+    {
+     "at": 3631,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_a_token_older_than_the_window_links_nothing#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 86401,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 86401,
+     "expect_blocklist": [
+      "198.51.100.81"
+     ]
+    },
+    {
+     "at": 97200,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "c19766e29637c105c604d4a0dfaf6882a61e19bf1623"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 97200,
+     "expect_blocklist": [
+      "192.0.2.82",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_an_allowlisted_address_is_never_linked#1",
+   "config": {
+    "mode": "enforce",
+    "allow_cidrs": [
+     "203.0.113.0/24",
+     "2001:db8:7:7::1/128"
+    ],
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "0e6c9ab05d0d9e5153d6a670e0992f6e7efac126fde6"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=2001:db8:7:7::/64"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "192.0.2.82",
+      "198.51.100.81"
+     ]
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_ipv6_clients_are_linked_by_their_64#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "2001:db8:5:6::99",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "0e6c9ab05d0d9e5153d6a670e0992f6e7efac126fde6"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-2001:db8:7:7::/64",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=2001:db8:7:7::/64"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "2001:db8:5:6::/64",
+      "2001:db8:7:7::/64"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_its_own_token_links_nothing#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:form"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_off_by_default#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "198.51.100.81"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Linking/test_the_fake_openapi_key_links_whoever_used_it_to_whoever_read_it#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "tripwire_openapi_paths": [
+     "/openapi.json"
+    ],
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/openapi.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0,
+      "decoy": "openapi"
+     }
+    },
+    {
+     "at": 120,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/api/internal/users",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-API-Key": "svc_ecac782060de1dd5894c6cdd97095241d130918bd82f"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:issued-to=203.0.113.80",
+       "tripwire:openapi"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 120,
+     "expect_blocklist": [
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
     }
    ]
   }

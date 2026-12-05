@@ -45,6 +45,7 @@ local BLOCK_GRACE = 3600                  -- an expired block's entry is kept th
 -- objects/. GIT_FIRED: behavior:git-dumper has fired in this window.
 local GIT_KINDS = {[""] = 1, HEAD = 2, config = 4, index = 8}
 local GIT_FIRED = 32
+local CAMPAIGN_SIZE = 64                  -- addresses one campaign holds
 
 local _M = {}
 local Shield = {}
@@ -270,6 +271,7 @@ local function finish(self, cx)
             end
         end
     end
+    unlock(self, cx, "campaigns")
     unlock(self, cx, "blocks")
     if cx.key then
         unlock(self, cx, "t:" .. cx.key)
@@ -502,13 +504,35 @@ end
 -- ---- events ----------------------------------------------------------------------------
 local log_json
 
--- extra: {query, body} to add to the event (what a client sent on a decoy surface), or nil.
+local function iso(t)
+    return os.date("!%Y-%m-%dT%H:%M:%S", floor(t)) .. "+00:00"
+end
+
+-- What an event about a client carries besides its request: when the client
+-- was first seen, if its track is still held, and when the tripwire token it
+-- presented (wire, or nil), if any, was given.
+local function info(self, cx, key, wire)
+    local out = {}
+    local t = existing(self, cx, key)
+    if t and t.first then
+        out.first = iso(t.first)
+    end
+    if wire then
+        out.issued = iso(wire.issued)
+    end
+    return out
+end
+
+-- extra: fields to add to the event (info(), and the query and body a client
+-- sent on a decoy surface), or nil.
 emit = function(self, action, addr, score, labels, method, path, ua, ref, enforced, extra)
-    local event = {ts = os.date("!%Y-%m-%dT%H:%M:%S", floor(self:now())) .. "+00:00", action = action,
+    local event = {ts = iso(self:now()), action = action,
         enforced = enforced, ip = addr, score = floor(score * 10 + 0.5) / 10, hits = labels, method = method,
         path = py.slice(path, 512), ua = py.slice(ua, 256), ref = ref}
     if extra then
-        event.query, event.body = extra.query, extra.body
+        for k, v in pairs(extra) do
+            event[k] = v
+        end
     end
     local hook = self.cfg.on_event
     if hook == nil then
@@ -539,6 +563,123 @@ end
 
 local function new_ref()
     return crypto.hex(crypto.random(4))
+end
+
+-- ---- campaigns ---------------------------------------------------------------------------
+-- Addresses linked by tripwire tokens one presented and another was given
+-- (campaign_window), kept in the tracks dict: "cg:<id>" holds
+-- "created|linked|key,key,..." (up to CAMPAIGN_SIZE track keys, first linked
+-- first), and "cm:<key>" the id of the campaign key is in. A campaign lapses
+-- campaign_window after its last link; the dict keeps both a minute longer.
+local function campaign_get(self, id, now)
+    local raw = id and self.tdict:get("cg:" .. id)
+    if not raw then
+        return nil
+    end
+    local created, linked, list = raw:match("^([^|]*)|([^|]*)|(.*)$")
+    created, linked = tonumber(created), tonumber(linked)
+    if not created or not linked or linked + self.cfg.campaign_window <= now then
+        return nil
+    end
+    local members = {}
+    for member in list:gmatch("[^,]+") do
+        members[#members + 1] = member
+    end
+    return {id = id, created = created, linked = linked, members = members}
+end
+
+-- The campaign key is in or, failing that, the one named after it (which it
+-- left when it was unblocked).
+local function campaign_for(self, key, now)
+    return campaign_get(self, self.tdict:get("cm:" .. key), now) or campaign_get(self, "c-" .. key, now)
+end
+
+-- Add key to campaign c, unless it is there already or c is full.
+local function join(c, key)
+    for _, member in ipairs(c.members) do
+        if member == key then
+            return
+        end
+    end
+    if #c.members < CAMPAIGN_SIZE then
+        c.members[#c.members + 1] = key
+    end
+end
+
+-- Put key in one campaign with the client the tripwire token it presented
+-- (wire) was given to: when that is another client, the token was given no
+-- more than campaign_window ago, and that client is not allowlisted. Returns
+-- the campaign and the labels for the request, campaign:<id> and, when two
+-- campaigns merged, campaign:merged=<the one taken in>; nil, {} when nothing
+-- is linked.
+local function link(self, cx, key, wire, now)
+    local window = self.cfg.campaign_window
+    if window <= 0 or not wire or wire.client == key or now - wire.issued > window
+            or ip.key_in_nets(wire.client, self.allowed) then
+        return nil, {}
+    end
+    lock(self, cx, "campaigns")
+    local d = self.tdict
+    local theirs, mine = campaign_for(self, wire.client, now), campaign_for(self, key, now)
+    local labels, c = {}, nil
+    if not theirs and not mine then
+        c = {id = "c-" .. wire.client, created = now, linked = now, members = {}}
+    elseif not theirs or not mine or theirs.id == mine.id then
+        c = theirs or mine
+    else                                        -- two campaigns: the older one takes the other in
+        local gone
+        if theirs.created < mine.created or (theirs.created == mine.created and theirs.id < mine.id) then
+            c, gone = theirs, mine
+        else
+            c, gone = mine, theirs
+        end
+        d:delete("cg:" .. gone.id)
+        for _, member in ipairs(gone.members) do
+            d:delete("cm:" .. member)
+            join(c, member)
+        end
+        labels[1] = "campaign:merged=" .. gone.id
+    end
+    join(c, wire.client)
+    join(c, key)
+    c.linked = now
+    local ttl = ceil(window) + 60
+    local ok, err = d:set("cg:" .. c.id, format("%.17g|%.17g|%s", c.created, c.linked, concat(c.members, ",")), ttl)
+    if not ok then
+        ngx.log(ngx.ERR, "artex-shield: cannot keep campaign ", c.id, ": ", err)
+    end
+    for _, member in ipairs(c.members) do
+        d:set("cm:" .. member, c.id, ttl)
+    end
+    unlock(self, cx, "campaigns")
+    insert(labels, 1, "campaign:" .. c.id)
+    return c, labels
+end
+
+-- Block every address in campaign c not blocked already, until the block on
+-- key, whose request linked it, ends.
+local function fan_out(self, cx, c, key, now)
+    local till = 0
+    for _, k in ipairs(covering(key)) do
+        till = max(till, block_until(self, k) or 0)
+    end
+    if till <= now then
+        return
+    end
+    local cfg = self.cfg
+    lock(self, cx, "blocks")
+    if (self.bdict:get("bn") or 0) + #c.members >= cfg.max_blocks then
+        prune_blocks(self, cx, now)
+    end
+    local enforce = cfg.mode == "enforce"
+    for _, member in ipairs(c.members) do
+        if member ~= key and not ip.key_in_nets(member, self.allowed) and not blocked(self, cx, member, now) then
+            set_block(self, cx, member, till, now)
+            self.stats.blocked = self.stats.blocked + 1
+            emit(self, "block", member, cfg.block_score, {"campaign:" .. c.id, "campaign:linked-by=" .. key},
+                "-", "-", "", "-", enforce, info(self, cx, member))
+        end
+    end
 end
 
 -- ---- headers -----------------------------------------------------------------------------
@@ -689,9 +830,10 @@ local search = signatures.search
 -- The hits for a credential the shield planted, if this request presents
 -- one: a honeytoken (and the place of a lure), then a tripwire token (its
 -- place, and the client it was made for when that is not key). Each is worth
--- a block on its own, whatever block_score is.
+-- a block on its own, whatever block_score is. Also the tripwire token's
+-- contents ({place, client, issued}), or nil.
 local function lure_hits(self, npath, query, h, order, body, key)
-    local cfg, hits = self.cfg, {}
+    local cfg, hits, wire = self.cfg, {}, nil
     if cfg.honeytokens[1] then
         local where, token = honeytoken(self, npath, query, h, order, body)
         if where then
@@ -703,7 +845,8 @@ local function lure_hits(self, npath, query, h, order, body, key)
         end
     end
     if self.tripwire then
-        local where, wire = tripwire_find(self, npath, query, h, order, body)
+        local where
+        where, wire = tripwire_find(self, npath, query, h, order, body)
         if where then
             hits[#hits + 1] = {"decoy:tripwire-" .. where, max(100, cfg.block_score), false}
             hits[#hits + 1] = {"tripwire:" .. wire.place, 0, false}
@@ -712,7 +855,7 @@ local function lure_hits(self, npath, query, h, order, body, key)
             end
         end
     end
-    return hits
+    return hits, wire
 end
 
 -- ---- decoy surfaces -------------------------------------------------------------------------
@@ -749,11 +892,20 @@ end
 -- A blocked client on a decoy surface: the surface answers it, and the
 -- request is logged as a "decoy" event. One that presents a credential the
 -- shield planted is signed in there, so what it sends (the query and the
--- start of the body, printable ASCII only) is logged too.
-local function cornered(self, addr, method, path, query, body, ua, ref, surface, lured)
-    local labels = concat_lists({"blocklist", "surface:" .. surface}, labels_of(lured))
-    emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true,
-        lured[1] and sent(query, body) or nil)
+-- start of the body, printable ASCII only) is logged too; a token given to
+-- another client links the two (campaign_window).
+local function cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+    local campaign, linked = link(self, cx, key, wire, now)
+    local labels = concat_lists({"blocklist", "surface:" .. surface}, labels_of(lured), linked)
+    local extra = info(self, cx, key, wire)
+    if lured[1] then
+        local what = sent(query, body)
+        extra.query, extra.body = what.query, what.body
+    end
+    emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true, extra)
+    if campaign then
+        fan_out(self, cx, campaign, key, now)
+    end
     return decision("block", true, self.cfg.block_score, labels, ref, addr, {decoy = surface})
 end
 
@@ -903,13 +1055,17 @@ local function client_hits(self, t, now, checked)
 end
 
 -- ---- fire control --------------------------------------------------------------------------------
-local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce, decoy, surface, extra)
+-- what: the query and body a client sent on a decoy surface (or nil); extra:
+-- info() for the event.
+local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce, decoy, surface, what,
+                      extra)
     local cfg = self.cfg
     local score = score_of(t)
     if surface ~= "" and score >= cfg.throttle_score then     -- stopped, on a decoy surface: the surface answers
         decoy, labels = surface, concat_lists(labels, {"surface:" .. surface})
-    else
-        extra = nil
+        if what then
+            extra.query, extra.body = what.query, what.body
+        end
     end
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
@@ -927,7 +1083,7 @@ local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref
     end
     t.throttled_until = 0
     if labels[1] then
-        emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce)
+        emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce, extra)
     end
     return decision("pass", enforce, score_of(t), labels, ref, addr, {decoy = decoy})
 end
@@ -1254,7 +1410,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
                 local t = track(self, cx, key, now)
                 local label = "iff:engagement=" .. eref
                 if soft_due(self, t, "friendly", now) then
-                    emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce)
+                    emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce, info(self, cx, key))
                 end
                 return decision("pass", enforce, 0, {label}, ref, addr, {friendly = true})
             end
@@ -1268,8 +1424,8 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         if surface == "" then
             return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
         end
-        return cornered(self, addr, method, path, query, body, ua, ref, surface,
-            lure_hits(self, npath, query, h, order, body, key))
+        local lured, wire = lure_hits(self, npath, query, h, order, body, key)
+        return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
@@ -1278,7 +1434,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             seen[#seen + 1] = hit
         end
     end
-    local lured = lure_hits(self, npath, query, h, order, body, key)
+    local lured, wire = lure_hits(self, npath, query, h, order, body, key)
     for _, hit in ipairs(lured) do
         seen[#seen + 1] = hit
     end
@@ -1286,13 +1442,20 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
 
     if blocked(self, cx, key, now) then
         if enforce and surface ~= "" then             -- blocked by another request in the meantime
-            return cornered(self, addr, method, path, query, body, ua, ref, surface, lured)
+            return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
         end
+        -- Monitor mode: enforce would be refusing this address, so its score
+        -- stays frozen, but what it goes on to do is the evidence.
         local all = concat_lists(hits, seen)
-        local labels = concat_lists({"blocklist"}, labels_of(all))
+        local campaign, linked = link(self, cx, key, wire, now)
+        local labels = concat_lists({"blocklist"}, labels_of(all), linked)
         local loud = labels_of(all, true)[1] ~= nil
         if loud or soft_due(self, track(self, cx, key, now), "blocked", now) then
-            emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce)
+            emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce,
+                info(self, cx, key, wire))
+        end
+        if campaign then
+            fan_out(self, cx, campaign, key, now)
         end
         return decision("block", enforce, cfg.block_score, labels, ref, addr, {decoy = decoy})
     end
@@ -1302,7 +1465,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             return decision("pass", enforce, 0, {}, ref, addr, {induced = true})
         end
         self.stats.refused = self.stats.refused + 1
-        emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce)
+        emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, info(self, cx, key, wire))
         return decision("refuse", enforce, 0, labels, ref, addr, {induced = true})
     end
     local t = track(self, cx, key, now)
@@ -1328,8 +1491,14 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end
     add(self, t, hits)
-    local d = engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce, decoy, surface,
-        surface ~= "" and lured[1] and sent(query, body) or nil)
+    -- A token given to another client links the two (campaign_window). The
+    -- request is blocked for it, and then so is everyone linked.
+    local campaign, linked = link(self, cx, key, wire, now)
+    local d = engage(self, cx, t, key, addr, now, concat_lists(labels_of(hits), linked), method, path, ua, ref,
+        enforce, decoy, surface, surface ~= "" and lured[1] and sent(query, body) or nil, info(self, cx, key, wire))
+    if campaign then
+        fan_out(self, cx, campaign, key, now)
+    end
     d.watch = watch
     return d
 end
@@ -1561,9 +1730,10 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     local score = score_of(t)
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
-        emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce")
+        emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
     else
-        emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce")
+        emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce",
+            info(self, cx, key))
     end
 end
 
@@ -1654,13 +1824,36 @@ function Shield:blocklist()
     return out
 end
 
--- Lift the block on addr, including a wider IPv6 prefix that covers it.
+-- Lift the block on addr, including a wider IPv6 prefix that covers it,
+-- forget its score and its past blocks, and take it out of its campaign.
 function Shield:unblock(addr)
     local key = ip.track_key(py.utf8(addr or ""))
     return with_client(self, key, function(_, cx)
         cx.tracks[key], cx.dirty[key] = nil, nil
         self.tdict:delete("t:" .. key)
         self.tdict:delete("k:" .. key)        -- its next block, if any, is a first one again
+        local d = self.tdict
+        local id = d:get("cm:" .. key)
+        if id then
+            lock(self, cx, "campaigns")
+            d:delete("cm:" .. key)
+            local c = campaign_get(self, id, self:now())
+            if c then
+                local rest = {}
+                for _, member in ipairs(c.members) do
+                    if member ~= key then
+                        rest[#rest + 1] = member
+                    end
+                end
+                if rest[1] then
+                    d:set("cg:" .. id, format("%.17g|%.17g|%s", c.created, c.linked, concat(rest, ",")),
+                        max(ceil(c.linked + self.cfg.campaign_window - self:now()), 0) + 60)
+                else
+                    d:delete("cg:" .. id)
+                end
+            end
+            unlock(self, cx, "campaigns")
+        end
         local dropped = false
         for _, k in ipairs(covering(key)) do
             dropped = drop_block(self, cx, k) or dropped

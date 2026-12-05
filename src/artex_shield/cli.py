@@ -2,16 +2,23 @@
 
     artex-shield callbacks serve [--listen HOST:PORT] [--tls-listen HOST:PORT --tls-cert FILE --tls-key FILE]
     artex-shield callbacks read [--follow] FILE...
+    artex-shield timeline --log FILE [--log FILE]... [--json] [IP | CAMPAIGN]
 
-Both read the tripwire secret from ARTEX_SHIELD_TRIPWIRE_SECRET (never from
+The callbacks tools read the tripwire secret from ARTEX_SHIELD_TRIPWIRE_SECRET (never from
 the command line, where other users of the machine can see it) and the
 callback domain from --domain or ARTEX_SHIELD_CALLBACK_DOMAIN: the same two
 settings the shield was given. Events go to standard output as JSON lines,
 or to --log, appended.
+
+The timeline reads the shield's event logs (and the callbacks' events): with
+no address or campaign it lists the campaigns it finds; with an address, that
+client's history; with a campaign, how its addresses are linked and each
+one's history. See artex_shield.timeline.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import sys
@@ -21,6 +28,7 @@ from typing import List, Optional, TextIO
 from .callbacks import MAX_CONNECTIONS, Reader, Receiver, follow, json_lines, read_log, tls_context
 from .core import Config
 from .proxy import _host_port
+from .timeline import client_key, read_logs, render_campaign, render_client, render_list
 
 
 def _reader(args: argparse.Namespace) -> Reader:
@@ -92,6 +100,44 @@ def _read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _timeline(args: argparse.Namespace) -> int:
+    try:
+        log = read_logs(args.log, sys.stdin)
+    except OSError as e:
+        raise SystemExit(f"artex-shield timeline: {e}")
+    print(f"artex-shield timeline: {len(log.events)} event(s) in {log.lines} line(s)", file=sys.stderr)
+    target = (args.target or "").strip()
+    if not target:
+        if args.json:
+            for c in log.campaigns().values():
+                print(json.dumps({"campaign": c.id, "members": c.members, "names": c.names}))
+        else:
+            for line in render_list(log):
+                print(line)
+        return 0
+    c = log.campaign(target)
+    if c is not None:
+        if args.json:
+            for member in c.members:
+                for entry in log.history(member):
+                    print(json.dumps(dict(entry.as_dict(), campaign=c.id), separators=(",", ":")))
+        else:
+            for line in render_campaign(log, c):
+                print(line)
+        return 0
+    key = client_key(target)
+    if not log.history(key):
+        print(f"artex-shield timeline: nothing about {target} in the log", file=sys.stderr)
+        return 1
+    if args.json:
+        for entry in log.history(key):
+            print(json.dumps(entry.as_dict(), separators=(",", ":")))
+    else:
+        for line in render_client(log, key):
+            print(line)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="artex-shield", description="Tools that go with artex-shield.")
     tools = ap.add_subparsers(dest="tool", required=True)
@@ -111,7 +157,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     for p in (serve, read):
         p.add_argument("--domain", help="the callback domain (default: ARTEX_SHIELD_CALLBACK_DOMAIN)")
         p.add_argument("--log", help="append events to this file instead of standard output")
+    tl = tools.add_parser("timeline", help="each client's history, and the campaigns that link clients, from the logs")
+    tl.add_argument("target", nargs="?", help="an address or a campaign (c-...); none lists the campaigns")
+    tl.add_argument("--log", action="append", required=True,
+                    help="an event log (repeat for more; .gz is read too; - for standard input)")
+    tl.add_argument("--json", action="store_true", help="one JSON object a line instead of text")
     args = ap.parse_args(argv)
+    if args.tool == "timeline":
+        return _timeline(args)
     return _serve(args) if args.what == "serve" else _read(args)
 
 

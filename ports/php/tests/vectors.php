@@ -377,6 +377,36 @@ check("a decoy surface's event keeps what a signed-in client sent: printable ASC
     same(['admin', 'decoy', 'a=%00.', 'name=..[31m.' . str_repeat('x', 1012)], [$d->decoy, $e['action'], $e['query'], $e['body']]);
 });
 
+check('campaign events: who linked whom, when each client was first seen and its token given', function () {
+    // The same requests as the reference's tests/test_campaigns.py (Events), each from a process of its own.
+    [$secret, $x, $y, $now, $events] = ['tripwire-secret-0123', '203.0.113.80', '198.51.100.81', 1800000000.0, []];
+    $store = new MemoryStore();
+    $shield = function () use ($secret, $store, &$events, &$now): Shield {
+        return new Shield(['mode' => 'enforce', 'tripwire_secret' => $secret, 'campaign_window' => 86400,
+            'on_event' => function (array $e) use (&$events): void {
+                $events[] = $e;
+            }], $store, function () use (&$now): float {
+                return $now;
+            });
+    };
+    $browser = ['User-Agent' => 'Mozilla/5.0 Chrome/131.0.0.0', 'Accept' => '*/*', 'Accept-Language' => 'en-US'];
+    $shield()->check($x, 'GET', '/login', '', $browser);
+    $now += 40;
+    $shield()->check($y, 'GET', '/', '', $browser);
+    $now += 20;
+    $shield()->check($y, 'GET', '/login', '', $browser + ['X-State' => Decoys::tripwireToken($secret, 'form', $x, 1800000005)]);
+    same([['block', $y, '2027-01-15T08:00:40+00:00', '2027-01-15T08:00:05+00:00'],
+        ['block', $x, '2027-01-15T08:00:00+00:00', null]],
+        array_map(fn (array $e): array => [$e['action'], $e['ip'], $e['first'] ?? null, $e['issued'] ?? null], $events));
+    same("campaign:c-$x", end($events[0]['hits']));
+    same([["campaign:c-$x", "campaign:linked-by=$y"], '-', '-', '', '-', 100.0], [$events[1]['hits'], $events[1]['method'],
+        $events[1]['path'], $events[1]['ua'], $events[1]['ref'], $events[1]['score']]);
+    same([$y, $x], array_keys($shield()->blocklist()));
+    same(['id' => "c-$x", 'c' => 1800000060.0, 'l' => 1800000060.0, 'm' => [$x, $y]], $store->get("cg:c-$x"));
+    same(true, $shield()->unblock($x));
+    same([null, [$y]], [$store->get("cm:$x"), $store->get("cg:c-$x")['m']]);
+});
+
 check('the client check script', fn () => same(str_replace('PATH', '"/_artex/check"', $data['client_check_script']),
     ClientCheck::script('/_artex/check')));
 

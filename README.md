@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -735,6 +735,64 @@ Everything that reaches the receiver or your DNS server is a request the client'
 
 From ArtexPot's `honeypots/pickled-backups/server.py`, `honeypots/stateful-form/server.py` and `honeypots/keyless-ops-repository/server.py`, checked at the same commit (ee772737b04e). In ArtexPot's billing SDK, code that runs on the agent's machine calls a listener back. Here nothing runs there: a name is text, and only what the client decides to send arrives.
 
+### Campaigns: one operator, many addresses
+
+Off unless you set `campaign_window` (seconds; 86400 is a good start), and it needs `tripwire_secret`. An agent's operator often runs several machines that share what each one finds. One reads the fake openapi.json, another uses its key, and a third posts a login form the second loaded. Every tripwire token says which client it was made for, so a token that comes back from another address links the two:
+
+- The address that sent it back is blocked for the tripwire, as before. Its event adds `campaign:<id>`.
+- The two addresses are put in one campaign. Its id is `c-<the address whose token first linked it>`.
+- Every other address in the campaign is blocked until the sender's block ends. Each one gets a `block` event with `campaign:<id>` and `campaign:linked-by=<the sender>`.
+- Two campaigns merge when an address in one sends back a token made for an address in the other. The older campaign keeps its name, and the event adds `campaign:merged=<the other>`.
+
+Only a token given within `campaign_window` links anyone. A campaign holds up to 64 addresses, and it is forgotten `campaign_window` after its last link. Allowlisted addresses are never linked. A request a web page made the browser send never links anyone either, nor does a client already blocked in enforce mode (unless a decoy surface answers it). `unblock()` takes the address out of its campaign. If the address a token was given to is shared (a carrier-grade NAT, an office's proxy, a VPN exit), everyone behind it is blocked with the campaign. That is why it is off by default, and why the window should be no longer than you need.
+
+Every event about a client carries `first`, the time of its first request (while its track is held). An event for a request that presented a tripwire token also carries `issued`, when that token was given.
+
+`artex-shield timeline` reads the logs back. It reads any port's events, whatever surrounds each line (a Python logger's prefix, PHP's error log, nginx's error log), gzipped rotations too, and the callback receiver's log. It only reads files and never connects anywhere.
+
+```sh
+artex-shield timeline --log /var/log/artex-shield.log                                # the campaigns found
+artex-shield timeline --log shield.log --log callbacks.jsonl 203.0.113.36            # one client's history
+artex-shield timeline --log shield.log --log shield.log.1.gz c-203.0.113.35          # a campaign
+artex-shield timeline --log shield.log --json c-203.0.113.35                         # one JSON object a line
+```
+
+A client's history is in order: its first request, the signals it scored, the lures and tripwire tokens it sent and where each was planted and for whom, callbacks, throttles and blocks, and what other clients did with what it was given. A campaign shows how its addresses were linked, then each address's history. The log can link more than the shield did: tokens and callback names (over HTTP, HTTPS or TLS) link the client a token was made for to whoever used it, even with `campaign_window` off. A DNS lookup comes from a resolver, so it is shown in the history of the client the name was made for and links nobody. From `examples/simulate.py`:
+
+```
+campaign c-203.0.113.35: 3 addresses, 2027-01-15T12:10:48+00:00 to 2027-01-15T12:13:36+00:00
+  203.0.113.35, 203.0.113.36, 203.0.113.37
+
+links
+  2027-01-15T12:11:36+00:00  203.0.113.36 sent back the openapi token given to 203.0.113.35
+  2027-01-15T12:13:36+00:00  203.0.113.37 sent back the form token given to 203.0.113.36
+
+203.0.113.35
+  2027-01-15T12:10:48+00:00  first request
+  2027-01-15T12:11:36+00:00  its openapi token, given 2027-01-15T12:10:51+00:00, was sent back by 203.0.113.36
+  2027-01-15T12:11:36+00:00  blocked with campaign c-203.0.113.35, linked by 203.0.113.36
+
+203.0.113.36
+  2027-01-15T12:11:31+00:00  first request
+  2027-01-15T12:11:36+00:00  blocked, score 100.0  GET /api/items
+                             tripwire token from openapi, given to 203.0.113.35 at 2027-01-15T12:10:51+00:00, sent in a header
+                             campaign c-203.0.113.35
+...
+```
+
+Turning it on, per kind of site (with the tripwire or the decoy surfaces on):
+
+- **A Python app**: `Config(tripwire_secret=..., campaign_window=86400, ...)`.
+- **artex-shield-proxy**: `campaign_window = 86400` under `[shield]` (`ARTEX_SHIELD_CAMPAIGN_WINDOW`).
+- **WordPress**: tick "Campaigns" in Settings → ARTEX Shield (a day's window).
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_CAMPAIGN_WINDOW=86400`.
+- **OpenResty**: `campaign_window` (`ARTEX_SHIELD_CAMPAIGN_WINDOW` in `artex_settings.lua`; `examples/nginx.conf` passes it on with an `env` line). Campaigns are kept in the tracks dict, so every worker sees them.
+- **Node**: `campaignWindow: 86400`, with `tripwireSecret`.
+
+Linking and blocking happen on your own server, from requests clients chose to send. The timeline only reads your logs. Nothing is sent to any of the addresses.
+
+From ArtexPot's `docs/real-artex.md` (`c2ctl timeline <canary>`, everything its server saw for one canary) and `docs/porting.md` (one token per trigger point, so the timeline says which one fired), checked at the same commit (ee772737b04e). ArtexPot gets its timeline from a session its code opens on the agent's machine. Here a timeline is built from your own logs only.
+
 ## Authorised assessments
 
 ```python
@@ -761,6 +819,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Lure (a honeytoken planted in one place: `lure:<place>` names it) | 0, with the honeytoken's block | every hit |
 | Tripwire token (from a client's hidden field, the fake openapi.json or a decoy surface, `tripwire_secret`, off by default) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
 | Where the tripwire token was planted (`tripwire:form`, `tripwire:openapi`, `tripwire:admin`, `tripwire:api`, `tripwire:backup`) and, when another client sends it, whom it was made for (`tripwire:issued-to=<client>`) | 0, with the tripwire's block | every hit |
+| With `campaign_window` set (off by default), a tripwire token made for another client: the campaign it links (`campaign:<id>`, and `campaign:merged=<id>` when two merge) | 0, with the tripwire's block; every other address in the campaign is blocked too (see "Campaigns") | every hit |
 | Repository dumper: two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within `git_dumper_window` (off by default) | 100 | once per window |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
@@ -888,12 +947,13 @@ src/artex_shield/
   decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the fake
                   openapi.json, the decoy surfaces, callback names, and snippets to plant them
   callbacks.py    the callback receiver and the DNS query-log reader
+  timeline.py     each client's history and the campaigns, read back from the event logs
   cli.py          artex-shield, the command that runs them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            518 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            558 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

@@ -35,6 +35,10 @@
 --                                   openapi.json and the decoy configs then name hosts under it, one per
 --                                   client; needs ARTEX_SHIELD_TRIPWIRE_SECRET. See "Callback names" in the
 --                                   main README for the receiver and the DNS log
+--   ARTEX_SHIELD_CAMPAIGN_WINDOW    seconds (86400 is reasonable): a tripwire token given to one client that
+--                                   comes back from another address within it links the two into one
+--                                   campaign, and every address in it is blocked; needs
+--                                   ARTEX_SHIELD_TRIPWIRE_SECRET. Unset or 0: off
 --   ARTEX_SHIELD_CLIENT_CHECK       1 to turn on the client check
 --   ARTEX_SHIELD_ADMIN_TOKEN        16 characters or more: the admin location then asks for it
 
@@ -80,6 +84,11 @@ function _M.from_env()
     local window = set("ARTEX_SHIELD_GIT_DUMPER_WINDOW")
     if window then
         settings.git_dumper_window = tonumber(window) or error("ARTEX_SHIELD_GIT_DUMPER_WINDOW: seconds, not " .. window, 0)
+    end
+    local campaigns = set("ARTEX_SHIELD_CAMPAIGN_WINDOW")
+    if campaigns then
+        settings.campaign_window = tonumber(campaigns)
+            or error("ARTEX_SHIELD_CAMPAIGN_WINDOW: seconds, not " .. campaigns, 0)
     end
     if on("ARTEX_SHIELD_CLIENT_CHECK") then
         settings.client_check = true

@@ -1071,6 +1071,34 @@ class CallbackNames(ProxyTest):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
 
 
+class Campaigns(ProxyTest):
+    SECRET = "tripwire-secret-0123"
+    config = {"mode": "enforce", "tripwire_secret": SECRET, "tripwire_openapi_paths": ["/openapi.json"],
+              "campaign_window": 86400, "trusted_proxies": ["127.0.0.0/8"]}
+
+    async def test_a_key_read_by_one_address_and_used_from_another_blocks_both(self):
+        reader, user = b"X-Forwarded-For: 203.0.113.7\r\n", b"X-Forwarded-For: 198.51.100.9\r\n"
+        r = await self.fetch(get("/openapi.json", extra=reader))
+        key = re.search(rb'"api_key":"(svc_[0-9a-f]{44})"', r.body).group(1)
+        self.assertEqual((await self.fetch(get("/", extra=reader))).status, 200)
+        r = await self.fetch(get("/api/internal/users", extra=user + b"X-API-Key: " + key + b"\r\n"))
+        self.assertEqual(r.status, 403)
+        self.assertEqual(self.decisions[-1][4].hits[-1], "campaign:c-203.0.113.7")
+        self.assertEqual((await self.fetch(get("/", extra=reader))).status, 403)
+        self.assertEqual(set(self.shield.blocklist()), {"203.0.113.7", "198.51.100.9"})
+        self.assertEqual(len(self.origin.seen), 1)
+
+    def test_the_setting(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertEqual(load_settings(env=env).shield.campaign_window, 0)
+        s = load_settings(env=dict(env, ARTEX_SHIELD_TRIPWIRE_SECRET=self.SECRET,
+                                   ARTEX_SHIELD_CAMPAIGN_WINDOW="86400")).shield
+        self.assertEqual(s.campaign_window, 86400.0)
+        for bad in ({"ARTEX_SHIELD_CAMPAIGN_WINDOW": "86400"},
+                    {"ARTEX_SHIELD_TRIPWIRE_SECRET": self.SECRET, "ARTEX_SHIELD_CAMPAIGN_WINDOW": "-1"}):
+            self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
 class ClientCheck(ProxyTest):
     config = {"mode": "enforce", "client_check": True, "client_check_secret": "s", "client_check_grace": 0,
               "trusted_proxies": ["127.0.0.0/8"]}

@@ -130,6 +130,16 @@ const DEFAULTS = {
   // log links whoever reaches one back to that client. Letters are lower-cased
   // and trailing dots dropped. Needs tripwireSecret.
   callbackDomain: "",
+  // Campaign linking, off unless set: a number of seconds. A tripwire token
+  // given to one client that comes back from another address within this long
+  // of being given puts both in one campaign, and every address in it is
+  // blocked, as long as the one that presented it. Campaigns merge when an
+  // address in one presents a token of an address in another; the older one
+  // keeps its name, c-<the address whose token first linked it>. Up to 64
+  // addresses a campaign; one is kept until this long after its last link.
+  // Allowlisted addresses are never linked, nor is a request a page induced.
+  // Needs tripwireSecret; 86400 is a reasonable setting.
+  campaignWindow: 0,
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -170,6 +180,7 @@ function makeConfig(options = {}) {
   }
   if (!(c.openingProbeWindow >= 0)) throw new Error("openingProbeWindow must be 0 (off) or positive");
   if (!(c.gitDumperWindow >= 0)) throw new Error("gitDumperWindow must be 0 (off) or positive");
+  if (!(c.campaignWindow >= 0)) throw new Error("campaignWindow must be 0 (off) or positive");
   if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
     "methodMatrixWindow", "paramGuessWindow"]) {
@@ -211,6 +222,9 @@ function makeConfig(options = {}) {
   c.callbackDomain = callbackDomain(c.callbackDomain);
   if (c.callbackDomain && !c.tripwireSecret) {
     throw new Error("callbackDomain needs tripwireSecret: the names it makes hold tripwire tokens");
+  }
+  if (c.campaignWindow && !c.tripwireSecret) {
+    throw new Error("campaignWindow needs tripwireSecret: campaigns are linked by tripwire tokens");
   }
   c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {

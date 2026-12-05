@@ -119,6 +119,16 @@ local DEFAULTS = {
     -- which links it back to that client. Letters are lower-cased and
     -- trailing dots dropped. Needs tripwire_secret.
     callback_domain = "",
+    -- Campaign linking, off unless set: a number of seconds. A tripwire token
+    -- given to one client that comes back from another address within this
+    -- long of being given puts both in one campaign, and every address in it
+    -- is blocked, as long as the one that presented it. Campaigns merge when
+    -- an address in one presents a token of an address in another; the older
+    -- one keeps its name, c-<the address whose token first linked it>. Up to
+    -- 64 addresses a campaign; one is kept until this long after its last
+    -- link. Allowlisted addresses are never linked, nor is a request a page
+    -- induced. Needs tripwire_secret; 86400 is a reasonable setting.
+    campaign_window = 0,
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
 -- wiring, not behaviour: called with each event table. git_decoy_secret: an
@@ -138,7 +148,7 @@ local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max
     "enum_window", "rate_window", "cadence_min_mean", "cadence_max_mean", "cadence_max_cv", "slow_enum_window",
     "slow_enum_points", "wordlist_window", "method_matrix_window",
     "param_guess_window", "opening_probe_window", "client_check_grace", "client_check_ttl", "client_check_points",
-    "strike_memory", "git_dumper_window"}
+    "strike_memory", "git_dumper_window", "campaign_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
     "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
     "honeytoken_body_limit", "max_strike_memory"}
@@ -280,6 +290,9 @@ function _M.make(options)
     if not (c.git_dumper_window >= 0) then
         fail("git_dumper_window must be 0 (off) or positive")
     end
+    if not (c.campaign_window >= 0) then
+        fail("campaign_window must be 0 (off) or positive")
+    end
     if not (c.strike_memory >= 0) then
         fail("strike_memory must be 0 or more")
     end
@@ -361,6 +374,9 @@ function _M.make(options)
     c.callback_domain = domain
     if domain ~= "" and (wire == nil or wire == "") then
         fail("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
+    end
+    if c.campaign_window ~= 0 and (wire == nil or wire == "") then
+        fail("campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens")
     end
     local tokens = c.honeytokens
     if type(tokens) == "string" then

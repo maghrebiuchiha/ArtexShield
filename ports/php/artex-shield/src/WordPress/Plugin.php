@@ -40,6 +40,8 @@ final class Plugin
         'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
         'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
+        'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
+                                        // the two for a day, and every address linked is blocked
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -131,6 +133,9 @@ final class Plugin
             }
             if (($s['tripwire'] || $s['decoy_surfaces']) && (string) $s['callback_domain'] !== '') {
                 $options['callback_domain'] = (string) $s['callback_domain'];
+            }
+            if (($s['tripwire'] || $s['decoy_surfaces']) && $s['campaigns']) {
+                $options['campaign_window'] = 86400.0;
             }
             if ($s['client_check']) {
                 $options['client_check'] = true;

@@ -15,7 +15,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   hosts `<token>.<domain>` of the client's own), and snippets to plant them
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/callbacks.py` - the callback receiver (logs requests to the callback names, answers 204, connects
-  nowhere) and the DNS query-log reader; `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read` command
+  nowhere) and the DNS query-log reader; `src/artex_shield/timeline.py` - each client's history and the campaigns, read
+  back from the event logs; `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read` and `timeline` commands
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
   `examples/wordpress/` (compose file and CI smoke test), `examples/proxy.toml`
@@ -29,6 +30,9 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   credential, what the events record, and the WSGI and ASGI adapters (the proxy's part is in `tests/test_proxy.py`)
 - `tests/test_callbacks.py` - callback names: the setting, where the decoys name hosts, the receiver over HTTP and
   TLS on 127.0.0.1, DNS query logs, and the command
+- `tests/test_campaigns.py` - campaign linking (`campaign_window`): who is linked, merges, blocking every address in a
+  campaign, and the events' `first` and `issued`
+- `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them

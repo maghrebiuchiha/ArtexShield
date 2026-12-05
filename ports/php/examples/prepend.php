@@ -96,6 +96,13 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         if (isset($settings['tripwire_secret']) && $env('CALLBACK_DOMAIN') !== '') {
             $settings['callback_domain'] = $env('CALLBACK_DOMAIN');
         }
+        // Campaign linking, off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is a number of
+        // seconds (86400 is reasonable), with the tripwire or the decoy surfaces on: a
+        // token given to one address and sent back from another within that long
+        // links the two, and every address linked is blocked.
+        if (isset($settings['tripwire_secret']) && $env('CAMPAIGN_WINDOW') !== '') {
+            $settings['campaign_window'] = is_numeric($env('CAMPAIGN_WINDOW')) ? (float) $env('CAMPAIGN_WINDOW') : -1.0;
+        }
     }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and

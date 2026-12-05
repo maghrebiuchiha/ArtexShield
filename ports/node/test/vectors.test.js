@@ -279,6 +279,34 @@ test("a decoy surface's event keeps what a signed-in client sent: printable ASCI
   assert.deepStrictEqual([d.decoy, e.action, e.query, e.body], ["admin", "decoy", "a=%00.", `name=..[31m.${"x".repeat(1012)}`]);
 });
 
+test("campaign events: who linked whom, when each client was first seen and its token given", () => {
+  // The same requests as the reference's tests/test_campaigns.py (Events).
+  const secret = "tripwire-secret-0123";
+  const [x, y] = ["203.0.113.80", "198.51.100.81"];
+  const browser = { "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0", Accept: "*/*", "Accept-Language": "en-US" };
+  const events = [];
+  let now = data.t0;
+  const s = new Shield({ mode: "enforce", tripwireSecret: secret, campaignWindow: 86400, logger: null,
+    onEvent: (e) => events.push(e) }, () => now);
+  s.check(x, "GET", "/login", "", browser);
+  now += 40;
+  s.check(y, "GET", "/", "", browser);
+  now += 20;
+  s.check(y, "GET", "/login", "", { ...browser, "X-State": tripwireToken(secret, "form", x, data.t0 + 5) });
+  assert.deepStrictEqual(events.map((e) => [e.action, e.ip, e.first, e.issued]), [
+    ["block", y, "2027-01-15T08:00:40+00:00", "2027-01-15T08:00:05+00:00"],
+    ["block", x, "2027-01-15T08:00:00+00:00", undefined]]);
+  assert.deepStrictEqual(events[0].hits.at(-1), `campaign:c-${x}`);
+  assert.deepStrictEqual([events[1].hits, events[1].method, events[1].path, events[1].ua, events[1].ref, events[1].score],
+    [[`campaign:c-${x}`, `campaign:linked-by=${y}`], "-", "-", "", "-", 100]);
+  now += 1;
+  s.check("192.0.2.82", "GET", "/", "", { ...browser, "X-State": tripwireToken(secret, "form", "192.0.2.83", now) });
+  assert.deepStrictEqual([events.at(-1).ip, "first" in events.at(-1)], ["192.0.2.83", false]);   // never seen
+  assert.strictEqual(s.unblock(x), true);
+  assert.deepStrictEqual(s.campaigns.get(`c-${x}`).members, [y]);
+  assert.strictEqual(s.campaignOf.has(x), false);
+});
+
 test("every pattern reads the probe texts as Python does", () => {
   const S = require("../lib/signatures");
   const table = {};

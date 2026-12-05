@@ -237,12 +237,13 @@ jobs:
           ARTEX_SHIELD_CLOUD_IGNORE_HOSTS: s3.media.example
           ARTEX_SHIELD_DECOY_SURFACES: admin,api,backup
           ARTEX_SHIELD_CALLBACK_DOMAIN: cb.example.net
+          ARTEX_SHIELD_CAMPAIGN_WINDOW: "86400"
         run: |
           docker run -d --name static -p 8085:8080 -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET \
             -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 -e ARTEX_SHIELD_ARTIFACT_PROBES -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES \
             -e ARTEX_SHIELD_TRIPWIRE_SECRET -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS \
             -e ARTEX_SHIELD_CLOUD_PROBES -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS -e ARTEX_SHIELD_DECOY_SURFACES \
-            -e ARTEX_SHIELD_CALLBACK_DOMAIN \
+            -e ARTEX_SHIELD_CALLBACK_DOMAIN -e ARTEX_SHIELD_CAMPAIGN_WINDOW \
             -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
             -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
             -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \

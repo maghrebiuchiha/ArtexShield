@@ -353,6 +353,32 @@ check('callback names: off unless ARTEX_SHIELD_CALLBACK_DOMAIN names a domain; t
         'and says why');
 });
 
+check('campaigns: off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is set; on, a token from another address blocks both', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32', 'TRIPWIRE' => '1'];
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    $agent = static function (int $port, string $reader, string $user) use ($post): void {
+        [, , $page] = http($port, 'GET', '/login', from($reader));
+        truthy(preg_match('~value="([0-9a-f]{44})"~', $page, $m) === 1, $page);
+        same(403, http($port, 'POST', '/login', from($user, $post), "user=ann&__state=$m[1]")[0], 'the replay is blocked');
+    };
+    [$port] = server('campaigns-off', $env, true);
+    $agent($port, '203.0.113.140', '203.0.113.141');
+    same(200, http($port, 'GET', '/', from('203.0.113.140'))[0], 'off: the reader is not');
+    [$port, $site, $errors] = server('campaigns-on', $env + ['CAMPAIGN_WINDOW' => '86400'], true);
+    $agent($port, '203.0.113.142', '203.0.113.143');
+    same([403, 1], [http($port, 'GET', '/', from('203.0.113.142'))[0], served($site, '203.0.113.142')],
+        'on: the reader is blocked too, by another process; the site served it the login page alone');
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    foreach (['"campaign:c-203.0.113.142"', '"campaign:linked-by=203.0.113.143"', '"issued":"', '"first":"'] as $text) {
+        truthy(str_contains($log, $text), "$text in the log");
+    }
+    [$port, , $errors] = server('campaigns-bad', $env + ['CAMPAIGN_WINDOW' => 'a day'], true);
+    same(200, http($port, 'GET', '/', BROWSER)[0], 'a bad window leaves the site up');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), 'campaign_window must be 0 (off) or positive'), 'and says why');
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);

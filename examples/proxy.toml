@@ -41,6 +41,8 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 #                                   # backups at /admin, /api/internal, /backup instead of the 403; needs tripwire_secret
 # callback_domain = "cb.example.com"   # the fake openapi.json and the surfaces' configs name hosts <token>.<this>;
 #                                   # point it at `artex-shield callbacks serve`; needs tripwire_secret
+# campaign_window = 86400           # a tripwire token given to one address and sent from another within this
+#                                   # many seconds links them, and every address linked is blocked; needs tripwire_secret
 # client_check = true               # the optional client-side check; put its tag on every page
 # client_check_secret = "..."
 # trusted_proxies = ["10.0.0.0/8"]  # your TLS terminator or load balancer, if any
