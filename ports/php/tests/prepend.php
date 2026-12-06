@@ -379,6 +379,33 @@ check('campaigns: off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is set; on, a token fr
     truthy(str_contains((string) @file_get_contents($errors), 'campaign_window must be 0 (off) or positive'), 'and says why');
 });
 
+check('a tamper-evident log: off unless ARTEX_SHIELD_EVENT_CHAIN is on; on, one chain, keyed with its secret', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];
+    $lines = static function (array $settings, string $name) use ($env, $scanner): array {
+        [$port, , $errors] = server($name, $env + $settings);
+        foreach (['203.0.113.170', '203.0.113.171', '2001:db8::172'] as $ip) {
+            same(403, http($port, 'GET', '/', from($ip, $scanner))[0]);
+        }
+        usleep(100000);
+        preg_match_all('~artex-shield: (\{.*\})$~m', (string) @file_get_contents($errors), $m);
+        return $m[1];
+    };
+    same(false, isset(json_decode($lines([], 'chain-off')[0], true)['chain']));
+    foreach (['' => 'chain-on', 'chain-key' => 'chain-keyed'] as $secret => $name) {
+        $chained = $lines(['EVENT_CHAIN' => '1', 'EVENT_CHAIN_SECRET' => $secret], $name);
+        same(3, count($chained));
+        $prev = ArtexShield\Chain::ZERO;
+        foreach ($chained as $k => $line) {
+            $e = json_decode($line, true);
+            same([$k, $prev], [$e['seq'], $e['prev']]);
+            $prev = ArtexShield\Chain::link($line, $secret);
+        }
+    }
+    [$port, , $errors] = server('chain-bad', $env + ['EVENT_CHAIN_SECRET' => 'chain-key']);
+    same(200, http($port, 'GET', '/', BROWSER)[0], 'a secret without the chain is simply not used');
+});
+
 check('monitor mode, the default, stops nothing', function () {
     [$port, $site] = server('monitor', ['TRUSTED_PROXIES' => '127.0.0.1/32']);
     same(200, http($port, 'GET', '/', from('203.0.113.50', ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);

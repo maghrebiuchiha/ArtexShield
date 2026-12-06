@@ -129,6 +129,17 @@ local DEFAULTS = {
     -- link. Allowlisted addresses are never linked, nor is a request a page
     -- induced. Needs tripwire_secret; 86400 is a reasonable setting.
     campaign_window = 0,
+    -- A tamper-evident event log, off unless set: each event also carries
+    -- chain (this worker's chain, 16 hex digits), seq (its place in it) and
+    -- prev (the SHA-256 of the event line before it, all zeros for the first),
+    -- so changing, adding or taking out a line breaks the chain from there.
+    -- `artex-shield verify-log` (the Python package) checks it. With
+    -- event_chain_secret, prev is an HMAC-SHA256 under that secret instead,
+    -- which only its holder can make or check. Each worker has a chain of its
+    -- own; with on_event, the hook gets the event and its line, to write as it
+    -- is.
+    event_chain = false,
+    event_chain_secret = "",
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
 -- wiring, not behaviour: called with each event table. git_decoy_secret: an
@@ -378,6 +389,12 @@ function _M.make(options)
     if c.campaign_window ~= 0 and (wire == nil or wire == "") then
         fail("campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens")
     end
+    if type(c.event_chain_secret) ~= "string" then
+        fail("event_chain_secret must be a string")
+    end
+    if c.event_chain_secret ~= "" and c.event_chain ~= true then
+        fail("event_chain_secret needs event_chain")
+    end
     local tokens = c.honeytokens
     if type(tokens) == "string" then
         fail("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
@@ -462,7 +479,7 @@ function _M.make(options)
             ["end"] = seconds(e["end"])}
     end
     c.engagements = engagements
-    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes"}) do
+    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

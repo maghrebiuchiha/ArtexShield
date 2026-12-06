@@ -7,6 +7,7 @@ import asyncio
 import base64
 import hashlib
 import ipaddress
+import io
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ import artex_shield
 from artex_shield import (GIT_DECOY_PLACES, Config, Shield, debug_build_html, debug_build_js, lure_config, lure_html,
                           lure_js, lure_robots, lure_tokens, make_debug_build, make_git_decoy, make_honeytokens,
                           make_lures, read_tripwire)
+from artex_shield.evidence import scan
 from artex_shield.proxy import Proxy, Settings, _connection_cap, _host_port, load_settings, main
 
 from test_git_decoy import FILES as GIT_FILES, GIT, git, tree_entries
@@ -1097,6 +1099,39 @@ class Campaigns(ProxyTest):
         for bad in ({"ARTEX_SHIELD_CAMPAIGN_WINDOW": "86400"},
                     {"ARTEX_SHIELD_TRIPWIRE_SECRET": self.SECRET, "ARTEX_SHIELD_CAMPAIGN_WINDOW": "-1"}):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
+class EventChain(ProxyTest):
+    """The proxy's events, logged with event_chain, link up (tests/test_evidence.py)."""
+    config = {"mode": "enforce", "event_chain": True, "trusted_proxies": ["127.0.0.0/8"],
+              "logger": "artex_shield_proxy_chain"}
+
+    async def test_the_logged_lines_link(self):
+        lines = []
+        handler = logging.Handler()
+        handler.emit = lambda record: lines.append("WARNING:artex_shield:" + record.getMessage())
+        logger = logging.getLogger(self.config["logger"])
+        logger.addHandler(handler)
+        logger.propagate = False
+        try:
+            for ip in ("203.0.113.7", "198.51.100.9", "2001:db8::9"):
+                r = await self.fetch(b"GET / HTTP/1.1\r\nHost: shop.example\r\n" + SCANNER
+                                     + b"X-Forwarded-For: " + ip.encode() + b"\r\n\r\n")
+                self.assertEqual(r.status, 403)
+        finally:
+            logger.removeHandler(handler)
+        self.assertEqual(len(lines), 3)
+        s = scan(["-"], io.StringIO("".join(line + "\n" for line in lines)))
+        verdict = s.checker.verdict()
+        self.assertTrue(verdict.intact())
+        self.assertEqual([c.events for c in verdict.chains.values()], [3])
+
+    def test_the_setting(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertFalse(load_settings(env=env).shield.event_chain)
+        s = load_settings(env=dict(env, ARTEX_SHIELD_EVENT_CHAIN="1", ARTEX_SHIELD_EVENT_CHAIN_SECRET="k")).shield
+        self.assertEqual((s.event_chain, s.event_chain_secret), (True, "k"))
+        self.assertRaises(ValueError, load_settings, env=dict(env, ARTEX_SHIELD_EVENT_CHAIN_SECRET="k"))
 
 
 class ClientCheck(ProxyTest):

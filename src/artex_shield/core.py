@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
+from .chain import Chain
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
                      callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
                      tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
@@ -308,6 +309,15 @@ class Config:
     # Allowlisted addresses are never linked, nor is a request a page induced.
     # Needs tripwire_secret; 86400 is a reasonable setting.
     campaign_window: float = 0.0
+    # A tamper-evident event log, off unless set: each event also carries
+    # chain (this process's chain, 16 hex digits), seq (its place in it) and
+    # prev (the SHA-256 of the event line before it, all zeros for the first),
+    # so changing, adding or taking out a line breaks the chain from there.
+    # `artex-shield verify-log` checks it. With event_chain_secret, prev is an
+    # HMAC-SHA256 under that secret instead, which only its holder can make
+    # or check. Each process has a chain of its own.
+    event_chain: bool = False
+    event_chain_secret: str = ""
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
@@ -369,6 +379,8 @@ class Config:
             raise ValueError("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
         if self.campaign_window and not self.tripwire_secret:
             raise ValueError("campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens")
+        if self.event_chain_secret and not self.event_chain:
+            raise ValueError("event_chain_secret needs event_chain")
         if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
             for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
                 self.lure_tokens.setdefault(token, place)
@@ -544,6 +556,7 @@ class Shield:
         self._surfaces = tuple((name, SURFACE_PATHS[name]) for name in SURFACES if name in self.cfg.decoy_surfaces)
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
         self._unidentified_warned: Optional[float] = None
+        self._chain: Optional[Chain] = Chain(self.cfg.event_chain_secret) if self.cfg.event_chain else None
 
     # ---- lock and delivery ----------------------------------------------
     @contextmanager
@@ -566,7 +579,10 @@ class Shield:
         events, local.events = getattr(local, "events", None), None
         forget, local.export = getattr(local, "export", None), None
         for event in events or ():
-            self.log.warning(json.dumps(event, separators=(",", ":")))
+            if self._chain is not None:             # sealed and written one at a time, in order
+                self._chain.write(event, self.log.warning)
+            else:
+                self.log.warning(json.dumps(event, separators=(",", ":")))
             if self.cfg.on_event:
                 try:
                     self.cfg.on_event(event)

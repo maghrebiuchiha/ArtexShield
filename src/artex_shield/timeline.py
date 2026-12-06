@@ -59,23 +59,30 @@ def _time(value: object) -> Optional[float]:
     return dt.timestamp()
 
 
-def event_in(line: str) -> Optional[dict]:
-    """The shield event written in `line`, or None: the first JSON object in
-    it with a time, an action and an address."""
+def event_span(line: str) -> Optional[Tuple[dict, str]]:
+    """The shield event written in `line` and its JSON text exactly as it is
+    there, or None: the first JSON object in it with a time, an action and an
+    address."""
     line = line[:MAX_LINE]
     start = line.find("{")
     for _ in range(_TRIES):
         if start < 0:
             return None
         try:
-            obj, _end = _DECODER.raw_decode(line, start)
+            obj, end = _DECODER.raw_decode(line, start)
         except ValueError:
             obj = None
         if (isinstance(obj, dict) and isinstance(obj.get("action"), str) and isinstance(obj.get("ip"), str)
                 and _time(obj.get("ts")) is not None):
-            return obj
+            return obj, line[start:end]
         start = line.find("{", start + 1)
     return None
+
+
+def event_in(line: str) -> Optional[dict]:
+    """The shield event written in `line`, or None (see event_span())."""
+    found = event_span(line)
+    return found[0] if found else None
 
 
 def client_key(ip: str) -> str:
@@ -143,22 +150,30 @@ class Log:
 
     def __init__(self) -> None:
         self.events: List[Tuple[float, dict]] = []
+        self.sources: List[Tuple[str, int, str]] = []     # each event's file, line number and JSON text
         self.lines = 0
         self._parent: Dict[str, str] = {}
         self._built: Optional[Dict[str, Campaign]] = None
 
-    def read(self, lines: Iterable[str]) -> int:
-        """Take in the events in `lines`; returns how many."""
+    def read(self, lines: Iterable[str], name: str = "") -> int:
+        """Take in the events in `lines` (from the file `name`); returns how many."""
         found = 0
-        for line in lines:
+        for number, line in enumerate(lines, 1):
             self.lines += 1
-            e = event_in(line)
-            if e is None or e.get("action") == "unidentified":     # no one client
-                continue
-            self.events.append((_time(e["ts"]), e))
-            found += 1
-        self._built = None
+            span = event_span(line)
+            if span is not None and self.add(span[0], (name, number, span[1])):
+                found += 1
         return found
+
+    def add(self, e: dict, source: Tuple[str, int, str] = ("", 0, "")) -> bool:
+        """Take in one event read from `source` (file, line number, its JSON
+        text); False for one about no one client."""
+        if e.get("action") == "unidentified":
+            return False
+        self.events.append((_time(e["ts"]), e))
+        self.sources.append(source)
+        self._built = None
+        return True
 
     # ---- campaigns ---------------------------------------------------------
     def _find(self, node: str) -> str:
@@ -379,10 +394,10 @@ def read_logs(paths: Iterable[str], stdin: Optional[TextIO] = None) -> Log:
     log = Log()
     for path in paths:
         if path == "-":
-            log.read(stdin or iter(()))
+            log.read(stdin or iter(()), "-")
             continue
         with open_log(path) as f:
-            log.read(f)
+            log.read(f, path)
     return log
 
 

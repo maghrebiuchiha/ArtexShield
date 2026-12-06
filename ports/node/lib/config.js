@@ -140,6 +140,15 @@ const DEFAULTS = {
   // Allowlisted addresses are never linked, nor is a request a page induced.
   // Needs tripwireSecret; 86400 is a reasonable setting.
   campaignWindow: 0,
+  // A tamper-evident event log, off unless set: each event also carries chain
+  // (this process's chain, 16 hex digits), seq (its place in it) and prev (the
+  // SHA-256 of the event line before it, all zeros for the first), so changing,
+  // adding or taking out a line breaks the chain from there. `artex-shield
+  // verify-log` (the Python package) checks it. With eventChainSecret, prev is
+  // an HMAC-SHA256 under that secret instead, which only its holder can make or
+  // check. Each process has a chain of its own.
+  eventChain: false,
+  eventChainSecret: "",
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -226,6 +235,7 @@ function makeConfig(options = {}) {
   if (c.campaignWindow && !c.tripwireSecret) {
     throw new Error("campaignWindow needs tripwireSecret: campaigns are linked by tripwire tokens");
   }
+  if (c.eventChainSecret && !c.eventChain) throw new Error("eventChainSecret needs eventChain");
   c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {
     if (py.cpLength(token) < 12 || py.hasSpace(token)) {

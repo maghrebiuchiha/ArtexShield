@@ -12,6 +12,7 @@
 const { Shield, Decision } = require("./shield");
 const { makeConfig, DEFAULTS } = require("./config");
 const decoys = require("./decoys");
+const chain = require("./chain");
 const clientCheck = require("./clientCheck");
 const { artexShield, handler, upgradeGuard } = require("./middleware");
 
@@ -32,6 +33,6 @@ module.exports = {
   GIT_DECOY_PLACES: decoys.GIT_DECOY_PLACES, makeGitDecoy: decoys.makeGitDecoy,
   TRIPWIRE_PLACES: decoys.TRIPWIRE_PLACES, tripwireToken: decoys.tripwireToken, readTripwire: decoys.readTripwire,
   tripwireField: decoys.tripwireField, tripwireOpenapi: decoys.tripwireOpenapi, SURFACES: decoys.SURFACES,
-  callbackDomain: decoys.callbackDomain,
+  callbackDomain: decoys.callbackDomain, chainLink: chain.link,
   clientCheckTag, clientCheckScript: clientCheck.script,
 };

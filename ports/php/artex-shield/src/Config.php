@@ -144,6 +144,17 @@ final class Config
         // linked, nor is a request a page induced. Needs tripwire_secret; 86400
         // is a reasonable setting.
         'campaign_window' => 0.0,
+        // A tamper-evident event log, off unless set: each event also carries
+        // chain (16 hex digits), seq (its place in it) and prev (the SHA-256 of
+        // the event line before it, all zeros for the first), so changing,
+        // adding or taking out a line breaks the chain from there.
+        // `artex-shield verify-log` (the Python package) checks it. With
+        // event_chain_secret, prev is an HMAC-SHA256 under that secret instead,
+        // which only its holder can make or check. One chain for every PHP
+        // worker sharing the store; on_event is then called with the event and
+        // its line, which it must write as it is.
+        'event_chain' => false,
+        'event_chain_secret' => '',
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
@@ -267,6 +278,12 @@ final class Config
         }
         if ($c['campaign_window'] && ($tripwire === null || $tripwire === '')) {
             throw new \InvalidArgumentException('campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens');
+        }
+        if (!is_bool($c['event_chain']) || !is_string($c['event_chain_secret'])) {
+            throw new \InvalidArgumentException('event_chain must be true or false, and event_chain_secret a string');
+        }
+        if ($c['event_chain_secret'] !== '' && !$c['event_chain']) {
+            throw new \InvalidArgumentException('event_chain_secret needs event_chain');
         }
         $c['honeytokens'] = array_values(array_unique(array_map('strval',
             array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));

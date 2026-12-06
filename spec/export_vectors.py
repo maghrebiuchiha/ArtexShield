@@ -43,6 +43,7 @@ from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, callbac
                           make_debug_build, make_git_decoy, make_honeytokens, make_lures, read_tripwire,
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 from artex_shield import client_check, signatures  # noqa: E402
+from artex_shield.chain import ZERO, Chain, link  # noqa: E402
 from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac  # noqa: E402
 
 T0 = 1_800_000_000.0
@@ -648,6 +649,22 @@ def tripwires() -> Dict[str, Any]:
             "shield": {"config": _config(config), "at": 12.5, "fields": given, "replies": replies}}
 
 
+def event_chain() -> Dict[str, Any]:
+    """The tamper-evident log: each line's link (its SHA-256, or keyed its
+    HMAC-SHA256, as UTF-8) for a few lines and secrets, and three lines of
+    one chain as the reference writes them."""
+    texts = ["{}", '{"ts":"2027-01-15T08:00:00+00:00","action":"block","ip":"203.0.113.70"}',
+             '{"ua":"Gr\u00fc\u00dfe \U0001f511","path":"/a/b"}', '{"ua":"Gr\\u00fc\\u00dfe","path":"\\/a\\/b"}', ""]
+    links = [{"text": text, "secret": secret, "link": link(text, secret)}
+             for text in texts for secret in ("", "chain-key", "Gr\u00fc\u00dfe-\U0001f511")]
+    chain = Chain("chain-key", "0123456789abcdef")
+    lines = [chain.seal({"ts": "2027-01-15T08:00:00+00:00", "action": "block", "ip": "203.0.113.70", "score": 100}),
+             chain.seal({"ts": "2027-01-15T08:00:01+00:00", "action": "score", "ip": "2001:db8::/64", "score": 5,
+                         "ua": "Gr\u00fc\u00dfe"}),
+             chain.seal({"ts": "2027-01-15T08:00:02+00:00", "action": "throttle", "ip": "198.51.100.7", "score": 50})]
+    return {"zero": ZERO, "links": links, "chain": {"id": chain.id, "secret": "chain-key", "lines": lines}}
+
+
 def git_decoy_replies() -> Dict[str, Any]:
     """What Shield.decoy_reply answers, for one secret, and with the decoy off."""
     out: Dict[str, Any] = {"secret": "site-secret", "replies": []}
@@ -707,6 +724,7 @@ def record() -> Dict[str, Any]:
         "client_check_script": client_check._SCRIPT,
         "pattern_probes": pattern_probes(),
         **derivations(),
+        "event_chain": event_chain(),
         "client_ip": state["client_ip"],
         "client_check_routes": state["routes"],
         "config_errors": state["config_errors"],

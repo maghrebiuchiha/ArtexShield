@@ -1503,11 +1503,41 @@ final class Shield
         $event = ['ts' => self::iso($this->now()), 'action' => $action, 'enforced' => $enforced,
             'ip' => $ip, 'score' => round($score, 1), 'hits' => $labels, 'method' => $method, 'path' => Py::slice($path, 512),
             'ua' => Py::slice($ua, 256), 'ref' => $ref] + ($extra ?? []);
-        try {
-            $hook($event);
-        } catch (\Throwable $e) {
-            error_log('artex-shield: on_event failed: ' . $e->getMessage());
+        if (!$this->cfg['event_chain']) {
+            try {
+                $hook($event);
+            } catch (\Throwable $e) {
+                error_log('artex-shield: on_event failed: ' . $e->getMessage());
+            }
+            return;
         }
+        // The tamper-evident log: one chain in the store for every worker. The
+        // line is sealed and handed over to be written under its lock, so
+        // lines are written in the order of their seq.
+        $this->store->lock('chain');
+        try {
+            $state = $this->store->get('ec');
+            [$id, $seq, $prev] = is_array($state) && count($state) === 3 ? $state
+                : [bin2hex(random_bytes(8)), 0, Chain::ZERO];
+            $event['chain'] = (string) $id;
+            $event['seq'] = (int) $seq;
+            $event['prev'] = (string) $prev;
+            $line = self::line($event);
+            $this->store->set('ec', [$event['chain'], $event['seq'] + 1, Chain::link($line, $this->cfg['event_chain_secret'])], 0);
+            try {
+                $hook($event, $line);
+            } catch (\Throwable $e) {
+                error_log('artex-shield: on_event failed: ' . $e->getMessage());
+            }
+        } finally {
+            $this->store->unlock('chain');
+        }
+    }
+
+    /** An event as one line of JSON, as the plugin and prepend.php write it. */
+    public static function line(array $event): string
+    {
+        return json_encode($event, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION);
     }
 
     // ---- state ------------------------------------------------------------------------------

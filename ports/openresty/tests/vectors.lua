@@ -8,6 +8,7 @@
 local t = require "check"
 local cjson = require("cjson.safe").new()
 local ojson = require "ordered_json"     -- keeps header order, which cjson loses
+local chain = require "resty.artex_shield.chain"
 local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
 local core = require "resty.artex_shield.core"
@@ -355,6 +356,84 @@ t.check("a decoy surface's event keeps what a signed-in client sent: printable A
         "name=\0\27[31m\255" .. string.rep("x", 2000))
     local e = events[#events]
     t.same({"admin", "decoy", "a=%00.", "name=..[31m." .. string.rep("x", 1012)}, {d.decoy, e.action, e.query, e.body})
+end)
+
+-- Whether lines follow one another in one chain, as spec/SPEC.md "Event chain" says.
+local function linked(lines, secret, id)
+    local prev = data.event_chain.zero
+    for k, line in ipairs(lines) do
+        local e = cjson.decode(line)
+        if not e or e.seq ~= k - 1 or e.prev ~= prev or not e.chain:find("^[0-9a-f]+$") or #e.chain ~= 16
+                or e.chain ~= (id or cjson.decode(lines[1]).chain)
+                or not line:find(',"chain":"[0-9a-f]+","seq":%d+,"prev":"[0-9a-f]+"}$') then
+            return false
+        end
+        prev = chain.link(line, secret)
+    end
+    return true
+end
+
+t.check("event chain: links, the reference's chain read back, and this port's own lines", function()
+    t.same(chain.ZERO, data.event_chain.zero)
+    for _, item in ipairs(data.event_chain.links) do
+        t.same(item.link, chain.link(item.text, item.secret), t.show(item))
+    end
+    local ref = data.event_chain.chain
+    local rest = {}
+    for i = 2, #ref.lines do
+        rest[#rest + 1] = ref.lines[i]
+    end
+    t.same({true, false, false}, {linked(ref.lines, ref.secret, ref.id), linked(rest, ref.secret),
+        linked(ref.lines, "")})
+    t.truthy(not pcall(config.make, {event_chain_secret = "chain-key"}), "a secret without the chain is refused")
+    local scanner = {{"User-Agent", "sqlmap/1.8.4#stable \195\169\240\159\148\145"}}
+    for _, secret in ipairs({"", "chain-key"}) do
+        fresh()
+        local lines, seen = {}, {}
+        local s = core.new({mode = "enforce", event_chain = true, event_chain_secret = secret,
+            on_event = function(e, line)
+                lines[#lines + 1] = line
+                seen[#seen + 1] = e
+            end}, {clock = function()
+                return data.t0
+            end})
+        for _, addr in ipairs({"203.0.113.60", "198.51.100.61", "2001:db8::61"}) do
+            s:check(addr, "GET", "/", "", scanner)
+        end
+        t.same(3, #lines)
+        t.truthy(linked(lines, secret), t.show(lines))
+        t.same({seen[3].seq, seen[3].chain}, {2, cjson.decode(lines[1]).chain})          -- on the hook's event too
+    end
+    -- Written to nginx's error log: a line longer than nginx keeps is shortened before it is sealed.
+    fresh()
+    local written, real = {}, ngx.log
+    ngx.log = function(level, ...)
+        if level == ngx.WARN then
+            written[#written + 1] = table.concat({...})
+        end
+    end
+    local ok, err = pcall(function()
+        local s = core.new({mode = "enforce", event_chain = true}, {clock = function()
+            return data.t0
+        end})
+        s:check("203.0.113.62", "GET", "/", "", scanner)
+        s:check("203.0.113.63", "GET", "/" .. string.rep("\1", 512), "", {{"User-Agent", "sqlmap/" .. string.rep("\"", 300)}})
+        s:check("203.0.113.64", "GET", "/", "", scanner)
+    end)
+    ngx.log = real
+    assert(ok, err)
+    t.same(3, #written)
+    local lines = {}
+    for i, w in ipairs(written) do
+        t.same("artex-shield: ", w:sub(1, 14))
+        lines[i] = w:sub(15)
+    end
+    t.truthy(linked(lines, ""), "the error-log lines link")
+    local cut = cjson.decode(lines[2])
+    t.truthy(#lines[2] <= 3800 and cut.cut == true and #cut.path <= 256, #lines[2])
+    t.same(nil, cjson.decode(lines[1]).cut)
+    local plain = core.new({})
+    t.same({nil, nil}, {plain.chain, plain.chain_pid})
 end)
 
 t.check("campaign events: who linked whom, when each client was first seen and its token given", function()

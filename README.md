@@ -355,7 +355,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). `event_chain` (and `event_chain_secret`) make the event log tamper-evident (see "Evidence and abuse reports"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -793,6 +793,70 @@ Linking and blocking happen on your own server, from requests clients chose to s
 
 From ArtexPot's `docs/real-artex.md` (`c2ctl timeline <canary>`, everything its server saw for one canary) and `docs/porting.md` (one token per trigger point, so the timeline says which one fired), checked at the same commit (ee772737b04e). ArtexPot gets its timeline from a session its code opens on the agent's machine. Here a timeline is built from your own logs only.
 
+### Evidence and abuse reports
+
+Three tools for when you want to show what happened, or tell the network it came from. None of them connects to an attacker's address. `report` asks the internet registries who answers for each address, and sends nothing to anyone.
+
+**A tamper-evident log.** Off unless you set `event_chain`. Each event line then carries three more fields, last: `chain` (its writer's chain, 16 hex digits), `seq` (0, 1, 2, ...) and `prev`, the SHA-256 of the event line before it in that chain (all zeros for the first). A line changed, added, taken out or repeated breaks the chain at that point. Each process has a chain of its own: each Python, Node or proxy process, and each nginx worker. The PHP port keeps one chain in its store for all its workers. Lines of several chains can share a file in any order.
+
+A plain hash shows that the log is consistent, not who wrote it: whoever can rewrite the file can work the hashes out again from the line they changed. So keep each chain's last hash somewhere else (`verify-log` prints it), or set `event_chain_secret`. Then `prev` is an HMAC-SHA256 under that secret, which nobody without it can make or check. Keep the secret away from the logs.
+
+```sh
+artex-shield verify-log /var/log/artex-shield.log.1.gz /var/log/artex-shield.log
+ARTEX_SHIELD_EVENT_CHAIN_SECRET=... artex-shield verify-log shield.log           # a log written with the secret
+```
+
+`verify-log` puts each chain in `seq` order, wherever its lines are, and names every `seq` that is missing or repeated and every line whose `prev` is not the hash of the one before, by file and line. It exits 0 when every chain is intact and 1 otherwise. Events with no chain fields count against it, unless you add `--allow-unchained` (for lines from before you turned it on). A chain that starts partway, because an older rotation was not given, is noted but does not fail. It cannot tell whether lines were cut off the end of a chain: compare the last hash it prints with the one you kept. The secret is read from `ARTEX_SHIELD_EVENT_CHAIN_SECRET` only, never from the command line.
+
+A chain also breaks when nobody tampered with anything:
+- a logger set to drop the shield's events (keep it at WARNING or lower);
+- a log shipper that rewrites lines;
+- a line cut at a length limit. The OpenResty port shortens an event over 3,800 bytes before sealing it, since nginx cuts its error-log lines at 4,095. PHP-FPM cuts what its workers write to stderr at `log_limit` (1024 bytes by default), so point PHP's `error_log` at a file.
+
+**An evidence bundle.**
+
+```sh
+artex-shield evidence c-203.0.113.35 --log shield.log --log shield.log.1.gz --out evidence.zip
+```
+
+A zip of plain text files about one campaign, or one address:
+- `events.jsonl`: every event about its addresses, exactly as logged;
+- `timeline.txt`: their timeline;
+- `chain.json`: each event's chain, `seq` and hash, and each chain's verdict over the whole logs;
+- `README.txt`: the addresses, the times, and each log file's SHA-256;
+- `SHA256SUMS`.
+
+Events about other clients are left out. The hashes let anyone check that each event in the bundle is a line of the chain, and that consecutive ones follow each other. With a secret, only you can check that. It never overwrites a file, and it warns loudly when the chain is not intact.
+
+**Abuse-report drafts.**
+
+```sh
+artex-shield report c-203.0.113.35 --log shield.log --out reports/
+```
+
+For each address it asks RDAP, the registries' WHOIS over HTTPS, for the network the address is in and that network's abuse contact. First it fetches IANA's bootstrap files (`https://data.iana.org/rdap/ipv4.json` and `ipv6.json`), which say which registry holds each block. Then it asks that registry: ARIN, RIPE NCC, APNIC, LACNIC or AFRINIC. Each question carries only the address and `User-Agent: artex-shield/<version>`, and questions are a second apart (`--delay`). It follows a registry's redirect to another registry over https only, at most 5 times, never to a host written as an address, and it refuses an answer over 1 MB.
+
+It then writes into a new folder:
+- one draft per contact, holding only that network's addresses, what each did and when, and `<...>` blanks for what only you know (your site, that you did not authorize the testing, how to reach you);
+- `no-contact.txt` for addresses with no contact found, with the reason;
+- `index.txt`.
+
+**It sends nothing.** Every draft starts with lines that say so. Read each one, check it against your own logs, fill in or delete the blanks, and send it yourself if you decide to. `--no-lookup` asks no one and writes one draft with the contact left blank. Laws differ between countries: before you send abuse reports, get legal advice where you are.
+
+Turning the log on, per kind of site:
+
+- **A Python app**: `Config(event_chain=True, event_chain_secret=...)` (the secret is optional).
+- **artex-shield-proxy**: `event_chain = true` under `[shield]` (`ARTEX_SHIELD_EVENT_CHAIN`, `ARTEX_SHIELD_EVENT_CHAIN_SECRET`).
+- **WordPress**: tick "Tamper-evident log" in Settings → ARTEX Shield. Its chain has no secret, so keep the last hash. The events go to PHP's error log.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_EVENT_CHAIN=1`, and `ARTEX_SHIELD_EVENT_CHAIN_SECRET` if you want one.
+- **OpenResty**: `ARTEX_SHIELD_EVENT_CHAIN=1` and `ARTEX_SHIELD_EVENT_CHAIN_SECRET` (`artex_settings.lua`; `examples/nginx.conf` passes them on with `env` lines).
+- **Node**: `eventChain: true`, `eventChainSecret`.
+- **The callback receiver**: `artex-shield callbacks serve --chain` (or `read --chain`), with the secret in `ARTEX_SHIELD_EVENT_CHAIN_SECRET`.
+
+The three commands come with the Python package (Python 3.9 or newer), and they read any port's logs.
+
+From ArtexPot's `docs/real-artex.md` (`c2ctl prove <canary>`, which leaves an evidence directory for each proof) and `docs/running.md` (where that evidence is kept), checked at the same commit (ee772737b04e). ArtexPot's proof runs code in the agent's own container. Nothing here does that: the evidence is your own log, hash-chained, and any report goes to the network's abuse contact, sent by you.
+
 ## Authorised assessments
 
 ```python
@@ -948,12 +1012,15 @@ src/artex_shield/
                   openapi.json, the decoy surfaces, callback names, and snippets to plant them
   callbacks.py    the callback receiver and the DNS query-log reader
   timeline.py     each client's history and the campaigns, read back from the event logs
+  chain.py        the tamper-evident event log: each line names the hash of the one before
+  evidence.py     verify-log, and the evidence bundle
+  report.py       abuse-report drafts, from RDAP lookups; sends nothing
   cli.py          artex-shield, the command that runs them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            558 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            610 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

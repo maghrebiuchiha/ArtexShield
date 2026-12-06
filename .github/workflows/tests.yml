@@ -238,12 +238,13 @@ jobs:
           ARTEX_SHIELD_DECOY_SURFACES: admin,api,backup
           ARTEX_SHIELD_CALLBACK_DOMAIN: cb.example.net
           ARTEX_SHIELD_CAMPAIGN_WINDOW: "86400"
+          ARTEX_SHIELD_EVENT_CHAIN: "1"
         run: |
           docker run -d --name static -p 8085:8080 -e ARTEX_SHIELD_MODE=enforce -e ARTEX_SHIELD_CANARY_SECRET \
             -e ARTEX_SHIELD_TRUSTED_PROXIES=172.16.0.0/12 -e ARTEX_SHIELD_ARTIFACT_PROBES -e ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES \
             -e ARTEX_SHIELD_TRIPWIRE_SECRET -e ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS \
             -e ARTEX_SHIELD_CLOUD_PROBES -e ARTEX_SHIELD_CLOUD_IGNORE_HOSTS -e ARTEX_SHIELD_DECOY_SURFACES \
-            -e ARTEX_SHIELD_CALLBACK_DOMAIN -e ARTEX_SHIELD_CAMPAIGN_WINDOW \
+            -e ARTEX_SHIELD_CALLBACK_DOMAIN -e ARTEX_SHIELD_CAMPAIGN_WINDOW -e ARTEX_SHIELD_EVENT_CHAIN \
             -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
             -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
             -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \
@@ -251,6 +252,7 @@ jobs:
           for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8085/_artex/health && break; sleep 0.5; done
           python3 ports/openresty/tests/static.py http://127.0.0.1:8085
           if docker logs static 2>&1 | grep -E 'pattern failed|exited on signal|\[(error|crit|alert|emerg)\]'; then exit 1; fi
+          docker logs static 2>&1 | PYTHONPATH=src python3 -m artex_shield.cli verify-log -     # every worker's chain
       - name: WordPress behind OpenResty, in enforce mode
         if: matrix.openresty == '1.27.1.2-bookworm-fat'
         env:

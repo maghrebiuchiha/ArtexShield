@@ -1928,6 +1928,95 @@
    "error": true
   }
  ],
+ "event_chain": {
+  "zero": "0000000000000000000000000000000000000000000000000000000000000000",
+  "links": [
+   {
+    "text": "{}",
+    "secret": "",
+    "link": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+   },
+   {
+    "text": "{}",
+    "secret": "chain-key",
+    "link": "fbd3ed099eef150d2b5f3dca8005a14a3ba8ab4c1dc4a5e0e303fd39e3c24a3d"
+   },
+   {
+    "text": "{}",
+    "secret": "Grüße-🔑",
+    "link": "6b3217f930f26136b2e41ed3121a5837695ecb6fc500a4a8ac6487366c4de990"
+   },
+   {
+    "text": "{\"ts\":\"2027-01-15T08:00:00+00:00\",\"action\":\"block\",\"ip\":\"203.0.113.70\"}",
+    "secret": "",
+    "link": "f15f88511490cbdaa84fdc8b091f109f5e7b241b39c7c411e369f218e0d084c6"
+   },
+   {
+    "text": "{\"ts\":\"2027-01-15T08:00:00+00:00\",\"action\":\"block\",\"ip\":\"203.0.113.70\"}",
+    "secret": "chain-key",
+    "link": "491b638744919a2d586b865291faf032a164ac12c4c77c3f6d28e981e75d9892"
+   },
+   {
+    "text": "{\"ts\":\"2027-01-15T08:00:00+00:00\",\"action\":\"block\",\"ip\":\"203.0.113.70\"}",
+    "secret": "Grüße-🔑",
+    "link": "afe9baafcfa4b58e0827ccfc7579f335a9a087429c5ecec5b1b56bcc65b57582"
+   },
+   {
+    "text": "{\"ua\":\"Grüße 🔑\",\"path\":\"/a/b\"}",
+    "secret": "",
+    "link": "1e56b1be47f61826a391e75bd83ac97cd34cf5269752773343142b1ef52af6af"
+   },
+   {
+    "text": "{\"ua\":\"Grüße 🔑\",\"path\":\"/a/b\"}",
+    "secret": "chain-key",
+    "link": "d2ea7ecf0b8faa3f0fe4997ab2a046627b1e952eae5aba684422708fde2cdb57"
+   },
+   {
+    "text": "{\"ua\":\"Grüße 🔑\",\"path\":\"/a/b\"}",
+    "secret": "Grüße-🔑",
+    "link": "48619e478a2c8cb2dd17d10d197dbdf052d3d47bd86ad83aca3cab99df2f26c0"
+   },
+   {
+    "text": "{\"ua\":\"Gr\\u00fc\\u00dfe\",\"path\":\"\\/a\\/b\"}",
+    "secret": "",
+    "link": "3becc11a50d5c6c10f410ba55231b9dd55b78819a4ab3483764f30dbe20c4076"
+   },
+   {
+    "text": "{\"ua\":\"Gr\\u00fc\\u00dfe\",\"path\":\"\\/a\\/b\"}",
+    "secret": "chain-key",
+    "link": "0e1d4bd0a667ece2acc7abfa9b5a76a0b67e0323245c89f8b99c1eef49b267fe"
+   },
+   {
+    "text": "{\"ua\":\"Gr\\u00fc\\u00dfe\",\"path\":\"\\/a\\/b\"}",
+    "secret": "Grüße-🔑",
+    "link": "b04e3d392b79f4476977f78b32329eb429c251694631f539d6dc84beefcbd190"
+   },
+   {
+    "text": "",
+    "secret": "",
+    "link": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   {
+    "text": "",
+    "secret": "chain-key",
+    "link": "ab82101f78a0efd0a4e248918dda6dbfa381a240d3ed69c6ee16144d899741c2"
+   },
+   {
+    "text": "",
+    "secret": "Grüße-🔑",
+    "link": "f9b66aa10f4e50ee42a3bb845a933c690e4ad4a6100c9430fd7acd5c2d7b6e8f"
+   }
+  ],
+  "chain": {
+   "id": "0123456789abcdef",
+   "secret": "chain-key",
+   "lines": [
+    "{\"ts\":\"2027-01-15T08:00:00+00:00\",\"action\":\"block\",\"ip\":\"203.0.113.70\",\"score\":100,\"chain\":\"0123456789abcdef\",\"seq\":0,\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+    "{\"ts\":\"2027-01-15T08:00:01+00:00\",\"action\":\"score\",\"ip\":\"2001:db8::/64\",\"score\":5,\"ua\":\"Gr\\u00fc\\u00dfe\",\"chain\":\"0123456789abcdef\",\"seq\":1,\"prev\":\"a8bdb45536f072629314d09bd9478a21fbec52e243046cdff0c7704bba6265c6\"}",
+    "{\"ts\":\"2027-01-15T08:00:02+00:00\",\"action\":\"throttle\",\"ip\":\"198.51.100.7\",\"score\":50,\"chain\":\"0123456789abcdef\",\"seq\":2,\"prev\":\"63c176a4503c517052e75269ed90a3cd8ea328388409b69507c3433637293b45\"}"
+   ]
+  }
+ },
  "client_ip": [
   {
    "trusted_proxies": [],
@@ -8481,6 +8570,12 @@
     "debug_build_paths": "/downloads/agent-3.9.4-win64-debug-08e652bc.zip"
    },
    "error": "debug_build_paths must be a list, not one string"
+  },
+  {
+   "config": {
+    "event_chain_secret": "chain-key"
+   },
+   "error": "event_chain_secret needs event_chain"
   },
   {
    "config": {
@@ -34119,6 +34214,141 @@
        "Accept": "text/html",
        "Accept-Language": "en-US,en;q=0.9",
        "Cookie": "sid=4f9c2a; _ga=GA1.2.1234.5678; consent=%7B%22ads%22%3Afalse%7D; last=%2Fsearch%3Fq%3Dsleep%2B(8%2Bhours); cart=3|17|42; lang=en-US"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "EventChain/test_decisions_are_the_same#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.60",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.61",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "EventChain/test_decisions_are_the_same#2",
+   "config": {
+    "mode": "enforce",
+    "event_chain": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.60",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.61",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "EventChain/test_decisions_are_the_same#3",
+   "config": {
+    "mode": "enforce",
+    "event_chain": true,
+    "event_chain_secret": "chain-key"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.60",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8.4#stable"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.61",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
       }
      },
      "expect": {

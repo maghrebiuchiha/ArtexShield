@@ -42,6 +42,7 @@ final class Plugin
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
         'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
                                         // the two for a day, and every address linked is blocked
+        'event_chain' => false,         // each event line carries the hash of the one before (artex-shield verify-log)
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -108,6 +109,7 @@ final class Plugin
             'cloud_probes' => (bool) $s['cloud'],
             'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
             'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),
+            'event_chain' => (bool) $s['event_chain'],
             'on_event' => [self::class, 'record'],
         ];
         if ($secret !== '') {
@@ -272,10 +274,11 @@ final class Plugin
         return rtrim((string) parse_url(home_url('/'), PHP_URL_PATH), '/') . '/config/production.yml';
     }
 
-    /** Each event: the PHP error log, and the last few for the settings page. */
-    public static function record(array $event): void
+    /** Each event: the PHP error log (its line as given, when the log is chained), and the last few for the
+     * settings page. */
+    public static function record(array $event, ?string $line = null): void
     {
-        error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES));
+        error_log('artex-shield: ' . ($line ?? Shield::line($event)));
         $store = self::store();
         $store->lock('events');
         try {

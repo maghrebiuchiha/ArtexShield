@@ -398,6 +398,36 @@ check('campaigns: off unless turned on with the tripwire; on, a token sent back 
     same(403, http('GET', '/', $reader)[0], 'on: that address is blocked too');
 });
 
+check('a tamper-evident log: off unless turned on; on, each event line names the hash of the one before', function () {
+    global $tmp;
+    $lines = function (callable $make) use ($tmp): array {
+        clearstatcache();
+        $from = filesize("$tmp/server.log");
+        $make();
+        clearstatcache();
+        $text = (string) file_get_contents("$tmp/server.log", false, null, $from);
+        preg_match_all('~artex-shield: (\{.*\})$~m', $text, $m);
+        return $m[1];
+    };
+    $scan = function (): void {
+        foreach (['203.0.113.161', '203.0.113.162', '198.51.100.163'] as $addr) {
+            same(403, http('GET', '/', SCANNER + ['X-Forwarded-For' => $addr])[0]);
+        }
+    };
+    site(['mode' => 'enforce', 'trusted_proxies' => ['127.0.0.1/32']]);
+    $plain = $lines($scan);
+    same([3, false], [count($plain), isset(json_decode($plain[0], true)['chain'])]);
+    site(['mode' => 'enforce', 'trusted_proxies' => ['127.0.0.1/32'], 'event_chain' => true]);
+    $chained = $lines($scan);
+    same(3, count($chained));
+    $prev = ArtexShield\Chain::ZERO;
+    foreach ($chained as $k => $line) {                                    // each request is a worker of its own
+        $e = json_decode($line, true);
+        same([$k, $prev, json_decode($chained[0], true)['chain']], [$e['seq'], $e['prev'], $e['chain']]);
+        $prev = ArtexShield\Chain::link($line);
+    }
+});
+
 // ---- settings, in the CLI ----------------------------------------------------------
 require __DIR__ . '/wp/stubs.php';
 require dirname(__DIR__) . '/artex-shield/artex-shield.php';
@@ -410,7 +440,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
-        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1']);
+        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'event_chain' => '1']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -421,9 +451,9 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);
-    same([true, false, false, false, false, false, true, true, true, true], [$out['decoys'], $out['honeytokens'],
+    same([true, false, false, false, false, false, true, true, true, true, true], [$out['decoys'], $out['honeytokens'],
         $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'],
-        $out['decoy_surfaces'], $out['campaigns']]);
+        $out['decoy_surfaces'], $out['campaigns'], $out['event_chain']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
         'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',

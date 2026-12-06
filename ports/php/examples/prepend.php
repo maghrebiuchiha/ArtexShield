@@ -54,8 +54,15 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         'cloud_probes' => $on('CLOUD_PROBES'),
         'cloud_ignore_prefixes' => $list('CLOUD_IGNORE_PREFIXES'),           // e.g. /storage
         'cloud_ignore_hosts' => $list('CLOUD_IGNORE_HOSTS'),                 // e.g. s3.example.com
-        // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them.
-        'on_event' => static fn (array $event) => error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES)),
+        // A tamper-evident log, off unless ARTEX_SHIELD_EVENT_CHAIN is on: each event line
+        // carries the hash of the one before it (artex-shield verify-log checks them), or,
+        // with ARTEX_SHIELD_EVENT_CHAIN_SECRET, an HMAC under that secret.
+        'event_chain' => $on('EVENT_CHAIN'),
+        'event_chain_secret' => $on('EVENT_CHAIN') ? $env('EVENT_CHAIN_SECRET') : '',
+        // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them;
+        // with the chain on, the line as sealed.
+        'on_event' => static fn (array $event, ?string $line = null) =>
+            error_log('artex-shield: ' . ($line ?? ArtexShield\Shield::line($event))),
     ];
     if ($secret !== '') {
         $settings['canary_paths'] = ArtexShield\Decoys::canaries($secret);

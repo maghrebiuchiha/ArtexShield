@@ -50,6 +50,10 @@ services:
       # within it links the two, and every address in the campaign is blocked. Needs the tripwire's secret.
       # Off unless set; `artex-shield timeline` reads the campaigns back from the log.
       ARTEX_SHIELD_CAMPAIGN_WINDOW: ${ARTEX_SHIELD_CAMPAIGN_WINDOW:-}
+      # A tamper-evident log: 1, and each event line carries the hash of the one before it in its worker's
+      # chain; `artex-shield verify-log` checks them. With the secret, an HMAC under it instead. Off unless set.
+      ARTEX_SHIELD_EVENT_CHAIN: ${ARTEX_SHIELD_EVENT_CHAIN:-}
+      ARTEX_SHIELD_EVENT_CHAIN_SECRET: ${ARTEX_SHIELD_EVENT_CHAIN_SECRET:-}
       # Your TLS terminator, load balancer or CDN in front of port 8080, if any.
       ARTEX_SHIELD_TRUSTED_PROXIES: ${ARTEX_SHIELD_TRUSTED_PROXIES:-}
     volumes:

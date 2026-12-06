@@ -33,6 +33,7 @@ import time
 from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, TextIO, Tuple
 
+from .chain import Chain
 from .decoys import Tripwire, read_tripwire
 
 HEAD_LIMIT = 16384                   # bytes of request head read, at most
@@ -92,15 +93,22 @@ def callback_event(via: str, ip: str, name: str, wire: Tripwire, method: str = "
     return event
 
 
-def json_lines(out: TextIO) -> Sink:
-    """A sink that writes each event to `out` as one JSON line, flushed."""
+def json_lines(out: TextIO, chain: Optional[Chain] = None) -> Sink:
+    """A sink that writes each event to `out` as one JSON line, flushed;
+    sealed into `chain` (the tamper-evident log, chain.py) when given."""
     lock = threading.Lock()
 
+    def put(line: str) -> None:
+        out.write(line + "\n")
+        out.flush()
+
     def write(event: Dict[str, object]) -> None:
+        if chain is not None:
+            chain.write(dict(event), put)
+            return
         line = json.dumps(event, ensure_ascii=True, separators=(",", ":"))
         with lock:
-            out.write(line + "\n")
-            out.flush()
+            put(line)
     return write
 
 

@@ -6,6 +6,7 @@ const cc = require("./clientCheck");
 const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
+const { Chain } = require("./chain");
 const { makeConfig, nets } = require("./config");
 const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, surfaceReply,
   tripwireField, tripwireOpenapi, tripwireOpenapiReply, tripwireToken } = require("./decoys");
@@ -151,6 +152,7 @@ class Shield {
   constructor(options = {}, clock = () => Date.now() / 1000) {
     this.cfg = makeConfig(options);
     this.clock = clock;
+    this.chain = this.cfg.eventChain ? new Chain(this.cfg.eventChainSecret) : null;    // the tamper-evident log
     this.tracks = new Map();
     this.history = Math.max(this.cfg.rateLimit, this.cfg.cadenceSamples);
     this.blocks = new Map();        // network -> expiry
@@ -1134,10 +1136,11 @@ class Shield {
       ts: isoSeconds(this.clock()), action, enforced, ip: clientIp, score: Math.round(score * 10) / 10, hits: labels,
       method, path: py.cpSlice(path, 512), ua: py.cpSlice(ua, 256), ref, ...(extra || {}),
     };
-    if (logger) logger.warn(JSON.stringify(event));
+    const line = this.chain ? this.chain.seal(event) : JSON.stringify(event);
+    if (logger) logger.warn(line);
     if (onEvent) {
       try {
-        onEvent(event);
+        onEvent(event, line);
       } catch (e) {
         if (logger) logger.warn(`artex-shield: onEvent callback failed: ${e && e.stack ? e.stack : e}`);
       }

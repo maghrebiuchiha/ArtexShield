@@ -8,7 +8,7 @@ const path = require("path");
 const {
   Shield, makeConfig, makeCanaries, makeHoneytokens, clientCheckScript, makeDebugBuild, debugBuildHtml, debugBuildJs,
   robotsTxtBlock, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig, makeGitDecoy, tripwireToken,
-  readTripwire, tripwireField, tripwireOpenapi, callbackDomain,
+  readTripwire, tripwireField, tripwireOpenapi, callbackDomain, chainLink,
 } = require("../lib");
 const ip = require("../lib/ip");
 
@@ -277,6 +277,44 @@ test("a decoy surface's event keeps what a signed-in client sent: printable ASCI
   Buffer.concat([Buffer.from("name=\x00\x1b[31m\xff", "latin1"), Buffer.alloc(2000, "x")]));
   const e = events.at(-1);
   assert.deepStrictEqual([d.decoy, e.action, e.query, e.body], ["admin", "decoy", "a=%00.", `name=..[31m.${"x".repeat(1012)}`]);
+});
+
+/** Check that `lines` follow one another in one chain, as spec/SPEC.md "Event chain" says. */
+function linked(lines, secret, id = null) {
+  let prev = data.event_chain.zero;
+  lines.forEach((line, k) => {
+    const e = JSON.parse(line);
+    assert.deepStrictEqual([e.seq, e.prev, Object.keys(e).slice(-3)], [k, prev, ["chain", "seq", "prev"]], line);
+    assert.match(e.chain, /^[0-9a-f]{16}$/);
+    assert.strictEqual(e.chain, id || JSON.parse(lines[0]).chain);
+    prev = chainLink(line, secret);
+  });
+}
+
+test("event chain: links, the reference's chain read back, and this port's own lines", () => {
+  for (const item of data.event_chain.links) {
+    assert.strictEqual(chainLink(item.text, item.secret), item.link, JSON.stringify(item));
+  }
+  const ref = data.event_chain.chain;
+  linked(ref.lines, ref.secret, ref.id);
+  assert.throws(() => linked(ref.lines.slice(1), ref.secret));
+  assert.throws(() => linked(ref.lines, ""));
+  assert.throws(() => makeConfig({ eventChainSecret: "chain-key" }), /eventChainSecret needs eventChain/);
+  for (const secret of ["", "chain-key"]) {
+    const lines = [];
+    const seen = [];
+    const s = new Shield({ mode: "enforce", eventChain: true, eventChainSecret: secret, logger: { warn: (l) => lines.push(l) },
+      onEvent: (e) => seen.push(e) }, () => data.t0);
+    for (const addr of ["203.0.113.60", "198.51.100.61", "2001:db8::61"]) {
+      s.check(addr, "GET", "/", "", { "User-Agent": "sqlmap/1.8.4#stable \u00e9\u{1f511}" });
+    }
+    assert.strictEqual(lines.length, 3);
+    linked(lines, secret);
+    assert.deepStrictEqual(seen.map((e) => JSON.stringify(e)), lines);                 // onEvent gets them as written
+  }
+  const plain = [];
+  new Shield({ logger: { warn: (l) => plain.push(l) } }).check("203.0.113.60", "GET", "/", "", { "User-Agent": "sqlmap" });
+  assert.ok(!("chain" in JSON.parse(plain[0])));
 });
 
 test("campaign events: who linked whom, when each client was first seen and its token given", () => {

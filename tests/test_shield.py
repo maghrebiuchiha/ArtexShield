@@ -2231,6 +2231,25 @@ LEADS = ["'", '"', "' or", "' or 1", "' or true", "' or '", "' )", "' ) or", "' 
 RUNS = [" ", "\t", "\n", ")", ") ", " )", "(", "1", "'"]
 
 
+class EventChain(unittest.TestCase):
+    """The tamper-evident log (event_chain, see tests/test_evidence.py)
+    changes what is written, never what is decided."""
+
+    def test_settings(self):
+        self.assertFalse(Config().event_chain)
+        with self.assertRaisesRegex(ValueError, "event_chain_secret needs event_chain"):
+            Config(event_chain_secret="chain-key")
+        Config(event_chain=True, event_chain_secret="chain-key")
+
+    def test_decisions_are_the_same(self):
+        for kw in ({}, {"event_chain": True}, {"event_chain": True, "event_chain_secret": "chain-key"}):
+            s, c = shield(**kw)
+            self.assertEqual(s.check("203.0.113.60", "GET", "/", "", {"User-Agent": "sqlmap/1.8.4#stable"}).action,
+                             "block", kw)
+            c.t += 1
+            self.assertEqual(s.check("203.0.113.61", "GET", "/", "", BROWSER).action, "pass", kw)
+
+
 class Cost(unittest.TestCase):
     """The shield reads attacker-controlled text on every request, so no input
     may make that slow. Budgets are several times what a linear scan needs."""

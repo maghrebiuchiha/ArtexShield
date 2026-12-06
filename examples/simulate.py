@@ -12,12 +12,17 @@ import json
 import logging
 import random
 import re
+import io
+import os
 import socket
+import tempfile
 import urllib.parse
+import zipfile
 
 from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy,
                           make_honeytokens, make_lures, tripwire_token)
 from artex_shield.callbacks import Reader, Receiver, read_log
+from artex_shield.evidence import bundle, find, render_verdict, scan
 from artex_shield.timeline import Log, render_campaign
 from artex_shield.signatures import ARTEX_API_WORDLIST
 
@@ -1073,8 +1078,16 @@ def main():
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
-                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400),
+                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, event_chain=True,
+                           logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
+    written = []                               # the event log, every line as written (event_chain: one chain)
+
+    class Written(logging.Handler):
+        def emit(self, record):
+            written.append(record.getMessage())
+
+    shield.log.addHandler(Written())
 
     print(f"{'actor':<12} {'request':<44} {'resp':>4} {'score':>5}  signals")
     for who, req, status, score, hits in campaign(shield, clock, canaries):
@@ -1175,10 +1188,30 @@ def main():
         again = resumed_block(resumed, resumed_clock)
         print(f"a campaign resumed two days later, its track pushed out meanwhile, strike_memory={memory:g} s: "
               f"blocked for {first / 3600:g} h, then {again / 3600:g} h")
+    intact = evidence(written, clock)
     surfaced = sum(not ip.startswith("203.0.113.") for ip in SURFACED)
     print(f"requests from anyone outside the campaign answered by a decoy surface: {surfaced}")
     print(f"legitimate traffic: {tally.total(1)} requests from {tally.total(0)} clients, {stopped} stopped")
-    return stopped + surfaced
+    return stopped + surfaced + (0 if intact else 1)
+
+
+def evidence(lines, clock, campaign="203.0.113.35"):
+    """The run's event log, checked as `artex-shield verify-log` checks it,
+    and the evidence bundle `artex-shield evidence` makes for the linked
+    campaign. Returns whether the log is intact."""
+    s = scan(["-"], io.StringIO("".join(line + "\n" for line in lines)))
+    verdict = s.checker.verdict(lambda _: "the log")
+    print("\nthe event log, read back as `artex-shield verify-log` does:")
+    for line in render_verdict(verdict):
+        print("    " + line)
+    c = find(s.log, campaign)
+    with tempfile.TemporaryDirectory() as d:
+        made = bundle(s, c, os.path.join(d, "evidence.zip"), clock())
+        with zipfile.ZipFile(made["path"]) as z:
+            names = z.namelist()
+    print(f"`artex-shield evidence {c.id}`: {made['events']} events about {len(c.members)} addresses, chain "
+          f"{'intact' if made['intact'] else 'NOT intact'}, in {', '.join(names)}")
+    return verdict.intact()
 
 
 if __name__ == "__main__":

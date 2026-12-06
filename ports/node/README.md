@@ -56,6 +56,7 @@ See `examples/http.js`.
 - **Decoy surfaces**, with `decoySurfaces: ["admin", "api", "backup"]` (and `tripwireSecret`), in enforce mode: a client the middleware is stopping that asks for `/admin`, `/api/internal` or `/backup` gets a fake staff console, internal API or backup listing instead of the 403 or 429, answered by the middleware. They are plain HTML, JSON, CSV and text, seeded with credentials of the client's own; whoever uses one is blocked, and what a signed-in client sends there is logged. Visitors who are not stopped always reach your app. See "Decoy surfaces" in the main README.
 - **Callback names**, with `callbackDomain: "cb.example.com"` (and `tripwireSecret`): the fake openapi.json and the decoy surfaces' configs name hosts under that domain, one per client. Point the domain at `artex-shield callbacks serve`, or log its DNS queries and read them with `artex-shield callbacks read` (both in the Python package), and a later lookup or request is linked back to the client it was made for. See "Callback names" in the main README.
 - **Campaigns**, with `campaignWindow: 86400` (and `tripwireSecret`): a tripwire token made for one address and sent back from another within that many seconds links the two into one campaign, and every address in it is blocked as long as the one that sent it. The events name the campaign (`campaign:c-<address>`), and `artex-shield timeline` (in the Python package) reads each address's history back from the log. Campaigns are kept per process, like scores. See "Campaigns" in the main README.
+- **A tamper-evident log**, with `eventChain: true`: each event line also carries `chain` (one per process), `seq` and `prev`, the SHA-256 of the line before, or with `eventChainSecret` its HMAC-SHA256 under that secret. `artex-shield verify-log` (in the Python package) checks the lines, and `artex-shield evidence` and `report` export a bundle and draft abuse reports from them; nothing is sent. Keep the logger at `warn` or lower, or the chain has gaps. See "Evidence and abuse reports" in the main README.
 
 ## Settings
 
@@ -74,7 +75,7 @@ engagements: [{ reference: "ENG-2026-014", cidrs: ["198.51.100.0/24"], start: "2
 Two settings are Node's own:
 
 - **`logger`** receives each event as one JSON line through `.warn()`. It defaults to `console`; `null` silences it.
-- **`onEvent(event)`** is called with each event object.
+- **`onEvent(event, line)`** is called with each event object and the JSON line `logger` gets (with `eventChain`, the sealed line: write it as it is, in order, to keep the chain).
 
 ## The decoy helpers
 

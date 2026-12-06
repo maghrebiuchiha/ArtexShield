@@ -16,7 +16,11 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/callbacks.py` - the callback receiver (logs requests to the callback names, answers 204, connects
   nowhere) and the DNS query-log reader; `src/artex_shield/timeline.py` - each client's history and the campaigns, read
-  back from the event logs; `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read` and `timeline` commands
+  back from the event logs; `src/artex_shield/chain.py` - the tamper-evident event log (`event_chain`: `chain`, `seq`,
+  `prev`, SHA-256 or HMAC of the line before); `src/artex_shield/evidence.py` - verify-log and the evidence bundle;
+  `src/artex_shield/report.py` - abuse-report drafts from RDAP lookups (registries only, sends nothing);
+  `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read`, `timeline`, `verify-log`, `evidence` and
+  `report` commands
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
   `examples/wordpress/` (compose file and CI smoke test), `examples/proxy.toml`
@@ -33,6 +37,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `tests/test_campaigns.py` - campaign linking (`campaign_window`): who is linked, merges, blocking every address in a
   campaign, and the events' `first` and `issued`
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
+- `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
+- `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them

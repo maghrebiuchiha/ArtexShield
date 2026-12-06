@@ -65,7 +65,7 @@ final class Admin
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
         foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'cloud', 'tripwire', 'decoy_surfaces',
-                     'campaigns', 'client_check'] as $flag) {
+                     'campaigns', 'event_chain', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -180,6 +180,8 @@ final class Admin
             . esc_html__('Decoy surfaces: in enforce mode, a client the shield is stopping that asks for /admin, /api/internal or /backup gets a fake staff console, internal API or backup listing instead of the 403: plain pages and data, seeded with fake credentials of its own. Using one blocks whoever does, and what it does in the fake console is logged. Visitors who are not stopped always get your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[campaigns]" value="1"' . $checked((bool) $s['campaigns']) . '> '
             . esc_html__('Campaigns: with the tripwire or the decoy surfaces on, a token given to one address and sent back from another within a day links the two, and every address linked is blocked, as long as the one that sent it. The log names the campaign (campaign:c-<address>); artex-shield timeline shows each address\'s history', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[event_chain]" value="1"' . $checked((bool) $s['event_chain']) . '> '
+            . esc_html__('Tamper-evident log: each event line in the PHP error log carries the hash of the one before it, so a line changed, added or taken out shows. artex-shield verify-log checks the log; artex-shield evidence and report make an evidence bundle and draft abuse reports from it, sending nothing', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[client_check]" value="1"' . $checked((bool) $s['client_check']) . '> '
             . esc_html__('Client check: a small script reports browser automation (soft evidence only; visitors without JavaScript are never affected)', 'artex-shield') . '</label></td></tr>';
         $area = static function (string $field, string $label, string $help) use ($s, $name): void {

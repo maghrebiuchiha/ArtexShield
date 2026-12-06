@@ -377,6 +377,65 @@ check("a decoy surface's event keeps what a signed-in client sent: printable ASC
     same(['admin', 'decoy', 'a=%00.', 'name=..[31m.' . str_repeat('x', 1012)], [$d->decoy, $e['action'], $e['query'], $e['body']]);
 });
 
+/** Whether $lines follow one another in one chain, as spec/SPEC.md "Event chain" says. */
+function linked(array $lines, string $secret, string $zero, ?string $id = null): bool
+{
+    $prev = $zero;
+    foreach ($lines as $k => $line) {
+        $e = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+        if ($e['seq'] !== $k || $e['prev'] !== $prev || array_slice(array_keys($e), -3) !== ['chain', 'seq', 'prev']
+            || !preg_match('/\A[0-9a-f]{16}\z/', $e['chain']) || $e['chain'] !== ($id ?? json_decode($lines[0], true)['chain'])) {
+            return false;
+        }
+        $prev = ArtexShield\Chain::link($line, $secret);
+    }
+    return true;
+}
+
+check('event chain: links, the reference\'s chain read back, and one chain for every worker on a store', function () use ($data, $files) {
+    $zero = $data['event_chain']['zero'];
+    same(ArtexShield\Chain::ZERO, $zero);
+    foreach ($data['event_chain']['links'] as $item) {
+        same($item['link'], ArtexShield\Chain::link($item['text'], $item['secret']), json_encode($item));
+    }
+    $ref = $data['event_chain']['chain'];
+    same([true, false, false], [linked($ref['lines'], $ref['secret'], $zero, $ref['id']),
+        linked(array_slice($ref['lines'], 1), $ref['secret'], $zero), linked($ref['lines'], '', $zero)]);
+    throws(fn () => Config::make(['event_chain_secret' => 'chain-key']), 'event_chain_secret without event_chain');
+    foreach (['', 'chain-key'] as $secret) {
+        $dir = $files ? sys_get_temp_dir() . '/artex-chain-' . bin2hex(random_bytes(4)) : null;
+        if ($dir !== null) {
+            mkdir($dir);
+        }
+        if (function_exists('wp_cache_get')) {
+            $GLOBALS['__cache'] = [];                                   // nothing left from the cases before
+        }
+        $store = $dir !== null ? new FileStore($dir) : (function_exists('wp_cache_get') ? new ObjectCacheStore() : new MemoryStore());
+        [$lines, $seen] = [[], []];
+        foreach (['203.0.113.60', '198.51.100.61', '2001:db8::61', '192.0.2.61'] as $addr) {     // a worker each
+            $shield = new Shield(['mode' => 'enforce', 'event_chain' => true, 'event_chain_secret' => $secret,
+                'on_event' => function (array $e, ?string $line = null) use (&$lines, &$seen): void {
+                    $lines[] = $line;
+                    $seen[] = $e;
+                }], $store, fn (): float => 1800000000.0);
+            $shield->check($addr, 'GET', '/', '', ['User-Agent' => "sqlmap/1.8.4#stable \u{e9}\u{1f511}"]);
+        }
+        same(4, count($lines));
+        same(true, linked($lines, $secret, $zero));
+        same($lines, array_map([Shield::class, 'line'], $seen));          // on_event gets the event as written
+        if ($dir !== null) {
+            array_map('unlink', glob("$dir/*") ?: []);
+            rmdir($dir);
+        }
+    }
+    $plain = [];
+    (new Shield(['on_event' => function (array $e) use (&$plain): void {
+        $plain[] = func_num_args();
+        $plain[] = $e;
+    }]))->check('203.0.113.60', 'GET', '/', '', ['User-Agent' => 'sqlmap']);
+    same([1, false], [$plain[0], isset($plain[1]['chain'])]);           // off: the hook gets the event alone
+});
+
 check('campaign events: who linked whom, when each client was first seen and its token given', function () {
     // The same requests as the reference's tests/test_campaigns.py (Events), each from a process of its own.
     [$secret, $x, $y, $now, $events] = ['tripwire-secret-0123', '203.0.113.80', '198.51.100.81', 1800000000.0, []];

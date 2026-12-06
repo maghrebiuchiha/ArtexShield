@@ -53,9 +53,11 @@ http {
 | `lure_secret` | off unless set: add lure credentials derived from a secret to `lure_tokens`, a different set for each place planted; `lure_config()` serves the fake config file |
 | `tracks_dict`, `blocks_dict` | name other shared dicts than `artex_shield` and `artex_shield_blocks` |
 | `admin_token` | 16 characters or more: the admin location then answers 401 to a request without `Authorization: Bearer <admin_token>` |
-| `on_event` | a function called with each event, instead of logging it |
+| `on_event` | a function called with each event and its JSON line (with `event_chain`, the sealed line: write it as it is, in order), instead of logging it |
 
 **Events.** Each block, throttle and score is logged to nginx's error log at `warn`, one JSON line per event. nginx's default level is `error`, which hides them, so set `error_log ... warn` as above.
+
+With `event_chain = true` (`ARTEX_SHIELD_EVENT_CHAIN=1` in `artex_settings.lua`), each line also carries `chain` (one per nginx worker), `seq` and `prev`, the SHA-256 of the line before, or with `event_chain_secret` (`ARTEX_SHIELD_EVENT_CHAIN_SECRET`) its HMAC-SHA256. `examples/nginx.conf` passes both variables on with `env` lines. nginx cuts error-log lines at 4,095 bytes, so an event longer than 3,800 bytes (chain fields included) is shortened before it is sealed (its body, query, path and User-Agent, in that order) and marked `"cut": true`. `artex-shield verify-log` (in the Python package) checks the log, read straight from the file or from `docker logs ... 2>&1 | artex-shield verify-log -`; `artex-shield evidence` and `report` export a bundle and draft abuse reports from it, and send nothing. See "Evidence and abuse reports" in the main README.
 
 ### What to plant
 

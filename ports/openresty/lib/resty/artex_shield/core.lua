@@ -14,6 +14,7 @@
 -- their working state in a local context, never on the shield: a call can
 -- wait for a lock, and another request in the same worker runs meanwhile.
 
+local chain_ = require "resty.artex_shield.chain"
 local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
 local crypto = require "resty.artex_shield.crypto"
@@ -108,6 +109,7 @@ function _M.new(options, opts)
     local cfg = config.make(options)
     local self = setmetatable({cfg = cfg}, Shield)
     self.clock = opts.clock or ngx.now
+    self.chain = nil            -- the tamper-evident log: made by each worker on its first event (see emit)
     self.tdict = dict(opts.tracks, "artex_shield")
     self.bdict = dict(opts.blocks, "artex_shield_blocks")
     self.blocks_name = type(opts.blocks) == "string" and opts.blocks or "artex_shield_blocks"
@@ -502,7 +504,7 @@ local function concat_lists(a, b, c)
 end
 
 -- ---- events ----------------------------------------------------------------------------
-local log_json
+local log_json, fit
 
 local function iso(t)
     return os.date("!%Y-%m-%dT%H:%M:%S", floor(t)) .. "+00:00"
@@ -523,6 +525,31 @@ local function info(self, cx, key, wire)
     return out
 end
 
+-- nginx cuts an error-log line at 4095 bytes, its own prefix included: an
+-- event longer than LOG_ROOM bytes is shortened, its longest fields first,
+-- and marked "cut", before it is written (and sealed into its chain, so the
+-- line the chain covers is the line in the log).
+local LOG_ROOM, CHAIN_ROOM = 3800, 120
+local CUT = {{"body", 256}, {"query", 256}, {"path", 256}, {"ua", 128}, {"body", 0}, {"query", 0}, {"path", 32}}
+
+fit = function(event, text, extra)
+    if #text + extra <= LOG_ROOM then
+        return text
+    end
+    event.cut = true
+    for _, step in ipairs(CUT) do
+        local name, keep = step[1], step[2]
+        if type(event[name]) == "string" and #event[name] > keep then
+            event[name] = py.slice(event[name], keep)
+            text = log_json.encode(event)
+            if #text + extra <= LOG_ROOM then
+                return text
+            end
+        end
+    end
+    return log_json.encode(event)
+end
+
 -- extra: fields to add to the event (info(), and the query and body a client
 -- sent on a decoy surface), or nil.
 emit = function(self, action, addr, score, labels, method, path, ua, ref, enforced, extra)
@@ -534,16 +561,31 @@ emit = function(self, action, addr, score, labels, method, path, ua, ref, enforc
             event[k] = v
         end
     end
-    local hook = self.cfg.on_event
+    if not log_json then
+        log_json = require("cjson.safe").new()
+        log_json.encode_escape_forward_slash(false)
+    end
+    local cfg = self.cfg
+    local hook = cfg.on_event
+    local text = log_json.encode(event)
     if hook == nil then
-        if not log_json then
-            log_json = require("cjson.safe").new()
-            log_json.encode_escape_forward_slash(false)
+        text = fit(event, text, cfg.event_chain and CHAIN_ROOM or 0)
+    end
+    local line
+    if cfg.event_chain then
+        -- A shield made in init_by_lua is copied into every worker: each makes
+        -- a chain of its own, so no two write the same chain's seq.
+        local pid = ngx.worker and ngx.worker.pid and ngx.worker.pid() or 0
+        if self.chain == nil or self.chain_pid ~= pid then
+            self.chain, self.chain_pid = chain_.new(cfg.event_chain_secret), pid
         end
-        ngx.log(ngx.WARN, "artex-shield: ", log_json.encode(event))
+        line = chain_.seal(self.chain, event, text)
+    end
+    if hook == nil then
+        ngx.log(ngx.WARN, "artex-shield: ", line or text)
         return
     end
-    local ok, err = pcall(hook, event)
+    local ok, err = pcall(hook, event, line)
     if not ok then
         ngx.log(ngx.ERR, "artex-shield: on_event failed: ", err)
     end

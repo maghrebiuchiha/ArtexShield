@@ -39,6 +39,9 @@
 --                                   comes back from another address within it links the two into one
 --                                   campaign, and every address in it is blocked; needs
 --                                   ARTEX_SHIELD_TRIPWIRE_SECRET. Unset or 0: off
+--   ARTEX_SHIELD_EVENT_CHAIN        1 for a tamper-evident log: each event line carries the hash of the one
+--                                   before it in its worker's chain (artex-shield verify-log checks them)
+--   ARTEX_SHIELD_EVENT_CHAIN_SECRET with ARTEX_SHIELD_EVENT_CHAIN: an HMAC under this secret instead of a hash
 --   ARTEX_SHIELD_CLIENT_CHECK       1 to turn on the client check
 --   ARTEX_SHIELD_ADMIN_TOKEN        16 characters or more: the admin location then asks for it
 
@@ -89,6 +92,10 @@ function _M.from_env()
     if campaigns then
         settings.campaign_window = tonumber(campaigns)
             or error("ARTEX_SHIELD_CAMPAIGN_WINDOW: seconds, not " .. campaigns, 0)
+    end
+    if on("ARTEX_SHIELD_EVENT_CHAIN") then
+        settings.event_chain = true
+        settings.event_chain_secret = set("ARTEX_SHIELD_EVENT_CHAIN_SECRET") or ""
     end
     if on("ARTEX_SHIELD_CLIENT_CHECK") then
         settings.client_check = true
