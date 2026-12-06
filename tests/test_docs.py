@@ -31,6 +31,31 @@ class Links(unittest.TestCase):
                     self.assertTrue(os.path.exists(os.path.join(ROOT, os.path.dirname(readme), target)))
 
 
+def slug(heading):
+    """The anchor GitHub gives a heading."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+class Anchors(unittest.TestCase):
+    def test_every_link_within_the_readme_names_a_heading(self):
+        text = read("README.md")
+        anchors = {slug(h) for h in re.findall(r"^#{2,4} (.+)$", text, re.M)}
+        links = re.findall(r"\]\(#([^)]+)\)", text)
+        self.assertGreater(len(links), 8)
+        for link in links:
+            with self.subTest(link=link):
+                self.assertIn(link, anchors)
+
+    def test_the_lure_table_has_a_row_for_every_feature_below_it(self):
+        text = section(read("README.md"), "Lure intelligence and deception")
+        features = [h for h in re.findall(r"^### (.+)$", text, re.M) if h != "The line it does not cross"]
+        self.assertGreaterEqual(len(features), 9)
+        for heading in features:
+            with self.subTest(heading=heading):
+                self.assertIn(f"](#{slug(heading)}) |", text)
+        self.assertIn("](docs/port-scans.md) |", text)
+
+
 class SetupSteps(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

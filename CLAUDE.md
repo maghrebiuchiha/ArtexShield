@@ -88,6 +88,10 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - Every port passes every case in spec/vectors.json; change the reference and the ports together.
 - README.md "Which one fits your site" tells each kind of site what to use and how; keep its setup steps true
   when an option changes.
+- A lure or deception feature stays inside README.md "The line it does not cross": it detects, deceives on our own
+  server (plain data only: nothing executable, serialized or macro-bearing, no bombs or endless streams, no client
+  bug) and reports, and never connects out to or runs anything on a client. It is off by default and gets a row in
+  the "Lure intelligence and deception" table with the ArtexPot file it came from (tests/test_docs.py checks the rows).
 
 ## Roadmap
 1. Shared state (Redis) so scores and blocks hold across Python and Node workers

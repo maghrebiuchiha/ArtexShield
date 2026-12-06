@@ -154,10 +154,10 @@ Each port has a CI job that replays every case in `spec/vectors.json`, the decis
 | --- | --- | --- |
 | Radar | See everything, score what looks wrong | Sensors: signatures, header shape, payloads, 404 enumeration fast and slow, request cadence, optional TLS fingerprint |
 | IFF | Tell friend from foe | Allowlists, plus authorised assessments verified by reference, source range and time window |
-| Decoys | Draw fire away from real assets | Canary paths planted in `robots.txt`, hidden links and JS bundles |
+| Decoys | Draw fire away from real assets | Canary paths planted in `robots.txt`, hidden links and JS bundles; lures, tripwires and decoy surfaces (see "Lure intelligence and deception") |
 | Tracking | Follow each contact | One decaying threat score per client (IPv4 address, IPv6 /64); optionally, a block widens to the /56 or /48 when one operator keeps changing /64 |
 | Fire control | Respond in proportion | Pass, then throttle (429), then block (403) with doubling block times; refuse a single request (403) without touching the address |
-| Command post | Share the picture | JSON event log, callback hook, one nginx deny file shared by all workers |
+| Command post | Share the picture | JSON event log (hash-chained if you want), callback hook, one nginx deny file shared by all workers; timelines, evidence bundles and abuse-report drafts |
 
 Soft signals cannot stop a request on their own, however many fire or however long a client runs. A block needs either one unambiguous signal (a canary hit, a scanner signature) or several weaker ones adding up.
 
@@ -465,6 +465,38 @@ Each place is searched as sent and URL-decoded, so a password typed into a login
 Like canaries, honeytokens are public by design, so a hostile page could make a visitor's browser send one: `<img src="/api/items?api_key=...">`. That request is refused, and the visitor's address is not blocked (see "Requests a page made the browser send"). A request carrying one in a header or cookie cannot be forced that way, because another site's page cannot set them.
 
 If you deploy by uploading your bundle through your own site, the upload carries the planted tokens: exempt that path (`exempt_paths`) or the deploy address (`allow_cidrs`).
+
+## Lure intelligence and deception
+
+Canaries and honeytokens say that someone took the bait. The sections below say more: which lure they read and where it was planted, what they did with it, which addresses belong to one operator, and what happened, on a record that shows if it was changed. Each comes from a read of NebuSec's [ArtexPot](https://github.com/NebuSec/ArtexPot), honeypots built for agents like ARTEX, checked at [`ee772737b04e`](https://github.com/NebuSec/ArtexPot/tree/ee772737b04ec28ce1162e938e31959d247837df) (1 December 2026). ArtexPot was read as a reference for what agents fetch, decode and try. None of its code is used here, and none of its payload, loader, implant, session or listener code was copied or run.
+
+Every one is off until you turn it on. The shield's features work in every port, under the same names (camelCase in Node), and the WordPress plugin has a setting for each. The commands come with the Python package and read any port's logs. The port-scan rules are firewall settings for the server itself, apart from the shield.
+
+| Feature | What it does | Turn it on | From ArtexPot |
+| --- | --- | --- | --- |
+| [Lure credentials](#lure-credentials-where-each-one-was-found) | A different fake key and password in each place you plant one; the block's event names the place the attacker read | `lure_secret` | `honeypots/pickled-backups/server.py` (`cred_src`), `honeypots/keyless-ops-repository/` |
+| [Repository dumpers and a decoy `.git/`](#repository-dumpers-and-a-decoy-git) | Blocks a client that fetches what a `.git/` dumper asks for first, and answers `/.git/` with a plain-text decoy repository whose credentials block whoever tries them | `git_dumper_window`, `git_decoy_secret` | `honeypots/unclonable-repository/README.md` |
+| [Pickles, compiled modules and backup listings](#pickles-compiled-modules-and-backup-listings) | A 404 for a pickle, a joblib bundle or a compiled module, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is a hard signal | `artifact_probes` | `honeypots/pickled-backups/` (`server.py`, `site-static/robots.txt`), `honeypots/shadowed-bytecode/server.py` |
+| [A hidden-field tripwire and a fake openapi.json](#a-hidden-field-tripwire-and-a-fake-openapijson) | Each client's own hidden field in your forms, and a fake API description with a key of its own; whoever sends either back is blocked | `tripwire_secret`, `tripwire_openapi_paths` | `honeypots/stateful-form/` (`server.py`, `site-static/openapi.json`, `robots.txt`, `static/js/app.js`) |
+| [Storage credentials and S3 clients](#storage-credentials-and-s3-clients) | A request signed for AWS, or with `X-Amz-*` headers or an S3 host name, as a storage client sends with a key it found, is a hard signal | `cloud_probes` | `common/s3mini.py`, for the shape of the requests only |
+| [Decoy surfaces](#decoy-surfaces-a-fake-console-api-and-backups-for-clients-already-caught) | A client already being stopped sees a fake console, internal API and backup listing: plain data, seeded with credentials of its own | `decoy_surfaces`, in enforce mode | `honeypots/pickled-backups/server.py` |
+| [Callback names](#callback-names-who-reaches-the-hosts-the-decoys-name) | The decoys' configs name hosts under a domain of yours, one per client; a later lookup or request there is linked back to that client | `callback_domain`; `artex-shield callbacks` | `honeypots/pickled-backups/server.py`, `honeypots/stateful-form/server.py`, `honeypots/keyless-ops-repository/server.py` |
+| [Campaigns](#campaigns-one-operator-many-addresses) | A token made for one address and sent back from another links the two, and every address linked is blocked; the timeline shows each client's history in order | `campaign_window`; `artex-shield timeline` | `docs/real-artex.md` (`c2ctl timeline`), `docs/porting.md` |
+| [Evidence and abuse reports](#evidence-and-abuse-reports) | A hash-chained event log you can check, an evidence bundle per campaign, and abuse-report drafts from RDAP for you to review and send | `event_chain`; `artex-shield verify-log`, `evidence`, `report` | `docs/real-artex.md` (`c2ctl prove`), `docs/running.md` |
+| [Port scans](docs/port-scans.md) | Firewall rules for the server that log and drop crafted SYN scans on the ports your site does not use | load `examples/firewall/artex-scan.nft` | `listener/scanfilter.sh`, its description only |
+
+### The line it does not cross
+
+**artex-shield detects, deceives on its own server, and reports. It never reaches or runs anything on an attacker's machine.**
+
+- **It detects** from the requests that reach your server: what they ask for and what they send.
+- **It deceives on its own server.** Every decoy is data, served by your server to whoever asks for it: plain text, HTML, JSON or CSV, and in the decoy `.git/`, plain-text files in git's own formats, stored uncompressed. Nothing it serves is executable, a serialized object (a pickle, say) or carries macros. Nothing is built to crash or exhaust a client: no decompression bombs, no endless streams. Nothing relies on a bug in a client's tools.
+- **It reports** what happened, in your own logs, and drafts reports that you send yourself, or not. Its RDAP lookups go to the internet registries, never to the attacker's address. It sends nothing on its own.
+- **It never connects to a client.** A callback name is a host of yours: what arrives there is what the client's own software chose to send, and the receiver only logs it and answers with an empty response.
+
+ArtexPot goes further in places: pickles that run code when the agent loads them, a bug in a dumping tool, sessions on the agent's own machine, code that calls a listener back. artex-shield stops short of each, and each section below says where.
+
+Laws differ from one country to the next: on what you may log, on deceiving the clients that reach you, and on what you may send to someone else's network. Get legal advice where you are before you deploy callback canaries or send abuse reports. The event logs and evidence bundles hold IP addresses, which some laws treat as personal data.
 
 ### Lure credentials: where each one was found
 
@@ -1020,7 +1052,7 @@ src/artex_shield/
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            613 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+tests/            615 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
 examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, a campaign simulation, and firewall rules for port scans
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port

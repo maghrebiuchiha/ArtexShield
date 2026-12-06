@@ -42,6 +42,10 @@ It is a port of the open-source artex-shield Python package and is held to the s
 
 They see a reference in the 403 page. Find it under Recent events or in the PHP error log, then press Unblock next to their network under "Blocked now".
 
+= Does it attack anyone back? =
+
+No. It detects, deceives on your own server and reports. Its decoys are plain data that your site serves to whoever asks for them. It never connects to a visitor, never sends anything that runs on their machine, and sends no report by itself: the abuse-report drafts of the artex-shield Python package are for you to read and send, or not. Laws differ between countries: get legal advice before you use callback names or send abuse reports.
+
 = Does it read request bodies? =
 
 Only with honeytokens on, and only the first 64 KiB, to look for the planted credentials. Attack payloads in bodies are not scored.
