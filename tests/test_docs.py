@@ -6,7 +6,7 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-READMES = ["README.md", "ports/node/README.md", "ports/php/README.md", "ports/openresty/README.md"]
+READMES = ["README.md", "ports/node/README.md", "ports/php/README.md", "ports/openresty/README.md", "docs/port-scans.md"]
 
 
 def read(path):
@@ -91,3 +91,33 @@ class ArtexTable(unittest.TestCase):
         self.assertGreater(len(rows), 10)
         for behaviour, source, defence in rows[1:]:
             self.assertTrue(source.strip(), behaviour)
+
+
+class PortScans(unittest.TestCase):
+    """docs/port-scans.md shows the firewall files as they are, the files agree
+    on the site's ports, and its ARTEX facts are from the baseline's commit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.page = read("docs/port-scans.md")
+
+    def test_the_page_shows_the_files_as_they_are(self):
+        for path in ("examples/firewall/artex-scan.nft", "examples/firewall/artex-scan.iptables"):
+            with self.subTest(path=path):
+                self.assertIn(read(path), self.page)
+
+    def test_the_files_list_the_same_ports(self):
+        nft = re.search(r"^define SITE_PORTS = \{ ([0-9, ]+) \}$", read("examples/firewall/artex-scan.nft"), re.M)
+        self.assertIsNotNone(nft)
+        ports = {p.strip() for p in nft.group(1).split(",")}
+        self.assertIn("22", ports)
+        for path in ("examples/firewall/artex-scan.iptables", "examples/firewall/artex-scan.ip6tables"):
+            with self.subTest(path=path):
+                lists = re.findall(r"^-A ARTEX_SCAN -p tcp -m multiport --dports ([0-9,]+) -j RETURN$", read(path), re.M)
+                self.assertEqual([set(found.split(",")) for found in lists], [ports])
+
+    def test_its_artex_facts_are_from_the_baseline_s_commit(self):
+        import json
+        commit = json.loads(read("tools/artex_baseline.json"))["artex_commit"]
+        cited = set(re.findall(r"https://github\.com/BaaRai/ARTEX/tree/([0-9a-f]{40})", self.page))
+        self.assertEqual(cited, {commit}, "check the page's ARTEX facts again at the new commit")

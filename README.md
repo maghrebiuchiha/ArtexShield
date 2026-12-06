@@ -995,7 +995,7 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 - **About 60 guessed paths an hour per address are still free**, and 14 a minute until that allowance is spent; from ARTEX's own wordlist, 7 every 10 minutes. Trying methods is free up to 3 on a path, or 4 spread over more than 5 minutes; guessing parameter names, 11 on a path every 10 minutes, and any number from a client that claims, by its headers, to be a page of the site. Guessing values of one query parameter (`/item?id=1`, `?id=2`) is not counted at all, because the path is the same.
 - **Payload patterns are a net, not a parser.** A bare `;id` or `|id` is not scored, because it reads the same as a list. Injection sent only in a `Referer`, cookie or other header is not scored, apart from JNDI lookups and callback domains. Encodings a pattern does not expect get through. To let search text through, some payload forms are not scored: a bare `<script>` tag with no code, a lone `<svg>` or `<iframe>`, a number left dangling after `OR` (`' or 1`), `UNION SELECT` after a plain word with a one-word list (`x union select a`), and two levels of `../` to a file with no server-side extension. And a search that is itself a payload (`sleep(5)`, `{{7*7}}`, `' or 1=1--`) still scores.
 - **The client check is a speed bump, not a lock.** Anyone who reads this README can call `/_artex/check?f=0` and get a clean cookie, and a stealth plugin can hide `navigator.webdriver` (ARTEX ships none today). It catches clients that do not know it is there, and only ever as soft evidence.
-- **Request bodies are inspected only for honeytokens**, and only their first 64 KB; attack payloads in a body are not scored. Nor are messages on an open WebSocket inspected, by the middleware or the proxy, and nmap port scans never reach a web app at all. Keep your firewall and, if you have one, your WAF.
+- **Request bodies are inspected only for honeytokens**, and only their first 64 KB; attack payloads in a body are not scored. Nor are messages on an open WebSocket inspected, by the middleware or the proxy, and nmap port scans never reach a web app at all. Keep your firewall and, if you have one, your WAF. [docs/port-scans.md](docs/port-scans.md) has an optional firewall snippet that logs and drops the SYNs raw-packet scanners build, on the ports your site does not use.
 - **An exposed dump that really exists is served.** The shield cannot tell `db-backup.sql` from `employee-handbook.zip` until the app answers, so it waits for the 404.
 - **Memory, and forgetting.** Each process tracks up to `max_tracks` clients (50,000), forgetting the least recently seen first. A track takes about 0.8 KB after one request and at most about 7 KB, so 40 to 350 MB in all. Someone with fresh addresses to spare (a /48 holds 65,536 /64s) can fill the table, and the clients pushed out lose their scores; their past blocks, which lengthen the next one, are kept apart for `strike_memory` (up to `max_strike_memory` addresses). Blocks are kept apart (`max_blocks`) and stay. Lower `max_tracks` for a tighter bound.
 - **Shared addresses.** Blocking an address also blocks everyone behind the same NAT, VPN or campus network. IPv6 block widening, if you turn it on, covers more: a /56 can be one household or, with some providers, hundreds of customers. This is why blocks expire and why `monitor` is the default mode.
@@ -1020,11 +1020,12 @@ src/artex_shield/
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            610 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
-examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
+tests/            613 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, a campaign simulation, and firewall rules for port scans
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port
 ports/php/        the WordPress plugin and PHP port
 ports/openresty/  the nginx edge module for OpenResty
+docs/             port-scans.md: the optional firewall snippet for raw-packet port scans
 Dockerfile        the proxy's image
 ```
