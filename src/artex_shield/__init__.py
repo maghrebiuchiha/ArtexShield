@@ -18,8 +18,11 @@ are blocked because of how they behave, and blocks expire.
 """
 from .core import Config, Decision, Engagement, Shield
 from .client_check import tag as _client_check_tag
-from .decoys import (Honeytokens, honeytoken_html, honeytoken_js, html_trap, js_trap, make_canaries,
-                     make_honeytokens, robots_txt_block)
+from .decoys import (GIT_DECOY_PLACES, LURE_PLACES, SURFACES, TRIPWIRE_PLACES, GitDecoy, Honeytokens, Lure, Tripwire,
+                     callback_domain, debug_build_html, debug_build_js, honeytoken_html, honeytoken_js, html_trap, js_trap, lure_config,
+                     lure_html, lure_js, lure_robots, lure_tokens, make_canaries, make_debug_build, make_git_decoy,
+                     make_honeytokens, make_lures, read_tripwire, robots_txt_block, tripwire_field, tripwire_openapi,
+                     tripwire_token)
 from .middleware import ShieldASGI, ShieldWSGI
 
 
@@ -30,5 +33,10 @@ def client_check_tag(config: Config) -> str:
 
 __all__ = ["Shield", "Config", "Engagement", "Decision", "ShieldWSGI", "ShieldASGI",
            "make_canaries", "robots_txt_block", "html_trap", "js_trap", "client_check_tag",
+           "make_debug_build", "debug_build_html", "debug_build_js",
+           "LURE_PLACES", "Lure", "make_lures", "lure_tokens", "lure_html", "lure_js", "lure_robots", "lure_config",
+           "GIT_DECOY_PLACES", "GitDecoy", "make_git_decoy",
+           "TRIPWIRE_PLACES", "Tripwire", "tripwire_token", "read_tripwire", "tripwire_field", "tripwire_openapi",
+           "SURFACES", "callback_domain",
            "Honeytokens", "make_honeytokens", "honeytoken_js", "honeytoken_html"]
 __version__ = "1.0.0"

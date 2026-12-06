@@ -13,10 +13,12 @@ use ArtexShield\Decoys;
 use ArtexShield\Guard;
 use ArtexShield\Request;
 use ArtexShield\Shield;
+use ArtexShield\Signatures;
 use ArtexShield\Store\FileStore;
 use ArtexShield\Store\MemoryStore;
 use ArtexShield\Store\ObjectCacheStore;
 use ArtexShield\Store\Store;
+use ArtexShield\Util;
 
 final class Plugin
 {
@@ -26,6 +28,21 @@ final class Plugin
         'secret' => '',                 // made on activation; decides canaries, honeytokens and the check's key
         'decoys' => true,               // plant canaries (and honeytokens, if on) on the site's pages
         'honeytokens' => true,
+        'lures' => false,               // lure credentials, one set per place planted (off unless turned on)
+        'git_dumper' => false,          // two .git/ files a dumper fetches first, within an hour: a hard signal
+        'git_decoy' => false,           // answer /.git/ with an inert decoy repository holding lure credentials
+        'artifacts' => false,           // a 404 for a pickle, joblib bundle, compiled module or a listing of where they are kept: hard
+        'artifact_ignore_prefixes' => [],   // where the site really serves such files: its 404s there never count
+        'cloud' => false,               // an AWS signature, an X-Amz-* header or an S3 endpoint's Host, on a site with no storage API: hard
+        'cloud_ignore_prefixes' => [],  // paths that do take such requests
+        'cloud_ignore_hosts' => [],     // host names that do, with the names under them (the site's own are added)
+        'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
+        'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
+        'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
+        'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
+        'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
+                                        // the two for a day, and every address linked is blocked
+        'event_chain' => false,         // each event line carries the hash of the one before (artex-shield verify-log)
         'client_check' => false,
         'trusted_proxies' => [],
         'allow_cidrs' => [],
@@ -86,12 +103,41 @@ final class Plugin
             'trusted_proxies' => array_values((array) $s['trusted_proxies']),
             'allow_cidrs' => array_values((array) $s['allow_cidrs']),
             'exempt_paths' => array_values((array) $s['exempt_paths']),
+            'git_dumper_window' => $s['git_dumper'] ? 3600.0 : 0.0,
+            'artifact_probes' => (bool) $s['artifacts'],
+            'artifact_ignore_prefixes' => array_values((array) $s['artifact_ignore_prefixes']),
+            'cloud_probes' => (bool) $s['cloud'],
+            'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
+            'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),
+            'event_chain' => (bool) $s['event_chain'],
             'on_event' => [self::class, 'record'],
         ];
         if ($secret !== '') {
             $options['canary_paths'] = Decoys::canaries($secret);
+            $options['debug_build_paths'] = [Decoys::debugBuild($secret)];
             if ($s['honeytokens']) {
                 $options['honeytokens'] = Decoys::honeytokens($secret);
+            }
+            if ($s['lures']) {
+                $options['lure_tokens'] = Decoys::lureTokens(Decoys::lures($secret));
+            }
+            if ($s['git_decoy']) {
+                $options['git_decoy_secret'] = $secret;
+            }
+            if ($s['tripwire'] || $s['decoy_surfaces']) {      // the surfaces hand out tripwire tokens
+                $options['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+            }
+            if ($s['tripwire']) {
+                $options['tripwire_openapi_paths'] = array_values((array) $s['tripwire_openapi_paths']);
+            }
+            if ($s['decoy_surfaces']) {
+                $options['decoy_surfaces'] = Decoys::SURFACES;
+            }
+            if (($s['tripwire'] || $s['decoy_surfaces']) && (string) $s['callback_domain'] !== '') {
+                $options['callback_domain'] = (string) $s['callback_domain'];
+            }
+            if (($s['tripwire'] || $s['decoy_surfaces']) && $s['campaigns']) {
+                $options['campaign_window'] = 86400.0;
             }
             if ($s['client_check']) {
                 $options['client_check'] = true;
@@ -153,7 +199,9 @@ final class Plugin
         return Guard::reply($d);
     }
 
-    /** Canaries in robots.txt and the page, honeytokens in a comment and a script, the check's tag. */
+    /** Canaries and the decoy debug build in robots.txt and the page, honeytokens in a comment and a script,
+     * lures (if on) in all three and a fake config file, the tripwire's field (if on) in the login forms, the
+     * check's tag. */
     private static function plant(): void
     {
         $s = self::settings();
@@ -163,10 +211,12 @@ final class Plugin
         }
         if ($s['decoys']) {
             $canaries = Decoys::canaries($secret);
-            add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n" . Decoys::robotsTxtBlock($canaries), 99);
-            add_action('wp_footer', static function () use ($canaries, $s, $secret): void {
-                echo Decoys::htmlTrap($canaries[0]), "\n";
-                $script = Decoys::jsTrap($canaries[1]);
+            $build = Decoys::debugBuild($secret);
+            add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n"
+                . Decoys::robotsTxtBlock([...$canaries, $build]), 99);
+            add_action('wp_footer', static function () use ($canaries, $build, $s, $secret): void {
+                echo Decoys::htmlTrap($canaries[0]), "\n", Decoys::debugBuildHtml($build), "\n";
+                $script = Decoys::jsTrap($canaries[1]) . "\n" . Decoys::debugBuildJs($build);
                 if ($s['honeytokens']) {
                     $tokens = Decoys::honeytokens($secret);
                     echo Decoys::honeytokenHtml($tokens), "\n";
@@ -175,15 +225,60 @@ final class Plugin
                 echo "<script>\n", $script, "\n</script>\n";
             }, 99);
         }
+        if ($s['lures']) {
+            // Each place its own credentials, so the event of whoever presents
+            // one names the place: lure:html-comment, lure:js-bundle,
+            // lure:robots-txt, lure:fake-config.
+            $lures = Decoys::lures($secret);
+            Guard::serveText(self::lureConfigPath(), Decoys::lureConfig($lures));
+            add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n"
+                . Decoys::lureRobots($lures), 100);
+            add_action('wp_footer', static function () use ($lures): void {
+                echo Decoys::lureHtml($lures), "\n<script>\n", Decoys::lureJs($lures, '__opsConfig'), "\n</script>\n";
+            }, 100);
+        }
+        if ($s['tripwire']) {
+            // The visitor's own hidden field in wp-login.php's login, registration and
+            // lost-password forms (pages no cache keeps: the field differs per visitor),
+            // and wherever a theme or plugin calls do_action('artex_shield_tripwire_field')
+            // inside a form of its own. Browsers never send it; a request that sends it
+            // back is blocked. Read now: once plugins are loaded, WordPress adds slashes
+            // to everything in $_SERVER.
+            $field = (string) ($_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '');
+            foreach (['login_form', 'register_form', 'lostpassword_form', 'artex_shield_tripwire_field'] as $form) {
+                add_action($form, static fn () => print($field . "\n"));
+            }
+        }
         if ($s['client_check']) {
             add_action('wp_head', static fn () => print(self::shield()->clientCheckTag() . "\n"), 1);
         }
     }
 
-    /** Each event: the PHP error log, and the last few for the settings page. */
-    public static function record(array $event): void
+    /** The site's own host names that look like an S3 endpoint (s3.example.com), which every visitor sends:
+     * the cloud probes leave them alone. */
+    private static function ownS3Hosts(): array
     {
-        error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES));
+        $out = [];
+        foreach ([home_url('/'), site_url('/')] as $url) {
+            $host = rtrim(Util::asciiLower((string) parse_url($url, PHP_URL_HOST)), '.');
+            if (preg_match('/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/D', $host) && Signatures::search(Signatures::get()['s3_host'], $host)) {
+                $out[] = $host;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    /** Where the fake config lure is served: config/production.yml under the site's address. */
+    public static function lureConfigPath(): string
+    {
+        return rtrim((string) parse_url(home_url('/'), PHP_URL_PATH), '/') . '/config/production.yml';
+    }
+
+    /** Each event: the PHP error log (its line as given, when the log is chained), and the last few for the
+     * settings page. */
+    public static function record(array $event, ?string $line = null): void
+    {
+        error_log('artex-shield: ' . ($line ?? Shield::line($event)));
         $store = self::store();
         $store->lock('events');
         try {

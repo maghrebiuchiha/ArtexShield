@@ -14,17 +14,29 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 - **Feedback from WordPress.** At shutdown, the status and `Content-Type` WordPress answered with go back to the shield. That is how 404s count as guessing, and how the client check knows who loaded pages.
 - **Decoys.** The plugin plants them itself:
   - canary paths in `robots.txt`, a hidden link and a dead JS constant in the footer;
+  - a decoy debug build in `robots.txt`, an HTML comment and the same script: fetching it blocks at once;
   - with honeytokens on, a fake staging login in an HTML comment and a fake API key in a script;
+  - with lure credentials on (off by default), a different fake login in each of an HTML comment, a script and `robots.txt`, and a fake `config/production.yml` it serves as plain text: whoever presents one is blocked, and the event names the place (`lure:robots-txt`, ...);
+  - with the hidden-field tripwire on (off by default), each visitor's own hidden field in the login, registration and lost-password forms, and in any form that calls `do_action('artex_shield_tripwire_field')`: a browser never sends it, and whoever posts it back is blocked;
   - with the client check on, its `<script>` tag in the head.
 - **The client check's endpoints** (`/_artex/check.js` and `/_artex/check`) are answered by the plugin.
-- **Honeytokens in bodies.** With honeytokens on, the first 64 KiB of a request body is read for them. PHP keeps `php://input` readable, so WordPress still gets the whole body. A multipart form never reaches `php://input` (PHP parses it into `$_POST`), so its fields are read instead.
+- **Repository dumpers** (off by default): with "Repository dumpers" ticked, a client that asks for two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within an hour is blocked. With "Decoy .git/" ticked, the plugin answers `/.git/` with a fake repository of plain text files holding lure credentials, even to a blocked client, and WordPress never handles it. Both need the web server to hand `/.git/` to WordPress: Apache with WordPress's own `.htaccess` does when there is no `.git/` on disk. See "Repository dumpers" in the main README.
+- **Serialized and bytecode artifacts** (off by default): with it ticked, a "not found" for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is a hard signal. Paths listed under "Paths that serve such files" never count. See "Pickles, compiled modules and backup listings" in the main README.
+- **Cloud credentials** (off by default): with it ticked, a request with an AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint (`s3.<domain>`, `<bucket>.s3.<domain>`) is a hard signal. Paths listed under "Paths that take AWS requests" and host names under "Host names that take AWS requests" never count, and the plugin leaves out the site's own address when it looks like an S3 endpoint. See "Storage credentials and S3 clients" in the main README.
+- **A fake openapi.json** (off by default, with the tripwire): the plugin answers the paths listed under "Fake openapi.json" (`/openapi.json`) with a fake API description whose service key is the visitor's own, even to a blocked client. Whoever uses the key is blocked. Keep the pages that hold the hidden field out of shared caches. See "A hidden-field tripwire" in the main README.
+- **Decoy surfaces** (off by default, enforce mode only): with "Decoy surfaces" ticked, a client the plugin is stopping that asks for `/admin`, `/api/internal` or `/backup` gets a fake staff console, internal API or backup listing instead of the 403, answered before WordPress loads its theme. They are plain HTML, JSON, CSV and text, seeded with credentials of the client's own; whoever uses one is blocked, and what a signed-in client does in the fake console is logged. Visitors who are not stopped always get your site. See "Decoy surfaces" in the main README.
+- **Callback names** (off by default): with the tripwire or the decoy surfaces on, a "Callback domain" (a domain of yours where nothing real lives, such as `cb.example.com`) makes the fake openapi.json and the decoy configs name hosts under it, `<token>.cb.example.com`, one per visitor. Point that domain at `artex-shield callbacks serve`, or log its DNS queries and read them with `artex-shield callbacks read` (both in the Python package), and a later lookup or request is linked back to the visitor it was made for. See "Callback names" in the main README.
+- **Campaigns** (off by default): with the tripwire or the decoy surfaces on and "Campaigns" ticked, a token made for one address and sent back from another within a day links the two into one campaign, and every address in it is blocked as long as the one that sent it. The events name the campaign (`campaign:c-<address>`), and `artex-shield timeline` (in the Python package) reads each address's history back from the PHP error log. Campaigns are kept in the plugin's store, so every PHP worker sees them. See "Campaigns" in the main README.
+- **A tamper-evident log** (off by default): with "Tamper-evident log" ticked, each event line in the PHP error log also carries `chain`, `seq` and `prev`, the SHA-256 of the line before. One chain is kept in the plugin's store for every PHP worker. `artex-shield verify-log` (in the Python package) checks the lines, and `artex-shield evidence` and `report` export a bundle and draft abuse reports from them; nothing is sent. The plugin's chain has no secret, so keep the last hash `verify-log` prints somewhere else. Point PHP's `error_log` at a file: PHP-FPM cuts what workers write to stderr at its `log_limit`, which breaks the chain. See "Evidence and abuse reports" in the main README.
+- **Honeytokens in bodies.** With honeytokens or the tripwire on, the first 64 KiB of a request body is read for them. PHP keeps `php://input` readable, so WordPress still gets the whole body. A multipart form never reaches `php://input` (PHP parses it into `$_POST`), so its fields are read instead.
+- Where each lure comes from, and the line none of them crosses (they detect, deceive on your own server and report, and never reach or run anything on a client's machine), is in "Lure intelligence and deception" in the main README.
 
 **Settings → ARTEX Shield** covers:
 
 - the mode (monitor, the default, or enforce);
 - the secret;
-- the decoy, honeytoken and client-check switches;
-- trusted proxies, the allowlist and exempt paths, one per line, each checked before it is saved;
+- the decoy, honeytoken, lure, repository-dumper, decoy `.git/`, artifact, cloud-credential, tripwire, decoy-surface, campaign, tamper-evident log and client-check switches, and the callback domain;
+- trusted proxies, the allowlist, exempt paths, the paths that serve artifacts, the paths and host names that take AWS requests, and the fake openapi.json's paths, one per line, each checked before it is saved;
 - where state is kept.
 
 The page also lists what is blocked now, with an Unblock button for each entry, and the last 25 events. Every event also goes to the PHP error log as one JSON line.
@@ -68,9 +80,24 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | Variable | Setting |
 | --- | --- |
 | `ARTEX_SHIELD_MODE` | `monitor` (the default) or `enforce` |
-| `ARTEX_SHIELD_SECRET` | a long random string you keep; it decides the canaries, the fake credentials and the client check's key |
+| `ARTEX_SHIELD_SECRET` | a long random string you keep; it decides the canaries, the decoy debug build, the fake credentials and the client check's key |
 | `ARTEX_SHIELD_TRUSTED_PROXIES`, `ARTEX_SHIELD_ALLOW_CIDRS`, `ARTEX_SHIELD_EXEMPT_PATHS` | lists, separated by commas or spaces |
 | `ARTEX_SHIELD_CLIENT_CHECK` | `1` to turn on the client check |
+| `ARTEX_SHIELD_LURES` | `1` to turn on lure credentials (with the secret): it then serves the fake config file |
+| `ARTEX_SHIELD_LURE_CONFIG_PATH` | where it serves it; `/config/production.yml` by default |
+| `ARTEX_SHIELD_GIT_DUMPER` | `1` to block a client that asks for two of the `.git/` files a dumper fetches first, within an hour |
+| `ARTEX_SHIELD_GIT_DECOY` | `1` to answer `/.git/` with the decoy repository (with the secret) |
+| `ARTEX_SHIELD_ARTIFACT_PROBES` | `1` to make a 404 for a pickle, a joblib bundle or a compiled module under `__pycache__/`, or for a listing of `/backup/`, `/debug/` or `/static/models/`, a hard signal |
+| `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES` | where the site really serves such files, separated by commas or spaces: its 404s there never count |
+| `ARTEX_SHIELD_CLOUD_PROBES` | `1` to make a request with an AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint a hard signal |
+| `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES`, `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS` | the paths, and the host names (with the names under them), where the site really takes such requests, separated by commas or spaces; list the site's own name if it starts with `s3.` or holds `.s3.` |
+| `ARTEX_SHIELD_TRIPWIRE` | `1` to turn on the hidden-field tripwire (with the secret): each visitor's own field is then in `$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']`, to print inside your forms (`<?= $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>`) |
+| `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` | where it answers with the fake openapi.json (`/openapi.json`), separated by commas or spaces; needs `ARTEX_SHIELD_TRIPWIRE` |
+| `ARTEX_SHIELD_DECOY_SURFACES` | the decoy surfaces to show clients it is stopping, in enforce mode: any of `admin`, `api`, `backup`, separated by commas or spaces (with the secret). They work where those paths reach PHP |
+| `ARTEX_SHIELD_CALLBACK_DOMAIN` | with the tripwire or the decoy surfaces on, a domain of yours where nothing real lives (`cb.example.com`): the fake openapi.json and the decoy configs then name hosts under it, one per client. See "Callback names" in the main README for the receiver and the DNS log |
+| `ARTEX_SHIELD_CAMPAIGN_WINDOW` | with the tripwire or the decoy surfaces on, seconds (`86400`): a token made for one address and sent back from another within that long links the two, and every address linked is blocked. See "Campaigns" in the main README |
+| `ARTEX_SHIELD_EVENT_CHAIN` | `1` to make the event log tamper-evident: each line also carries `chain`, `seq` and `prev`, checked by `artex-shield verify-log`. See "Evidence and abuse reports" in the main README |
+| `ARTEX_SHIELD_EVENT_CHAIN_SECRET` | with `ARTEX_SHIELD_EVENT_CHAIN`, a secret: `prev` is then an HMAC-SHA256 under it, which nobody without it can make again. Give `verify-log` the same in its environment |
 | `ARTEX_SHIELD_DATA_DIR` | where scores and blocks are kept, shared by every PHP worker; by default a directory in the system's temporary directory |
 
 PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_SHIELD_MODE] = enforce` line per variable in the pool.
@@ -84,12 +111,16 @@ PHP-FPM passes the environment on with `clear_env = no`, or with an `env[ARTEX_S
 **What it sees.** Only requests PHP handles:
 
 - With a front controller (Laravel, Symfony, Drupal, most frameworks), that is every request. Files the web server serves itself never reach PHP, so their 404s are not counted.
-- The client check's script ends in `.js`, so it needs a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does.
+- The client check's script ends in `.js`, the decoy debug build in `.zip`, the fake config in `.yml` and the fake openapi.json in `.json`, so they need a server that sends missing paths to the front controller, as `try_files $uri $uri/ /index.php` does. Where the web server answers a missing file itself, fetching the decoy is a plain 404 and blocks no one; the canaries, which have no extension, still work.
+- The artifact sensor counts only the 404s PHP answers, so a missing `.pkl` or `.pyc` the web server answers itself goes unseen, as above.
+- The repository-dumper sensor and the decoy `.git/` see `/.git/` only if it reaches PHP the same way. Many nginx setups deny dot-paths before PHP is asked (`location ~ /\. { deny all; }`); with such a rule, `/.git/` gets nginx's own 403 and neither option sees it.
 
 **What to plant.** Print it with the same secret:
 
 ```bash
 ARTEX_SHIELD_SECRET='...' php /opt/artex-shield/examples/decoys.php
+ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_LURES=1 php /opt/artex-shield/examples/decoys.php    # and the lures
+ARTEX_SHIELD_SECRET='...' ARTEX_SHIELD_TRIPWIRE=1 php /opt/artex-shield/examples/decoys.php # and the tripwire
 ```
 
 `tests/prepend.php` runs all of this under PHP's built-in server, with `auto_prepend_file` set.
@@ -104,7 +135,7 @@ $shield = new ArtexShield\Shield(['mode' => 'monitor', 'trusted_proxies' => ['10
 $request = ArtexShield\Request::fromGlobals($_SERVER);            // read as the plugin reads it
 $ip = $shield->clientIp($request->peer, $request->headers['x-forwarded-for'] ?? null);
 $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers);   // ->action, ->stop(), ->hits, ->ref
-// ... after the response: $shield->observe($ip, $request->path, $status, $d->induced, $contentType);
+// ... after the response: $shield->observe($ip, $request->path, $status, $d->induced, $contentType, $d->method);
 ```
 
 Settings use the reference's snake_case names (`throttle_score`, `exempt_paths`, ...); unknown names are refused.

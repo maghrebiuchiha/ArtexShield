@@ -53,6 +53,58 @@ function _M.prefixes(entries, field)
     return out
 end
 
+local DOT = {[46] = true}
+local ASCII_LOWER = {}
+for b = 65, 90 do
+    ASCII_LOWER[string.char(b)] = string.char(b + 32)
+end
+
+-- Letters A-Z in lower case, and nothing else.
+local function ascii_lower(s)
+    return (gsub(s, "[A-Z]", ASCII_LOWER))
+end
+
+-- Validated host names (letters, digits, hyphens and dots, as in s3.example.com), in lower case and without a
+-- trailing dot, or nil and an error.
+function _M.hosts(entries, field)
+    if type(entries) == "string" then
+        return nil, field .. " must be a list of host names, not one string"
+    end
+    if type(entries) ~= "table" then
+        return nil, field .. " must be a list of host names"
+    end
+    local out = {}
+    for k, entry in ipairs(entries) do
+        local name = type(entry) == "string" and py.rtrim_bytes(ascii_lower(entry), DOT) or ""
+        if name == "" or #name > 253 or find(name, "[^a-z0-9%.%-]") or sub(name, 1, 1) == "."
+                or find(name, "..", 1, true) then
+            return nil, field .. ": " .. json_repr(entry) .. " must be a host name, such as s3.example.com"
+        end
+        out[k] = name
+    end
+    return out
+end
+
+-- Is the name a Host header holds one of names, or below one ("s3.example.com" covers
+-- "bucket.s3.example.com")? Its port and a trailing dot are left out, letters compared in ASCII lower case.
+function _M.host_under(host, names)
+    if not names[1] then
+        return false
+    end
+    local name = py.trim_bytes(host, py.OWS)
+    local colon = find(name, ":", 1, true)
+    if colon then
+        name = sub(name, 1, colon - 1)
+    end
+    name = ascii_lower(py.rtrim_bytes(name, DOT))
+    for _, n in ipairs(names) do
+        if name == n or sub(name, -(#n + 1)) == "." .. n then
+            return true
+        end
+    end
+    return false
+end
+
 -- Is this path segment a step up, as some server reads it? "..", and also
 -- "..;param" (Tomcat, Jetty and Spring drop the parameter), ".." cut short by
 -- a NUL, and dots and spaces after it, which some servers trim away.
@@ -125,6 +177,48 @@ function _M.induced(h)
     end
     origin = py.lower((py.after_last(origin, "@")))
     return origin ~= "" and origin ~= host
+end
+
+-- Did a page of this site send it: a link followed, a form, the site's own
+-- script? Sec-Fetch-Site: same-origin, or without it a Referer from the same host.
+function _M.own_page(h)
+    local site = py.lower(py.strip(h["sec-fetch-site"] or ""))
+    if site ~= "" then
+        return site == "same-origin"
+    end
+    local referer = h["referer"] or ""
+    local host = py.lower(py.strip(h["host"] or ""))
+    if referer == "" or host == "" then
+        return false
+    end
+    local origin = py.netloc(py.strip(referer))
+    if not origin then
+        return false
+    end
+    return py.lower((py.after_last(origin, "@"))) == host
+end
+
+-- The distinct query parameter names, decoded as the payload scan decodes
+-- them, in the order they came: at most 64.
+function _M.param_names(query)
+    local names, seen, start = {}, {}, 1
+    while start <= #query + 1 do
+        local amp = find(query, "&", start, true) or #query + 1
+        local pair = sub(query, start, amp - 1)
+        if pair ~= "" then
+            local eq = find(pair, "=", 1, true)
+            local name = _M.decode(eq and sub(pair, 1, eq - 1) or pair)
+            if name ~= "" and not seen[name] then
+                seen[name] = true
+                names[#names + 1] = name
+                if #names == 64 then
+                    break
+                end
+            end
+        end
+        start = amp + 1
+    end
+    return names
 end
 
 -- UNION/**/SELECT with comments turned into spaces; MySQL's /*!50000 ... */

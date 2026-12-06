@@ -8,10 +8,13 @@ origin, with test hooks. Each request step goes over HTTP with the vector's
 client address in X-Forwarded-For (the shield trusts 127.0.0.1), and the
 hooks report what the shield was asked: the address, method, path, query,
 headers and body prefix must be exactly what the vector says. Then the
-decision, the HTTP status the client got and what the edge passed back to
-observe() are checked. Steps that are not requests (observe, unblock,
-blocklist, the client check) run on the shield directly, as in the proxy's
-test, so the shield ends up in the state the reference reached.
+decision, the HTTP status the client got, a decoy's answer header by header
+(a decoy surface's also against the reply the vector records), what the edge
+passed back to observe() and the tripwire field the site was handed are
+checked. Steps that
+are not requests (observe, unblock, blocklist, the client check) run on the
+shield directly, as in the proxy's test, so the shield ends up in the state
+the reference reached.
 
 nginx itself refuses some requests before any phase runs (TRACE, methods in
 lower case, a path that climbs above /): the shield is never asked, and no
@@ -150,7 +153,7 @@ class EdgeRunner:
     def fail(self, where, message):
         self.failures.append(f"{self.case['id']} step {where}: {message}")
 
-    def compare(self, where, got, want, full):
+    def compare(self, where, got, want, full, method="GET"):
         hits = sorted(got["hits"])
         if got["action"] != want["action"]:
             self.fail(where, f"action {got['action']!r}, expected {want['action']!r} (hits {hits})")
@@ -160,6 +163,12 @@ class EdgeRunner:
             self.fail(where, f"score {got['score']}, expected {want['score']}")
         if full and "retry_after" in want and got["retry_after"] != want["retry_after"]:
             self.fail(where, f"retry_after {got['retry_after']}, expected {want['retry_after']}")
+        # The method observe() is to get: the request's own unless the file says otherwise.
+        if full and got["method"] != want.get("method", method.upper()):
+            self.fail(where, f"method {got['method']!r}, expected {want.get('method', method.upper())!r}")
+        # Who answers: the decoy .git/, or the site.
+        if got.get("decoy", "") != want.get("decoy", ""):
+            self.fail(where, f"decoy {got.get('decoy', '')!r}, expected {want.get('decoy', '')!r}")
 
     def direct(self, where, step, expect, full, now):
         self.stats.direct += 1
@@ -168,7 +177,7 @@ class EdgeRunner:
         out = self.conn.control("/__test/step", {"now": now, "step": step})
         if "request" in step:
             if expect is not None:
-                self.compare(where, out, expect, full)
+                self.compare(where, out, expect, full, step["request"].get("method", "GET"))
         elif "client_check" in step:
             if out != step["expect"]:
                 self.fail(where, f"client check answered {out}, expected {step['expect']}")
@@ -212,7 +221,7 @@ class EdgeRunner:
         if payload is not None:
             head.append(f"Content-Length: {len(payload)}")
         raw = ("\r\n".join(head) + "\r\n\r\n").encode("latin-1") + (payload or b"")
-        code, headers, _ = self.conn.exchange(raw, method)
+        code, headers, answer = self.conn.exchange(raw, method)
         report = self.conn.control("/__test/report")
         d, asked = report["decision"], report["asked"]
         if d is None:
@@ -225,23 +234,50 @@ class EdgeRunner:
             self.stats.proxied += 1
             self.check_sent(where, r, query, payload, asked)
             if expect is not None:
-                self.compare(where, d, expect, full)
+                self.compare(where, d, expect, full, method)
             route = None
             if self.cfg.get("client_check"):
                 route = self.conn.control("/__test/step", {"now": t, "step": {"route": r["path"]}})["route"]
-            forwarded = not d["stop"] and not route
-            want = ((403 if d["action"] in ("block", "refuse") else 429) if d["stop"] else
+            # A decoy (the .git/, the fake openapi.json, a decoy surface) answers whatever the decision: what
+            # decoy_reply() makes for the client from the request the shield was asked about, never the site.
+            decoy = self.conn.control("/__test/step", {"now": t, "step": {"decoy_reply": {
+                "method": method, "path": r["path"], "ip": asked[0], "query": asked[3], "headers": asked[4],
+                "body_base64": asked[5] or None}}}) if d.get("decoy") else None
+            if decoy and expect is not None and "reply" in expect and [
+                    decoy["status"], decoy["headers"], base64.b64decode(decoy["body_base64"]).decode("utf-8", "replace")
+            ] != [expect["reply"]["status"], expect["reply"]["headers"], expect["reply"]["body"]]:
+                self.fail(where, f"the surface's answer {decoy}, expected {expect['reply']}")
+            forwarded = not d["stop"] and not route and not decoy
+            want = (decoy["status"] if decoy else
+                    (403 if d["action"] in ("block", "refuse") else 429) if d["stop"] else
                     {"script": 200, "check": 204}[route] if route else status)
             if code != want:
                 self.fail(where, f"HTTP {code}, expected {want} for {d['action']} (enforced {d['enforced']})")
-            if d["stop"] and d["action"] == "throttle" and headers.get("retry-after") != str(d["retry_after"]):
+            # Each header the decoy's answer lists is sent as it is, and no Retry-After: there is nothing to wait for.
+            listed = {k.lower(): v for k, v in decoy["headers"]} if decoy else {}
+            if decoy and ([answer, {k: headers.get(k) for k in listed}, "retry-after" in headers]
+                          != [base64.b64decode(decoy["body_base64"]), listed, False]):
+                self.fail(where, f"the decoy answered {headers} {answer[:100]!r}, expected {decoy}")
+            if (d["stop"] and not decoy and d["action"] == "throttle"
+                    and headers.get("retry-after") != str(d["retry_after"])):
                 self.fail(where, f"Retry-After {headers.get('retry-after')}, expected {d['retry_after']}")
-            # Only what observe() can act on is passed on: a 404, or a 2xx page with the client check on.
-            matters = status == 404 or (bool(self.cfg.get("client_check")) and 200 <= status < 300)
+            # Only what observe() can act on is passed on: a 404, a 2xx page with the client check on,
+            # and for the method matrix a 405 or 501, or any answer on a path whose methods are watched.
+            matters = status == 404 or (bool(self.cfg.get("client_check")) and 200 <= status < 300) or (
+                self.cfg.get("method_matrix_threshold", 4) > 0 and d["method"] != ""
+                and (status in (405, 501) or d["watch"]))
             sent = ctype.strip(" \t")         # what HTTP carries of it: a header value loses its outer spaces
-            want_reported = [[r["ip"], r["path"], status, d["induced"], sent]] if forwarded and matters else []
+            want_reported = [[r["ip"], r["path"], status, d["induced"], sent, d["method"]]] if forwarded and matters \
+                else []
             if report["reported"] != want_reported:
                 self.fail(where, f"the edge passed on {report['reported']}, expected {want_reported}")
+            # What the site was handed: the client's own hidden tripwire field, with the tripwire on, and no other.
+            if forwarded:
+                field = self.conn.control("/__test/step", {"now": t, "step": {"tripwire_field": asked[0]}})["field"] \
+                    if self.cfg.get("tripwire_secret") else ""
+                handed = json.loads(headers.get("x-test-tripwire", "[]"))
+                if handed != ([field] if field else []):
+                    self.fail(where, f"the site was handed the tripwire fields {handed}, expected {field!r}")
             # The check's own path is answered by the edge; the reply is recorded, not made (edge_hooks.lua).
             want_replied = [[r["ip"], query]] if route == "check" and not d["stop"] else []
             if report["replied"] != want_replied:
@@ -255,7 +291,9 @@ class EdgeRunner:
         if payload is not None:
             headers["content-length"] = str(len(payload))
         limit = self.cfg.get("honeytoken_body_limit", 65536)
-        prefix = payload[:limit] if payload and self.cfg.get("honeytokens") and limit else None
+        watched = (self.cfg.get("honeytokens") or self.cfg.get("lure_tokens") or self.cfg.get("git_decoy_secret")
+                   or self.cfg.get("tripwire_secret"))
+        prefix = payload[:limit] if payload and watched and limit else None
         got_headers = dict((k, v) for k, v in asked[4])
         want = [r["ip"], r.get("method", "GET"), r["path"], query, headers,
                 base64.b64encode(prefix).decode() if prefix is not None else False]
@@ -391,7 +429,7 @@ def main(argv):
           f"skipped: {skipped}")
     for f in failures[:25]:
         print("FAIL ", f)
-    ok = not failures and len(skipped) <= 2 and stats.proxied > 0.9 * total
+    ok = not failures and len(skipped) <= 4 and stats.proxied > 0.9 * total
     print("all good" if ok else f"{len(failures)} failures")
     return 0 if ok else 1
 

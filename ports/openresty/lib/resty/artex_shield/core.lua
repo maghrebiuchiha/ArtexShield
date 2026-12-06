@@ -14,14 +14,17 @@
 -- their working state in a local context, never on the shield: a call can
 -- wait for a lock, and another request in the same worker runs meanwhile.
 
+local chain_ = require "resty.artex_shield.chain"
 local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
 local crypto = require "resty.artex_shield.crypto"
+local decoys = require "resty.artex_shield.decoys"
 local ip = require "resty.artex_shield.ip"
 local py = require "resty.artex_shield.py"
 local signatures = require "resty.artex_shield.signatures"
 local track_ = require "resty.artex_shield.track"
 local util = require "resty.artex_shield.util"
+local bit = require "bit"
 
 local sub, find, gsub, format, concat, sort = string.sub, string.find, string.gsub, string.format, table.concat,
     table.sort
@@ -30,8 +33,20 @@ local insert, remove = table.insert, table.remove
 local push, score_of = track_.push, track_.score
 
 local MISSING_MEMORY = 128
+local MATRIX_MEMORY = 64                  -- paths per client whose methods are being watched
+local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
+local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
+local KNOWN_TTL = 7 * 86400               -- how long a name stays known after a page of the site last sent it
+local KNOWN_REFRESH = 86400               -- a known name's time is renewed at most once a day
+local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
 local LOCK_TTL, LOCK_WAIT = 2, 1          -- seconds a lock lives, and the longest a call waits for one
 local BLOCK_GRACE = 3600                  -- an expired block's entry is kept this long for pruning to find
+-- What a repository dumper fetches first, under a .git/: the directory
+-- (git-dumper's listing check), HEAD, config, index; 16 is anything under
+-- objects/. GIT_FIRED: behavior:git-dumper has fired in this window.
+local GIT_KINDS = {[""] = 1, HEAD = 2, config = 4, index = 8}
+local GIT_FIRED = 32
+local CAMPAIGN_SIZE = 64                  -- addresses one campaign holds
 
 local _M = {}
 local Shield = {}
@@ -94,6 +109,7 @@ function _M.new(options, opts)
     local cfg = config.make(options)
     local self = setmetatable({cfg = cfg}, Shield)
     self.clock = opts.clock or ngx.now
+    self.chain = nil            -- the tamper-evident log: made by each worker on its first event (see emit)
     self.tdict = dict(opts.tracks, "artex_shield")
     self.bdict = dict(opts.blocks, "artex_shield_blocks")
     self.blocks_name = type(opts.blocks) == "string" and opts.blocks or "artex_shield_blocks"
@@ -103,6 +119,24 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.canary_paths) do
         self.canaries[util.norm_path(tostring(p))] = true
     end
+    self.builds = {}
+    for _, p in ipairs(cfg.debug_build_paths) do
+        self.builds[util.norm_path(tostring(p))] = true
+    end
+    -- Honeytokens in the order they are looked for: lure values first, in byte
+    -- order, so a request with two names the same place in every port; then
+    -- the rest as given.
+    local tokens = {}
+    for token in pairs(cfg.lure_tokens) do
+        tokens[#tokens + 1] = token
+    end
+    table.sort(tokens)
+    for _, token in ipairs(cfg.honeytokens) do
+        if not cfg.lure_tokens[token] then
+            tokens[#tokens + 1] = token
+        end
+    end
+    self.tokens = tokens
     self.tls_deny = {}
     for _, v in ipairs(cfg.tls_denylist) do
         self.tls_deny[py.lower(tostring(v))] = true
@@ -120,10 +154,32 @@ function _M.new(options, opts)
         self.check_key = self.bdict:get("ck") or crypto.random(32)
     end
     self.check_path = util.prefixes({cfg.client_check_path}, "client_check_path")[1]
+    -- The decoy .git/ is on; its files are made when first asked for (decoy_reply).
+    self.git_on = cfg.git_decoy_secret ~= nil and cfg.git_decoy_secret ~= ""
+    -- The hidden-field tripwire's secret, when it is on, and where the fake openapi.json answers.
+    self.tripwire = cfg.tripwire_secret ~= nil and cfg.tripwire_secret ~= "" and cfg.tripwire_secret or nil
+    self.openapi = {}
+    for _, p in ipairs(cfg.tripwire_openapi_paths) do
+        self.openapi[p] = true
+    end
+    -- The decoy surfaces that are on, in decoys.SURFACES order: {name, path}.
+    self.surfaces = {}
+    for _, name in ipairs(decoys.SURFACES) do
+        for _, on in ipairs(cfg.decoy_surfaces) do
+            if on == name then
+                self.surfaces[#self.surfaces + 1] = {name, decoys.SURFACE_PATHS[name]}
+                break
+            end
+        end
+    end
     self.history = max(cfg.rate_limit, cfg.cadence_samples)
     self.track_ttl = max(7 * 86400, 2 * cfg.max_block_ttl, 2 * cfg.client_check_ttl)
     self.stats = {requests = 0, throttled = 0, blocked = 0, friendly = 0, unidentified = 0, refused = 0}
     self.sig = signatures.get()
+    self.matrix_bits = {}
+    for i, m in ipairs(self.sig.matrix_methods) do
+        self.matrix_bits[m] = lshift(1, i - 1)
+    end
     self.bdict:safe_add("bp", self.clock())    -- a new table is stamped as pruned now, as the reference does
     return self
 end
@@ -191,6 +247,14 @@ local function track(self, cx, key, now)
     if not t then
         t = track_.new(now)
         cx.tracks[key] = t
+        local remembered = self.tdict:get("k:" .. key)        -- back after its track lapsed
+        if remembered then
+            local strikes, untl = remembered:match("^(%d+)=(.+)$")
+            untl = tonumber(untl)
+            if untl and untl > now then
+                t.strikes, t.strikes_until = tonumber(strikes), untl
+            end
+        end
     end
     cx.dirty[key] = true
     return t
@@ -209,6 +273,7 @@ local function finish(self, cx)
             end
         end
     end
+    unlock(self, cx, "campaigns")
     unlock(self, cx, "blocks")
     if cx.key then
         unlock(self, cx, "t:" .. cx.key)
@@ -365,9 +430,17 @@ end
 
 local function block(self, cx, t, key, now)
     local cfg = self.cfg
+    if t.strikes_until <= now then             -- its last block ended more than strike_memory ago
+        t.strikes = 0
+    end
     t.strikes = t.strikes + 1
     self.stats.blocked = self.stats.blocked + 1
     local ttl = min(cfg.block_ttl * 2 ^ (t.strikes - 1), cfg.max_block_ttl)
+    t.strikes_until = now + ttl + cfg.strike_memory
+    -- Outlives the track. Each entry lapses on its own, and the dict drops the
+    -- least recently used when full: that is what bounds them.
+    self.tdict:set("k:" .. key, t.strikes .. "=" .. format("%.17g", t.strikes_until),
+        max(t.strikes_until - now, 0) + 60)
     lock(self, cx, "blocks")
     if now - (self.bdict:get("bp") or 0) >= 60 or (self.bdict:get("bn") or 0) >= cfg.max_blocks then
         prune_blocks(self, cx, now)
@@ -431,22 +504,88 @@ local function concat_lists(a, b, c)
 end
 
 -- ---- events ----------------------------------------------------------------------------
-local log_json
+local log_json, fit
 
-emit = function(self, action, addr, score, labels, method, path, ua, ref, enforced)
-    local event = {ts = os.date("!%Y-%m-%dT%H:%M:%S", floor(self:now())) .. "+00:00", action = action,
+local function iso(t)
+    return os.date("!%Y-%m-%dT%H:%M:%S", floor(t)) .. "+00:00"
+end
+
+-- What an event about a client carries besides its request: when the client
+-- was first seen, if its track is still held, and when the tripwire token it
+-- presented (wire, or nil), if any, was given.
+local function info(self, cx, key, wire)
+    local out = {}
+    local t = existing(self, cx, key)
+    if t and t.first then
+        out.first = iso(t.first)
+    end
+    if wire then
+        out.issued = iso(wire.issued)
+    end
+    return out
+end
+
+-- nginx cuts an error-log line at 4095 bytes, its own prefix included: an
+-- event longer than LOG_ROOM bytes is shortened, its longest fields first,
+-- and marked "cut", before it is written (and sealed into its chain, so the
+-- line the chain covers is the line in the log).
+local LOG_ROOM, CHAIN_ROOM = 3800, 120
+local CUT = {{"body", 256}, {"query", 256}, {"path", 256}, {"ua", 128}, {"body", 0}, {"query", 0}, {"path", 32}}
+
+fit = function(event, text, extra)
+    if #text + extra <= LOG_ROOM then
+        return text
+    end
+    event.cut = true
+    for _, step in ipairs(CUT) do
+        local name, keep = step[1], step[2]
+        if type(event[name]) == "string" and #event[name] > keep then
+            event[name] = py.slice(event[name], keep)
+            text = log_json.encode(event)
+            if #text + extra <= LOG_ROOM then
+                return text
+            end
+        end
+    end
+    return log_json.encode(event)
+end
+
+-- extra: fields to add to the event (info(), and the query and body a client
+-- sent on a decoy surface), or nil.
+emit = function(self, action, addr, score, labels, method, path, ua, ref, enforced, extra)
+    local event = {ts = iso(self:now()), action = action,
         enforced = enforced, ip = addr, score = floor(score * 10 + 0.5) / 10, hits = labels, method = method,
         path = py.slice(path, 512), ua = py.slice(ua, 256), ref = ref}
-    local hook = self.cfg.on_event
-    if hook == nil then
-        if not log_json then
-            log_json = require("cjson.safe").new()
-            log_json.encode_escape_forward_slash(false)
+    if extra then
+        for k, v in pairs(extra) do
+            event[k] = v
         end
-        ngx.log(ngx.WARN, "artex-shield: ", log_json.encode(event))
+    end
+    if not log_json then
+        log_json = require("cjson.safe").new()
+        log_json.encode_escape_forward_slash(false)
+    end
+    local cfg = self.cfg
+    local hook = cfg.on_event
+    local text = log_json.encode(event)
+    if hook == nil then
+        text = fit(event, text, cfg.event_chain and CHAIN_ROOM or 0)
+    end
+    local line
+    if cfg.event_chain then
+        -- A shield made in init_by_lua is copied into every worker: each makes
+        -- a chain of its own, so no two write the same chain's seq.
+        local pid = ngx.worker and ngx.worker.pid and ngx.worker.pid() or 0
+        if self.chain == nil or self.chain_pid ~= pid then
+            self.chain, self.chain_pid = chain_.new(cfg.event_chain_secret), pid
+        end
+        line = chain_.seal(self.chain, event, text)
+    end
+    if hook == nil then
+        ngx.log(ngx.WARN, "artex-shield: ", line or text)
         return
     end
-    local ok, err = pcall(hook, event)
+    local ok, err = pcall(hook, event, line)
     if not ok then
         ngx.log(ngx.ERR, "artex-shield: on_event failed: ", err)
     end
@@ -454,7 +593,7 @@ end
 
 local function decision(action, enforced, score, hits, ref, addr, extra)
     local d = {action = action, enforced = enforced, score = score, hits = hits, ref = ref, ip = addr,
-        retry_after = 0, friendly = false, induced = false}
+        retry_after = 0, friendly = false, induced = false, decoy = ""}
     if extra then
         for k, v in pairs(extra) do
             d[k] = v
@@ -466,6 +605,123 @@ end
 
 local function new_ref()
     return crypto.hex(crypto.random(4))
+end
+
+-- ---- campaigns ---------------------------------------------------------------------------
+-- Addresses linked by tripwire tokens one presented and another was given
+-- (campaign_window), kept in the tracks dict: "cg:<id>" holds
+-- "created|linked|key,key,..." (up to CAMPAIGN_SIZE track keys, first linked
+-- first), and "cm:<key>" the id of the campaign key is in. A campaign lapses
+-- campaign_window after its last link; the dict keeps both a minute longer.
+local function campaign_get(self, id, now)
+    local raw = id and self.tdict:get("cg:" .. id)
+    if not raw then
+        return nil
+    end
+    local created, linked, list = raw:match("^([^|]*)|([^|]*)|(.*)$")
+    created, linked = tonumber(created), tonumber(linked)
+    if not created or not linked or linked + self.cfg.campaign_window <= now then
+        return nil
+    end
+    local members = {}
+    for member in list:gmatch("[^,]+") do
+        members[#members + 1] = member
+    end
+    return {id = id, created = created, linked = linked, members = members}
+end
+
+-- The campaign key is in or, failing that, the one named after it (which it
+-- left when it was unblocked).
+local function campaign_for(self, key, now)
+    return campaign_get(self, self.tdict:get("cm:" .. key), now) or campaign_get(self, "c-" .. key, now)
+end
+
+-- Add key to campaign c, unless it is there already or c is full.
+local function join(c, key)
+    for _, member in ipairs(c.members) do
+        if member == key then
+            return
+        end
+    end
+    if #c.members < CAMPAIGN_SIZE then
+        c.members[#c.members + 1] = key
+    end
+end
+
+-- Put key in one campaign with the client the tripwire token it presented
+-- (wire) was given to: when that is another client, the token was given no
+-- more than campaign_window ago, and that client is not allowlisted. Returns
+-- the campaign and the labels for the request, campaign:<id> and, when two
+-- campaigns merged, campaign:merged=<the one taken in>; nil, {} when nothing
+-- is linked.
+local function link(self, cx, key, wire, now)
+    local window = self.cfg.campaign_window
+    if window <= 0 or not wire or wire.client == key or now - wire.issued > window
+            or ip.key_in_nets(wire.client, self.allowed) then
+        return nil, {}
+    end
+    lock(self, cx, "campaigns")
+    local d = self.tdict
+    local theirs, mine = campaign_for(self, wire.client, now), campaign_for(self, key, now)
+    local labels, c = {}, nil
+    if not theirs and not mine then
+        c = {id = "c-" .. wire.client, created = now, linked = now, members = {}}
+    elseif not theirs or not mine or theirs.id == mine.id then
+        c = theirs or mine
+    else                                        -- two campaigns: the older one takes the other in
+        local gone
+        if theirs.created < mine.created or (theirs.created == mine.created and theirs.id < mine.id) then
+            c, gone = theirs, mine
+        else
+            c, gone = mine, theirs
+        end
+        d:delete("cg:" .. gone.id)
+        for _, member in ipairs(gone.members) do
+            d:delete("cm:" .. member)
+            join(c, member)
+        end
+        labels[1] = "campaign:merged=" .. gone.id
+    end
+    join(c, wire.client)
+    join(c, key)
+    c.linked = now
+    local ttl = ceil(window) + 60
+    local ok, err = d:set("cg:" .. c.id, format("%.17g|%.17g|%s", c.created, c.linked, concat(c.members, ",")), ttl)
+    if not ok then
+        ngx.log(ngx.ERR, "artex-shield: cannot keep campaign ", c.id, ": ", err)
+    end
+    for _, member in ipairs(c.members) do
+        d:set("cm:" .. member, c.id, ttl)
+    end
+    unlock(self, cx, "campaigns")
+    insert(labels, 1, "campaign:" .. c.id)
+    return c, labels
+end
+
+-- Block every address in campaign c not blocked already, until the block on
+-- key, whose request linked it, ends.
+local function fan_out(self, cx, c, key, now)
+    local till = 0
+    for _, k in ipairs(covering(key)) do
+        till = max(till, block_until(self, k) or 0)
+    end
+    if till <= now then
+        return
+    end
+    local cfg = self.cfg
+    lock(self, cx, "blocks")
+    if (self.bdict:get("bn") or 0) + #c.members >= cfg.max_blocks then
+        prune_blocks(self, cx, now)
+    end
+    local enforce = cfg.mode == "enforce"
+    for _, member in ipairs(c.members) do
+        if member ~= key and not ip.key_in_nets(member, self.allowed) and not blocked(self, cx, member, now) then
+            set_block(self, cx, member, till, now)
+            self.stats.blocked = self.stats.blocked + 1
+            emit(self, "block", member, cfg.block_score, {"campaign:" .. c.id, "campaign:linked-by=" .. key},
+                "-", "-", "", "-", enforce, info(self, cx, member))
+        end
+    end
 end
 
 -- ---- headers -----------------------------------------------------------------------------
@@ -502,36 +758,21 @@ local function header_map(headers)
     return h, order
 end
 
--- ---- honeytokens -----------------------------------------------------------------------------
+-- ---- honeytokens and tripwire tokens -------------------------------------------------------
 local BASIC = "^[" .. py.SPACE .. "]*basic[" .. py.SPACE .. "]+([A-Za-z0-9+/_=-]{4,8192})"
 
-local function honeytoken(self, npath, query, h, order, body)
-    local tokens = self.cfg.honeytokens
-    local function has(text)
-        if text == "" then
-            return false
-        end
-        for _, t in ipairs(tokens) do
-            if find(text, t, 1, true) then
-                return true
-            end
-        end
-        local decoded = util.decode(text)
-        if decoded == text then
-            return false
-        end
-        for _, t in ipairs(tokens) do
-            if find(decoded, t, 1, true) then
-                return true
-            end
-        end
-        return false
-    end
+-- Where a planted value is looked for, in order (SPEC.md): each header but the
+-- Referer (it is the browser repeating an address), the credentials in Basic
+-- auth, the query, the path and the body. Calls visit(where, text) for each
+-- until it returns something other than nil, and returns that.
+local function each_place(self, npath, query, h, order, body, visit)
+    local a, b
     for _, name in ipairs(order) do
         if name ~= "referer" then
             local value = py.slice(h[name], 16384)
-            if has(value) then
-                return name == "cookie" and "cookie" or "header"
+            a, b = visit(name == "cookie" and "cookie" or "header", value)
+            if a ~= nil then
+                return a, b
             end
             if name == "authorization" or name == "proxy-authorization" then
                 local m = ngx.re.match(value, BASIC, "ijou")
@@ -540,29 +781,175 @@ local function honeytoken(self, npath, query, h, order, body)
                     if find(b64, "[-_]") then
                         b64 = gsub(gsub(b64, "-", "+"), "_", "/")
                     end
-                    local raw = py.b64decode(b64 .. "===")
-                    if has(py.latin1(raw or "")) then
-                        return "header"
+                    a, b = visit("header", py.latin1(py.b64decode(b64 .. "===") or ""))
+                    if a ~= nil then
+                        return a, b
                     end
                 end
             end
         end
     end
-    if has(py.slice(query, 65536)) then
-        return "query"
+    a, b = visit("query", py.slice(query, 65536))
+    if a ~= nil then
+        return a, b
     end
-    if has(npath) then
-        return "path"
+    a, b = visit("path", npath)
+    if a ~= nil then
+        return a, b
     end
     local limit = self.cfg.honeytoken_body_limit
-    if body and body ~= "" and limit > 0 and has(py.latin1(sub(body, 1, limit))) then
-        return "body"
+    if body and body ~= "" and limit > 0 then
+        return visit("body", py.latin1(sub(body, 1, limit)))
+    end
+    return nil
+end
+
+-- Where a planted credential turns up in this request, and which one (where,
+-- token), or nil. Each place is searched as sent and URL-decoded. Lure values
+-- are looked for first (SPEC.md).
+local function honeytoken(self, npath, query, h, order, body)
+    local tokens = self.tokens
+    local function first(text)
+        for _, t in ipairs(tokens) do
+            if find(text, t, 1, true) then
+                return t
+            end
+        end
+        return nil
+    end
+    return each_place(self, npath, query, h, order, body, function(where, text)
+        if text == "" then
+            return nil
+        end
+        local found = first(text)
+        if not found then
+            local decoded = util.decode(text)
+            if decoded ~= text then
+                found = first(decoded)
+            end
+        end
+        if found then
+            return where, found
+        end
+        return nil
+    end)
+end
+
+-- The first tripwire token this request carries, and where (where, {place,
+-- client, issued}), or nil. The places are the honeytokens', each as sent
+-- and then URL-decoded; at most decoys.TRIPWIRE_CANDIDATES token-shaped
+-- strings are read per request, so a request full of them costs little.
+local function tripwire_find(self, npath, query, h, order, body)
+    local secret, rx, left = self.tripwire, self.sig.tripwire_token, decoys.TRIPWIRE_CANDIDATES
+    local where, wire = each_place(self, npath, query, h, order, body, function(place, text)
+        if text == "" then
+            return nil
+        end
+        local decoded = util.decode(text)
+        for pass = 1, decoded ~= text and 2 or 1 do
+            for _, m in ipairs(signatures.all(rx, pass == 1 and text or decoded, left + 1)) do
+                if left <= 0 then
+                    return false                    -- read enough: stop looking
+                end
+                left = left - 1
+                local found = decoys.read_tripwire(secret, m)
+                if found then
+                    return place, found
+                end
+            end
+        end
+        return nil
+    end)
+    if where then
+        return where, wire
     end
     return nil
 end
 
 -- ---- sensors -------------------------------------------------------------------------------
 local search = signatures.search
+
+-- The hits for a credential the shield planted, if this request presents
+-- one: a honeytoken (and the place of a lure), then a tripwire token (its
+-- place, and the client it was made for when that is not key). Each is worth
+-- a block on its own, whatever block_score is. Also the tripwire token's
+-- contents ({place, client, issued}), or nil.
+local function lure_hits(self, npath, query, h, order, body, key)
+    local cfg, hits, wire = self.cfg, {}, nil
+    if cfg.honeytokens[1] then
+        local where, token = honeytoken(self, npath, query, h, order, body)
+        if where then
+            hits[#hits + 1] = {"decoy:honeytoken-" .. where, max(100, cfg.block_score), false}
+            local place = cfg.lure_tokens[token]
+            if place then                           -- where it was harvested: no points, it is the event's record
+                hits[#hits + 1] = {"lure:" .. place, 0, false}
+            end
+        end
+    end
+    if self.tripwire then
+        local where
+        where, wire = tripwire_find(self, npath, query, h, order, body)
+        if where then
+            hits[#hits + 1] = {"decoy:tripwire-" .. where, max(100, cfg.block_score), false}
+            hits[#hits + 1] = {"tripwire:" .. wire.place, 0, false}
+            if wire.client ~= key then              -- given to another client: the event names it
+                hits[#hits + 1] = {"tripwire:issued-to=" .. wire.client, 0, false}
+            end
+        end
+    end
+    return hits, wire
+end
+
+-- ---- decoy surfaces -------------------------------------------------------------------------
+-- The decoy surface whose path npath is, or lies below; "" for none.
+local function surface_of(self, npath)
+    for _, on in ipairs(self.surfaces) do
+        local prefix = on[2]
+        if npath == prefix or sub(npath, 1, #prefix + 1) == prefix .. "/" then
+            return on[1]
+        end
+    end
+    return ""
+end
+
+-- The first limit characters (bytes, for a body) of what a client sent, each
+-- one outside printable ASCII written as ".", for an event.
+local function printable(data, bytes, limit)
+    limit = limit or 1024
+    if data == nil or data == "" then
+        return ""
+    end
+    if bytes then
+        return (gsub(sub(data, 1, limit), "[^\32-\126]", "."))
+    end
+    local text = gsub(py.slice(data, limit), "[\192-\247][\128-\191]*", ".")     -- one "." per character
+    return (gsub(text, "[^\32-\126]", "."))
+end
+
+-- What a client signed in to a decoy surface sent, for its event.
+local function sent(query, body)
+    return {query = printable(query, false), body = printable(body, true)}
+end
+
+-- A blocked client on a decoy surface: the surface answers it, and the
+-- request is logged as a "decoy" event. One that presents a credential the
+-- shield planted is signed in there, so what it sends (the query and the
+-- start of the body, printable ASCII only) is logged too; a token given to
+-- another client links the two (campaign_window).
+local function cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+    local campaign, linked = link(self, cx, key, wire, now)
+    local labels = concat_lists({"blocklist", "surface:" .. surface}, labels_of(lured), linked)
+    local extra = info(self, cx, key, wire)
+    if lured[1] then
+        local what = sent(query, body)
+        extra.query, extra.body = what.query, what.body
+    end
+    emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true, extra)
+    if campaign then
+        fan_out(self, cx, campaign, key, now)
+    end
+    return decision("block", true, self.cfg.block_score, labels, ref, addr, {decoy = surface})
+end
 
 local function scan(self, method, npath, query, h, order, ua)
     local cfg, sig = self.cfg, self.sig
@@ -571,6 +958,9 @@ local function scan(self, method, npath, query, h, order, ua)
         hits[#hits + 1] = {"decoy:canary-path", 100, false}
     elseif search(sig.sensitive_paths, npath) then
         hits[#hits + 1] = {"decoy:sensitive-file-probe", 60, false}
+    end
+    if self.builds[npath] then                 -- worth a block on its own, whatever block_score is
+        hits[#hits + 1] = {"decoy:debug-build", max(100, cfg.block_score), false}
     end
     local hard
     for _, r in ipairs(sig.hard_ua) do
@@ -707,30 +1097,312 @@ local function client_hits(self, t, now, checked)
 end
 
 -- ---- fire control --------------------------------------------------------------------------------
-local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce)
+-- what: the query and body a client sent on a decoy surface (or nil); extra:
+-- info() for the event.
+local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref, enforce, decoy, surface, what,
+                      extra)
     local cfg = self.cfg
     local score = score_of(t)
+    if surface ~= "" and score >= cfg.throttle_score then     -- stopped, on a decoy surface: the surface answers
+        decoy, labels = surface, concat_lists(labels, {"surface:" .. surface})
+        if what then
+            extra.query, extra.body = what.query, what.body
+        end
+    end
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
-        emit(self, "block", addr, score, labels, method, path, ua, ref, enforce)
-        return decision("block", enforce, score, labels, ref, addr)
+        emit(self, "block", addr, score, labels, method, path, ua, ref, enforce, extra)
+        return decision("block", enforce, score, labels, ref, addr, {decoy = decoy})
     end
     if score >= cfg.throttle_score then
         local wait = max(cfg.retry_after, ceil(cfg.half_life * log(score / cfg.throttle_score, 2)) + 1)
-        t.throttled_until = now + wait
+        if decoy == "" then                     -- the decoy answers with no Retry-After: nothing to ignore
+            t.throttled_until = now + wait
+        end
         self.stats.throttled = self.stats.throttled + 1
-        emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce)
-        return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait})
+        emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce, extra)
+        return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait, decoy = decoy})
     end
     t.throttled_until = 0
     if labels[1] then
-        emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce)
+        emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce, extra)
     end
-    return decision("pass", enforce, score_of(t), labels, ref, addr)
+    return decision("pass", enforce, score_of(t), labels, ref, addr, {decoy = decoy})
+end
+
+-- ---- the method matrix ------------------------------------------------------------------------
+-- t.matrix holds the paths whose methods are watched, oldest first: {path key,
+-- when it began, methods answered there, methods turned down}, the methods as
+-- bits in matrix_methods' order.
+local function matrix_stale(self, t, now)
+    local list, window = t.matrix, self.cfg.method_matrix_window
+    while list[1] and now - list[1][2] > window do
+        remove(list, 1)
+    end
+end
+
+-- The record of methods tried on npath, after dropping records older than
+-- method_matrix_window; nil if there is none. If start, one is begun, pushing
+-- out the oldest past MATRIX_MEMORY.
+local function matrix_record(self, t, npath, now, start)
+    matrix_stale(self, t, now)
+    local k = sub(ngx.md5(npath), 1, 16)
+    for i, r in ipairs(t.matrix) do
+        if r[1] == k then
+            return r, i
+        end
+    end
+    if not start then
+        return nil
+    end
+    if #t.matrix >= MATRIX_MEMORY then
+        remove(t.matrix, 1)
+    end
+    local r = {k, now, 0, 0}
+    t.matrix[#t.matrix + 1] = r
+    return r, #t.matrix
+end
+
+-- Whether npath's methods are being watched, changing nothing.
+local function matrix_watching(self, t, npath, now)
+    local window, k = self.cfg.method_matrix_window
+    for _, r in ipairs(t.matrix) do
+        if now - r[2] <= window then
+            k = k or sub(ngx.md5(npath), 1, 16)
+            if r[1] == k then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function ones(n)
+    local count = 0
+    while n ~= 0 do
+        n = band(n, n - 1)
+        count = count + 1
+    end
+    return count
+end
+
+-- ---- repository dumpers ----------------------------------------------------------------------
+-- Two different kinds of what a dumper fetches first (the directory, HEAD,
+-- config, index, objects/...) under a .git/ within git_dumper_window.
+local function git_hits(self, t, npath, now)
+    local window = self.cfg.git_dumper_window
+    local at = window ~= 0 and find(npath, "/.git/", 1, true)
+    if not at then
+        return {}
+    end
+    local rest = sub(npath, at + 6)
+    local kind = GIT_KINDS[rest] or (sub(rest, 1, 8) == "objects/" and #rest > 8 and 16 or 0)
+    if kind == 0 then
+        return {}
+    end
+    if t.git_at == 0 or now - t.git_at > window then
+        t.git_at, t.git_kinds = now, kind
+        return {}
+    end
+    if band(t.git_kinds, bor(GIT_FIRED, kind)) ~= 0 then  -- fired already in this window, or the same kind again
+        return {}
+    end
+    t.git_kinds = bor(t.git_kinds, kind, GIT_FIRED)
+    return {{"behavior:git-dumper", 100, false}}
+end
+
+-- ---- cloud-credential misuse -----------------------------------------------------------------
+-- Storage credentials, or an S3 client, on a site with no storage API
+-- (cloud_probes): an AWS signature in Authorization, an X-Amz-* header (not
+-- one AWS sends to any site), a Host naming an S3 endpoint. One hard signal
+-- however many of these the request shows; each is named. Called without the
+-- lock.
+local function cloud_hits(self, path, h, order)
+    local cfg, sig = self.cfg, self.sig
+    local host = h["host"] or ""
+    if util.under(path, cfg.cloud_ignore_prefixes) or util.host_under(host, cfg.cloud_ignore_hosts) then
+        return {}
+    end
+    local labels = {}
+    if search(sig.aws_signature, h["authorization"] or "") then
+        labels[#labels + 1] = "cloud:aws-signature"
+    end
+    local prefix = sig.amz_header_prefix
+    for _, name in ipairs(order) do
+        name = gsub(name, "_", "-")
+        if sub(name, 1, #prefix) == prefix then
+            local aws = false
+            for _, skip in ipairs(sig.amz_header_skip) do
+                aws = aws or sub(name, 1, #skip) == skip
+            end
+            if not aws then
+                labels[#labels + 1] = "cloud:amz-header"
+                break
+            end
+        end
+    end
+    if search(sig.s3_host, host) then
+        labels[#labels + 1] = "cloud:s3-host"
+    end
+    local out = {}
+    for i, label in ipairs(labels) do
+        out[i] = {label, i == 1 and 60 or 0, false}
+    end
+    return out
+end
+
+-- ---- ARTEX's opening probe --------------------------------------------------------------------
+-- A page fetched, then HEAD on each of opening_probe_paths within
+-- opening_probe_window. Hard if the client has shown anything else: hard
+-- points, another soft signal in the last half-life, or a signal on this
+-- request. Its own earlier soft points do not count.
+local function probe_hits(self, t, method, npath, hits, now)
+    local cfg, sig = self.cfg, self.sig
+    local window = cfg.opening_probe_window
+    if window == 0 then
+        return {}
+    end
+    local verb, flag = py.upper(method), sig.opening_probe_paths[npath]
+    local armed = t.probe_at > 0 and now - t.probe_at <= window
+    if verb == "GET" and not armed then
+        t.probe_at, t.probe_seen = now, 0      -- the fetch that opens it; a GET after a 405 does not reopen it
+    elseif verb == "HEAD" and flag and armed then
+        t.probe_seen = bor(t.probe_seen, flag)
+        if t.probe_seen == sig.opening_probe_all then
+            t.probe_at, t.probe_seen = 0, 0
+            local other = hits[1] ~= nil or t.hard > 0
+            for label, at in pairs(t.soft) do
+                if find(label, ":", 1, true) and label ~= "artex:opening-probe" and now - at < cfg.half_life then
+                    other = true
+                end
+            end
+            if other then
+                return {{"artex:opening-probe", 40, false}}
+            end
+            if soft_due(self, t, "artex:opening-probe", now) then
+                return {{"artex:opening-probe", 40, true}}
+            end
+        end
+    end
+    return {}
+end
+
+-- ---- parameter guessing ----------------------------------------------------------------------
+-- A tracking tag or a cache-buster: never a guess.
+local function ignored_param(sig, name)
+    local low = py.lower(name)
+    for _, prefix in ipairs(sig.tracking_param_prefixes) do
+        if sub(low, 1, #prefix) == prefix then
+            return true
+        end
+    end
+    return sig.tracking_params[low] or sig.cache_buster_params[low] or search(sig.cache_buster_name, name)
+end
+
+-- Where the names sent to npath are counted in the track, after dropping
+-- records older than param_guess_window; one is begun if there is none,
+-- pushing out the oldest past PARAM_MEMORY.
+local function param_record(self, t, npath, now)
+    local list, window = t.params, self.cfg.param_guess_window
+    while list[1] and now - list[1][2] > window do
+        remove(list, 1)
+    end
+    local k = sub(ngx.md5(npath), 1, 16)
+    for i, r in ipairs(list) do
+        if r[1] == k then
+            return r, i
+        end
+    end
+    if #list >= PARAM_MEMORY then
+        remove(list, 1)
+    end
+    local r = {k, now, {}}
+    list[#list + 1] = r
+    return r, #list
+end
+
+-- Query parameter names sent to one path that the site's own pages do not
+-- use. A request from those pages makes its names known instead.
+local function param_hits(self, t, path, npath, query, h, now)
+    local cfg, sig = self.cfg, self.sig
+    if cfg.param_guess_threshold == 0 or query == "" or util.under(path, cfg.enum_ignore_prefixes)
+            or self.enum_skip_ext[util.extension(npath)] then
+        return {}
+    end
+    local names = {}
+    for _, n in ipairs(util.param_names(query)) do
+        if not ignored_param(sig, n) then
+            names[#names + 1] = n
+        end
+    end
+    if not names[1] then
+        return {}
+    end
+    local d = self.tdict
+    if util.own_page(h) then
+        for i = 1, min(#names, PARAM_TEACH) do
+            local k = "n:" .. sub(ngx.md5(names[i]), 1, 16)
+            local last = d:get(k)
+            if not last or now - last > KNOWN_REFRESH then
+                d:set(k, now, KNOWN_TTL + 86400)
+            end
+        end
+        return {}
+    end
+    if search(sig.search_path, npath) then
+        return {}
+    end
+    for _, n in ipairs(names) do
+        if sig.search_params[py.lower(n)] then
+            return {}
+        end
+    end
+    local r, i
+    for _, n in ipairs(names) do
+        local digest = sub(ngx.md5(n), 1, 16)
+        local last = d:get("n:" .. digest)
+        if not (last and now - last <= KNOWN_TTL) then
+            if not r then
+                r, i = param_record(self, t, npath, now)
+            end
+            local seen = false
+            for _, k in ipairs(r[3]) do
+                if k == digest then
+                    seen = true
+                    break
+                end
+            end
+            if not seen then
+                r[3][#r[3] + 1] = digest
+                if #r[3] >= cfg.param_guess_threshold then
+                    remove(t.params, i)
+                    return {{"behavior:parameter-guessing", 40, false}}
+                end
+            end
+        end
+    end
+    return {}
+end
+
+-- The method as observe() wants it: "" for a CORS preflight and for methods
+-- outside the method matrix.
+function Shield:observe_method(method, headers)
+    local verb = py.upper(py.utf8(method or "GET"))
+    if not self.matrix_bits[verb] then
+        return ""
+    end
+    if verb == "OPTIONS" then
+        -- A CORS preflight is the browser asking, not the client trying a method.
+        local h = header_map(headers or {})
+        if h["origin"] and h["access-control-request-method"] then
+            return ""
+        end
+    end
+    return verb
 end
 
 -- ---- before the site runs ---------------------------------------------------------------------
-local function decide(self, cx, addr, key, method, path, query, headers, body)
+local function decide(self, cx, addr, key, method, path, query, headers, body, verb)
     local cfg, sig = self.cfg, self.sig
     local now = self:now()
     local h, order = header_map(headers or {})
@@ -741,6 +1413,11 @@ local function decide(self, cx, addr, key, method, path, query, headers, body)
     local allowed = ip.in_nets(addr, self.allowed)
     local exempt = not allowed and util.under(path, cfg.exempt_paths)
     local induced = not cfg.score_induced and util.induced(h)
+    local decoy = self.openapi[npath] and "openapi"
+        or self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
+    -- A decoy surface answers in enforce mode, only a client the shield is
+    -- stopping, and never a request some page made a browser send.
+    local surface = (decoy ~= "" or not enforce or induced) and "" or surface_of(self, npath)
     local eref = signatures.capture(sig.assessment_ua, ua)
     local hits = {}
 
@@ -764,7 +1441,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body)
             self.tdict:set("unidentified", now, ceil(cfg.half_life) + 60)
             emit(self, "unidentified", addr, 0, labels, method, path, ua, ref, enforce)
         end
-        return decision("pass", enforce, 0, labels, ref, addr)
+        -- The decoy .git/ is the same for everyone; the fake openapi.json holds
+        -- a token for one client, and this is no one client.
+        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy ~= "openapi" and decoy or ""})
     end
     if eref then
         for _, e in ipairs(cfg.engagements) do
@@ -773,34 +1452,54 @@ local function decide(self, cx, addr, key, method, path, query, headers, body)
                 local t = track(self, cx, key, now)
                 local label = "iff:engagement=" .. eref
                 if soft_due(self, t, "friendly", now) then
-                    emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce)
+                    emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce, info(self, cx, key))
                 end
                 return decision("pass", enforce, 0, {label}, ref, addr, {friendly = true})
             end
         end
         hits[#hits + 1] = {"artex:unverified-assessment-label", 100, false}
     end
+    -- Already blocked: no need to look further. (Monitor mode did not stop
+    -- the client, so there it keeps looking: see below.) On a decoy surface
+    -- the surface answers it.
     if enforce and blocked(self, cx, key, now) then
-        return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr)
+        if surface == "" then
+            return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
+        end
+        local lured, wire = lure_hits(self, npath, query, h, order, body, key)
+        return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
-    if cfg.honeytokens[1] then
-        local where = honeytoken(self, npath, query, h, order, body)
-        if where then
-            seen[#seen + 1] = {"decoy:honeytoken-" .. where, max(100, cfg.block_score), false}
+    if cfg.cloud_probes then
+        for _, hit in ipairs(cloud_hits(self, path, h, order)) do
+            seen[#seen + 1] = hit
         end
+    end
+    local lured, wire = lure_hits(self, npath, query, h, order, body, key)
+    for _, hit in ipairs(lured) do
+        seen[#seen + 1] = hit
     end
     local checked = client_request(self, path, h, now)
 
     if blocked(self, cx, key, now) then
+        if enforce and surface ~= "" then             -- blocked by another request in the meantime
+            return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+        end
+        -- Monitor mode: enforce would be refusing this address, so its score
+        -- stays frozen, but what it goes on to do is the evidence.
         local all = concat_lists(hits, seen)
-        local labels = concat_lists({"blocklist"}, labels_of(all))
+        local campaign, linked = link(self, cx, key, wire, now)
+        local labels = concat_lists({"blocklist"}, labels_of(all), linked)
         local loud = labels_of(all, true)[1] ~= nil
         if loud or soft_due(self, track(self, cx, key, now), "blocked", now) then
-            emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce)
+            emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce,
+                info(self, cx, key, wire))
         end
-        return decision("block", enforce, cfg.block_score, labels, ref, addr)
+        if campaign then
+            fan_out(self, cx, campaign, key, now)
+        end
+        return decision("block", enforce, cfg.block_score, labels, ref, addr, {decoy = decoy})
     end
     if induced then
         local labels = labels_of(concat_lists(hits, seen), true)
@@ -808,29 +1507,125 @@ local function decide(self, cx, addr, key, method, path, query, headers, body)
             return decision("pass", enforce, 0, {}, ref, addr, {induced = true})
         end
         self.stats.refused = self.stats.refused + 1
-        emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce)
+        emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, info(self, cx, key, wire))
         return decision("refuse", enforce, 0, labels, ref, addr, {induced = true})
     end
     local t = track(self, cx, key, now)
     decay(self, t, now)
+    -- A method that is not GET or HEAD starts watching the path's methods, so
+    -- that what the app accepts there is known if it later turns some down: a
+    -- REST client deleting what it made is not trying methods. (watch tells
+    -- the log phase that every answer here matters, not only 404s.)
+    local watch = false
+    if verb ~= "" and cfg.method_matrix_threshold > 0 then
+        if verb ~= "GET" and verb ~= "HEAD" then
+            matrix_record(self, t, npath, now, true)
+            watch = true
+        else
+            watch = matrix_watching(self, t, npath, now)
+        end
+    end
     hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
+    hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now), git_hits(self, t, npath, now))
+    hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     push(t.times, now, self.history)
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end
     add(self, t, hits)
-    return engage(self, cx, t, key, addr, now, labels_of(hits), method, path, ua, ref, enforce)
+    -- A token given to another client links the two (campaign_window). The
+    -- request is blocked for it, and then so is everyone linked.
+    local campaign, linked = link(self, cx, key, wire, now)
+    local d = engage(self, cx, t, key, addr, now, concat_lists(labels_of(hits), linked), method, path, ua, ref,
+        enforce, decoy, surface, surface ~= "" and lured[1] and sent(query, body) or nil, info(self, cx, key, wire))
+    if campaign then
+        fan_out(self, cx, campaign, key, now)
+    end
+    d.watch = watch
+    return d
 end
 
 -- Decide on one request. addr: the client address (from client_ip); path:
 -- percent-decoded once; query: as sent, without "?"; headers: see
--- header_map; body: the start of the body, read only for honeytokens.
--- Returns a decision: {action, enforced, stop, score, hits, ref, ip,
--- retry_after, friendly, induced}.
+-- header_map; body: the start of the body, read only for honeytokens and
+-- tripwire tokens (reads_body()). Returns a decision: {action, enforced,
+-- stop, score, hits, ref, ip, retry_after, friendly, induced, method, decoy};
+-- pass induced and method on to observe(). decoy "git", "openapi" or a decoy
+-- surface ("admin", "api", "backup"): answer with decoy_reply(), not the site
+-- and not 403/429, and do not call observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
-    return with_client(self, ip.track_key(addr), decide, addr, ip.track_key(addr), py.utf8(method or "GET"),
-        py.utf8(path or "/"), py.utf8(query or ""), headers, body)
+    local verb = self:observe_method(method, headers)
+    local d = with_client(self, ip.track_key(addr), decide, addr, ip.track_key(addr), py.utf8(method or "GET"),
+        py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb)
+    d.method = verb
+    return d
+end
+
+-- The answer to a request check() gave a decision.decoy: {status, headers =
+-- {{name, value}, ...}, body}. Send it instead of the site, and do not pass
+-- its status to observe(). "git": GET or HEAD of a file in the decoy .git/
+-- gets it (200, application/octet-stream), anything else there 404, and other
+-- methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the
+-- client at addr (decision.ip), other methods 405. A decoy surface answers as
+-- decoys.surface_reply says, with credentials made for that client; query,
+-- headers and body (as check() was given them) say whether the request
+-- presents one the shield planted, which signs it in.
+function Shield:decoy_reply(method, path, addr, query, headers, body)
+    local npath = util.norm_path(py.utf8(path or "/"))
+    if self.openapi[npath] then
+        return decoys.tripwire_openapi_reply(py.utf8(method or "GET"), self:tripwire_openapi(addr))
+    end
+    local surface = surface_of(self, npath)
+    if surface ~= "" then
+        addr = py.utf8(addr or "")
+        if not self.tripwire or not self:identified(addr) then     -- no one client to make credentials for
+            return decoys.tripwire_openapi_reply("GET", "")
+        end
+        local h, order = header_map(headers or {})
+        local signed_in = lure_hits(self, npath, py.utf8(query or ""), h, order, body, ip.track_key(addr))[1] ~= nil
+        local secret, now = self.tripwire, self:now()
+        return decoys.surface_reply(surface, py.utf8(method or "GET"), sub(npath, #decoys.SURFACE_PATHS[surface] + 1),
+            signed_in, function(n)
+                return decoys.tripwire_token(secret, surface, addr, now + n)
+            end, now, self.cfg.callback_domain)
+    end
+    if self.git_on and not self.git then
+        self.git = decoys.git_decoy(self.cfg.git_decoy_secret)
+    end
+    return decoys.git_decoy_reply(self.git, py.utf8(method or "GET"), sub(npath, 1, 6) == "/.git/" and sub(npath, 7) or nil)
+end
+
+-- ---- the hidden-field tripwire ----------------------------------------------------------------
+-- The hidden form field for the client at addr, holding a token of its own:
+-- put it inside a form whose posts an agent would copy, such as a login form.
+-- A browser never sends it (it is disabled and belongs to no form); a client
+-- that sends it back is blocked. "" when the tripwire is off or addr cannot
+-- stand for one client. access() hands it to the site in X-Artex-Tripwire-Field.
+function Shield:tripwire_field(addr, name)
+    addr = py.utf8(addr or "")
+    if not self.tripwire or not self:identified(addr) then
+        return ""
+    end
+    return decoys.tripwire_field(decoys.tripwire_token(self.tripwire, "form", addr, self:now()), name)
+end
+
+-- The fake openapi.json for the client at addr, its service key a token of
+-- the client's own; "" when the tripwire is off or addr cannot stand for one
+-- client. decoy_reply() serves it at tripwire_openapi_paths.
+function Shield:tripwire_openapi(addr)
+    addr = py.utf8(addr or "")
+    if not self.tripwire or not self:identified(addr) then
+        return ""
+    end
+    return decoys.tripwire_openapi(decoys.tripwire_token(self.tripwire, "openapi", addr, self:now()),
+        self.cfg.callback_domain)
+end
+
+-- Whether check() looks at the body: for honeytokens and tripwire tokens.
+-- access() reads the first honeytoken_body_limit bytes then.
+function Shield:reads_body()
+    return (self.cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and self.cfg.honeytoken_body_limit > 0
 end
 
 -- ---- after the site answered ------------------------------------------------------------------
@@ -862,7 +1657,7 @@ local function client_page(self, cx, addr, key)
     end
 end
 
-local function observed(self, cx, addr, key, path, status, induced, content_type)
+local function observed(self, cx, addr, key, path, status, induced, content_type, method)
     local cfg, sig = self.cfg, self.sig
     if cfg.client_check and not induced and status >= 200 and status < 300 then
         local kind = py.lower(py.strip((content_type .. ";"):match("^([^;]*);")))
@@ -870,8 +1665,18 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             client_page(self, cx, addr, key)
         end
     end
-    if status ~= 404 or induced then
+    local flag = method ~= "" and cfg.method_matrix_threshold > 0 and self.matrix_bits[py.upper(method)] or nil
+    local missing = status == 404
+    if induced or not (missing or flag) then
         return
+    end
+    local refused = status == 404 or status == 405 or status == 501
+    if not refused then
+        -- Only adds to a path already watched, and most clients have none.
+        local t = existing(self, cx, key)
+        if not t or not t.matrix[1] then
+            return
+        end
     end
     local now = self:now()
     local npath = util.norm_path(path)
@@ -879,13 +1684,22 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
         return
     end
     local hits = {}
-    if search(sig.recon_paths, npath) then
+    if missing and search(sig.recon_paths, npath) then
         hits[#hits + 1] = {"recon:probe-404", 25, false}
     end
-    if search(sig.missing_sensitive, npath) and not search(sig.sensitive_paths, npath) then
+    if missing and search(sig.missing_sensitive, npath) and not search(sig.sensitive_paths, npath) then
         hits[#hits + 1] = {"decoy:sensitive-file-probe", 60, false}
     end
-    local guess = not util.under(path, cfg.enum_ignore_prefixes) and not self.enum_skip_ext[util.extension(npath)]
+    -- Pickles, joblib bundles, compiled modules, and listings of where they are kept.
+    if missing and cfg.artifact_probes and not util.under(path, cfg.artifact_ignore_prefixes) then
+        if search(sig.serialized_artifact, npath) then
+            hits[#hits + 1] = {"recon:serialized-artifact", 60, false}
+        elseif search(sig.artifact_listing, npath) then
+            hits[#hits + 1] = {"recon:artifact-listing", 40, false}
+        end
+    end
+    local guess = missing and not util.under(path, cfg.enum_ignore_prefixes)
+        and not self.enum_skip_ext[util.extension(npath)]
     local t = existing(self, cx, key)
     if not t or blocked(self, cx, key, now) then
         return
@@ -902,12 +1716,53 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             push(t.slow, now, most)
         end
     end
-    while t.not_found[1] and now - t.not_found[1] > cfg.enum_window do
-        remove(t.not_found, 1)
+    if missing then
+        while t.not_found[1] and now - t.not_found[1] > cfg.enum_window do
+            remove(t.not_found, 1)
+        end
+        if #t.not_found >= cfg.enum_404_threshold then
+            hits[#hits + 1] = {"behavior:path-enumeration", 40, false}
+            t.not_found = {}
+        end
     end
-    if #t.not_found >= cfg.enum_404_threshold then
-        hits[#hits + 1] = {"behavior:path-enumeration", 40, false}
-        t.not_found = {}
+    -- ARTEX's API wordlist: many different paths from it, all missing here.
+    local place = guess and cfg.wordlist_threshold > 0 and sig.wordlist_paths[npath]
+    if place then
+        local entries = t.wordlist
+        while entries[1] and now - entries[1][2] > cfg.wordlist_window do
+            remove(entries, 1)
+        end
+        local seen = false
+        for _, w in ipairs(entries) do
+            if w[1] == place then
+                seen = true
+                break
+            end
+        end
+        if not seen then
+            entries[#entries + 1] = {place, now}
+            if #entries >= cfg.wordlist_threshold then
+                hits[#hits + 1] = {"artex:api-wordlist", 60, false}
+                t.wordlist = {}
+            end
+        end
+    end
+    -- The method matrix: many methods tried on one path, most turned down. A
+    -- method the app answered there at any point is not.
+    if flag then
+        local r, i = matrix_record(self, t, npath, now, refused)
+        if r then
+            if refused then
+                r[4] = bor(r[4], flag)
+            else
+                r[3] = bor(r[3], flag)
+            end
+            local tried, down = ones(bor(r[3], r[4])), ones(band(r[4], bnot(r[3])))
+            if tried >= cfg.method_matrix_threshold and 2 * down > tried then
+                hits[#hits + 1] = {"behavior:method-matrix", 40, false}
+                remove(t.matrix, i)
+            end
+        end
     end
     if not hits[1] then
         return
@@ -917,18 +1772,20 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     local score = score_of(t)
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
-        emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce")
+        emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
     else
-        emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce")
+        emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce",
+            info(self, cx, key))
     end
 end
 
--- Feed back the status (and Content-Type) the site answered with.
-function Shield:observe(addr, path, status, induced, content_type)
+-- Feed back the status (and Content-Type) the site answered with. Pass
+-- induced and method from check()'s decision.
+function Shield:observe(addr, path, status, induced, content_type, method)
     addr = py.utf8(addr or "")
     local key = ip.track_key(addr)
     with_client(self, key, observed, addr, key, py.utf8(path or "/"), tonumber(status) or 0, induced == true,
-        py.utf8(content_type or ""))
+        py.utf8(content_type or ""), py.utf8(method or ""))
 end
 
 -- ---- client check (optional) ----------------------------------------------------------------------
@@ -1009,12 +1866,36 @@ function Shield:blocklist()
     return out
 end
 
--- Lift the block on addr, including a wider IPv6 prefix that covers it.
+-- Lift the block on addr, including a wider IPv6 prefix that covers it,
+-- forget its score and its past blocks, and take it out of its campaign.
 function Shield:unblock(addr)
     local key = ip.track_key(py.utf8(addr or ""))
     return with_client(self, key, function(_, cx)
         cx.tracks[key], cx.dirty[key] = nil, nil
         self.tdict:delete("t:" .. key)
+        self.tdict:delete("k:" .. key)        -- its next block, if any, is a first one again
+        local d = self.tdict
+        local id = d:get("cm:" .. key)
+        if id then
+            lock(self, cx, "campaigns")
+            d:delete("cm:" .. key)
+            local c = campaign_get(self, id, self:now())
+            if c then
+                local rest = {}
+                for _, member in ipairs(c.members) do
+                    if member ~= key then
+                        rest[#rest + 1] = member
+                    end
+                end
+                if rest[1] then
+                    d:set("cg:" .. id, format("%.17g|%.17g|%s", c.created, c.linked, concat(rest, ",")),
+                        max(ceil(c.linked + self.cfg.campaign_window - self:now()), 0) + 60)
+                else
+                    d:delete("cg:" .. id)
+                end
+            end
+            unlock(self, cx, "campaigns")
+        end
         local dropped = false
         for _, k in ipairs(covering(key)) do
             dropped = drop_block(self, cx, k) or dropped

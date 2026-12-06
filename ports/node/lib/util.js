@@ -33,6 +33,34 @@ function prefixes(entries, field) {
   return out;
 }
 
+/** Validate host names: letters, digits, hyphens and dots, as in
+ * s3.example.com. Returned in lower case, without a trailing dot. */
+function hosts(entries, field) {
+  if (typeof entries === "string") throw new Error(`${field} must be a list of host names, not one string`);
+  const out = [];
+  for (const entry of entries) {
+    const name = typeof entry === "string" ? asciiLower(entry).replace(/\.+$/, "") : "";
+    if (name.length > 253 || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(name)) {
+      throw new Error(`${field}: ${JSON.stringify(entry)} must be a host name, such as s3.example.com`);
+    }
+    out.push(name);
+  }
+  return out;
+}
+
+/** The name a Host header holds is one of `names` or below one:
+ * "s3.example.com" covers "bucket.s3.example.com". Its port and a trailing
+ * dot are left out, and letters compared in ASCII lower case. */
+function hostUnder(host, names) {
+  if (!names.length) return false;
+  const name = asciiLower(host.replace(/^[ \t]+|[ \t]+$/g, "").split(":", 1)[0].replace(/\.+$/, ""));
+  return names.some((n) => name === n || name.endsWith("." + n));
+}
+
+function asciiLower(text) {
+  return text.replace(/[A-Z]+/g, (s) => s.toLowerCase());
+}
+
 /** Is this path segment a step up, as some server reads it? "..", and also
  * "..;param" (Tomcat, Jetty and Spring drop the parameter), ".." cut short by
  * a NUL, and dots and spaces after it, which some servers trim away. */
@@ -80,6 +108,41 @@ function induced(h) {
   return Boolean(origin) && origin !== host;
 }
 
+/** Did a page of this site send it: a link followed, a form, the site's own
+ * script? Sec-Fetch-Site: same-origin, or without it a Referer from the same host. */
+function ownPage(h) {
+  const site = py.strip(h.get("sec-fetch-site") || "").toLowerCase();
+  if (site) return site === "same-origin";
+  const referer = h.get("referer") || "";
+  const host = py.strip(h.get("host") || "").toLowerCase();
+  if (!referer || !host) return false;
+  let origin;
+  try {
+    origin = py.netloc(py.strip(referer));
+  } catch {
+    return false;
+  }
+  return origin.slice(origin.lastIndexOf("@") + 1).toLowerCase() === host;
+}
+
+/** The distinct query parameter names, decoded as the payload scan decodes
+ * them, in the order they came: at most 64. */
+function paramNames(query) {
+  const names = [];
+  const seen = new Set();
+  for (const pair of query.split("&")) {
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    const name = decode(eq < 0 ? pair : pair.slice(0, eq));
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+      if (names.length === 64) break;
+    }
+  }
+  return names;
+}
+
 /** UNION/**\/SELECT with the comments turned into spaces; MySQL's
  * /*!50000 ... *\/ keeps its contents. Returns null when there is nothing to strip. */
 function stripSqlComments(text) {
@@ -112,4 +175,7 @@ function urlText(path, query) {
   return parts.join("\x00");
 }
 
-module.exports = { decode, normPath, prefixes, under, extension, induced, stripSqlComments, urlText };
+module.exports = {
+  decode, normPath, prefixes, hosts, hostUnder, under, extension, induced, ownPage, paramNames, stripSqlComments,
+  urlText,
+};

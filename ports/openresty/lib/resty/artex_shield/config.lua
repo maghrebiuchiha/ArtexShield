@@ -28,6 +28,7 @@ local DEFAULTS = {
     exempt_paths = list(),
     engagements = list(),
     canary_paths = list(),
+    debug_build_paths = list(),
     enum_404_threshold = 15,
     enum_window = 60,
     rate_limit = 240,
@@ -43,10 +44,19 @@ local DEFAULTS = {
         "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm"),
     score_induced = false,
     max_blocks = 100000,
+    strike_memory = 7 * 86400,
+    max_strike_memory = 100000,
     v6_escalate_after = 0,
     slow_enum_budget = 60,
     slow_enum_window = 3600,
     slow_enum_points = 10,
+    wordlist_threshold = 8,
+    wordlist_window = 600,
+    method_matrix_threshold = 4,
+    method_matrix_window = 300,
+    param_guess_threshold = 12,
+    param_guess_window = 600,
+    opening_probe_window = 10,
     client_check = false,
     client_check_path = "/_artex/check",
     client_check_cookie = "artex_check",
@@ -56,18 +66,107 @@ local DEFAULTS = {
     client_check_points = 20,
     honeytokens = list(),
     honeytoken_body_limit = 65536,
+    -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
+    -- planted value -> the place it was planted. They are honeytokens too; a
+    -- request presenting one also gets `lure:<place>` among its hits.
+    lure_tokens = {},
+    -- Serialized and bytecode artifact probes, off unless true. A 404 for a
+    -- pickle, a joblib bundle or a compiled module under __pycache__/ (*.pkl,
+    -- *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for a
+    -- listing of /backup/, /debug/ or /static/models/ (or of a directory below
+    -- one) scores 40, both hard. A site that really serves such files lists
+    -- where in artifact_ignore_prefixes: 404s there never count.
+    artifact_probes = false,
+    artifact_ignore_prefixes = list(),
+    -- Cloud-credential misuse, off unless true: for a site that is no cloud
+    -- service. A request whose Authorization holds an AWS signature
+    -- (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+    -- id>:<signature>"), that carries an X-Amz-* header, or whose Host names an
+    -- S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+    -- signal, once however many of these it shows. The headers AWS sends to
+    -- ordinary sites never count: CloudFront's X-Amz-Cf-*, SNS's X-Amz-Sns-*
+    -- and Firehose's X-Amz-Firehose-*. A site that does take such requests says
+    -- where: cloud_ignore_prefixes (paths, and what is under them) and
+    -- cloud_ignore_hosts (host names, and the names under them).
+    cloud_probes = false,
+    cloud_ignore_prefixes = list(),
+    cloud_ignore_hosts = list(),
+    -- git-dumper and the like: two of /.git/ (git-dumper's listing check),
+    -- /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
+    -- within this many seconds score 100, a hard signal, on the second
+    -- request. 0 is off; 3600 is a reasonable setting.
+    git_dumper_window = 0,
+    -- With tripwire_secret: paths answered with a fake openapi.json whose
+    -- service key is a token of the client's own (shield:decoy_reply()), such
+    -- as /openapi.json. Fetching it scores nothing; presenting the key blocks.
+    tripwire_openapi_paths = list(),
+    -- Decoy surfaces (decoys.surface_reply), off unless listed: "admin" (a
+    -- staff sign-in at /admin/login and a console behind it), "api" (the
+    -- internal API at /api/internal that the fake openapi.json describes) and
+    -- "backup" (a listing at /backup/ and the files in it). Only clients the
+    -- shield is stopping see them, and only in enforce mode: a request there
+    -- that would be answered 403 or 429 gets the surface's answer instead
+    -- (decision.decoy, shield:decoy_reply()). They hold plain HTML, JSON, CSV
+    -- and text, seeded with tripwire tokens made for that client; a credential
+    -- the shield planted signs in. Needs tripwire_secret.
+    decoy_surfaces = list(),
+    -- Callback names, off unless set: a domain of yours where nothing real
+    -- lives, such as cb.example.com. The fake openapi.json and the configs
+    -- among the decoy surfaces then name hosts under it, <token>.<domain>,
+    -- each a tripwire token of the client they were made for. A client that
+    -- later looks one up or connects to it is seen by the domain's DNS query
+    -- log or by the receiver (artex-shield callbacks, in the Python package),
+    -- which links it back to that client. Letters are lower-cased and
+    -- trailing dots dropped. Needs tripwire_secret.
+    callback_domain = "",
+    -- Campaign linking, off unless set: a number of seconds. A tripwire token
+    -- given to one client that comes back from another address within this
+    -- long of being given puts both in one campaign, and every address in it
+    -- is blocked, as long as the one that presented it. Campaigns merge when
+    -- an address in one presents a token of an address in another; the older
+    -- one keeps its name, c-<the address whose token first linked it>. Up to
+    -- 64 addresses a campaign; one is kept until this long after its last
+    -- link. Allowlisted addresses are never linked, nor is a request a page
+    -- induced. Needs tripwire_secret; 86400 is a reasonable setting.
+    campaign_window = 0,
+    -- A tamper-evident event log, off unless set: each event also carries
+    -- chain (this worker's chain, 16 hex digits), seq (its place in it) and
+    -- prev (the SHA-256 of the event line before it, all zeros for the first),
+    -- so changing, adding or taking out a line breaks the chain from there.
+    -- `artex-shield verify-log` (the Python package) checks it. With
+    -- event_chain_secret, prev is an HMAC-SHA256 under that secret instead,
+    -- which only its holder can make or check. Each worker has a chain of its
+    -- own; with on_event, the hook gets the event and its line, to write as it
+    -- is.
+    event_chain = false,
+    event_chain_secret = "",
 }
 -- Settings whose default is "none" (Lua tables cannot hold nil). on_event is
--- wiring, not behaviour: called with each event table.
-local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true}
+-- wiring, not behaviour: called with each event table. git_decoy_secret: an
+-- inert decoy .git/ (decoys.git_decoy), off unless set; requests for /.git and
+-- under it are answered from a fake repository derived from it, whatever the
+-- decision (decision.decoy, shield:decoy_reply()), and its lures join
+-- lure_tokens as git-config, git-repo and git-history. tripwire_secret: the
+-- hidden-field tripwire (shield:tripwire_field()), off unless set, at least
+-- 16 bytes; a token it sealed, found anywhere in a request, is an instant
+-- block, named tripwire:<place> (form, openapi, or the decoy surface that
+-- showed it), and tripwire:issued-to=<client> when it was given to another
+-- client.
+local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true,
+    git_decoy_secret = true, tripwire_secret = true}
 
 local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max_block_ttl", "ignored_throttle_points",
     "enum_window", "rate_window", "cadence_min_mean", "cadence_max_mean", "cadence_max_cv", "slow_enum_window",
-    "slow_enum_points", "client_check_grace", "client_check_ttl", "client_check_points"}
+    "slow_enum_points", "wordlist_window", "method_matrix_window",
+    "param_guess_window", "opening_probe_window", "client_check_grace", "client_check_ttl", "client_check_points",
+    "strike_memory", "git_dumper_window", "campaign_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
-    "v6_escalate_after", "slow_enum_budget", "honeytoken_body_limit"}
+    "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
+    "honeytoken_body_limit", "max_strike_memory"}
 local LEAST = {rate_limit = 1, cadence_samples = 2, enum_404_threshold = 1, max_tracks = 1, max_blocks = 1,
-    v6_escalate_after = 0, slow_enum_budget = 0}
+    max_strike_memory = 1,
+    v6_escalate_after = 0, slow_enum_budget = 0, wordlist_threshold = 0, method_matrix_threshold = 0,
+    param_guess_threshold = 0}
 
 _M.DEFAULTS = DEFAULTS
 
@@ -97,6 +196,14 @@ end
 
 local function prefixes(v, field)
     local out, err = util.prefixes(v, field)
+    if not out then
+        fail(err)
+    end
+    return out
+end
+
+local function hosts(v, field)
+    local out, err = util.hosts(v, field)
     if not out then
         fail(err)
     end
@@ -182,13 +289,112 @@ function _M.make(options)
     if c.v6_escalate_after == 1 then
         fail("v6_escalate_after must be 0 (off) or at least 2")
     end
-    for _, name in ipairs({"half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl"}) do
+    if c.method_matrix_threshold == 1 then
+        fail("method_matrix_threshold must be 0 (off) or at least 2")
+    end
+    if c.param_guess_threshold == 1 or c.param_guess_threshold > 64 then
+        fail("param_guess_threshold must be 0 (off) or from 2 to 64")
+    end
+    if not (c.opening_probe_window >= 0) then
+        fail("opening_probe_window must be 0 (off) or positive")
+    end
+    if not (c.git_dumper_window >= 0) then
+        fail("git_dumper_window must be 0 (off) or positive")
+    end
+    if not (c.campaign_window >= 0) then
+        fail("campaign_window must be 0 (off) or positive")
+    end
+    if not (c.strike_memory >= 0) then
+        fail("strike_memory must be 0 or more")
+    end
+    for _, name in ipairs({"half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl",
+            "wordlist_window", "method_matrix_window", "param_guess_window"}) do
         if not (c[name] > 0) then
             fail(name .. " must be positive")
         end
     end
     c.exempt_paths = prefixes(c.exempt_paths, "exempt_paths")
     c.enum_ignore_prefixes = prefixes(c.enum_ignore_prefixes, "enum_ignore_prefixes")
+    c.artifact_ignore_prefixes = prefixes(c.artifact_ignore_prefixes, "artifact_ignore_prefixes")
+    c.cloud_ignore_prefixes = prefixes(c.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+    c.cloud_ignore_hosts = hosts(c.cloud_ignore_hosts, "cloud_ignore_hosts")
+    local lures = c.lure_tokens
+    if type(lures) ~= "table" then
+        fail("lure_tokens must map each planted value to its place (decoys.lure_tokens(decoys.lures(...)))")
+    end
+    local lure_map, lure_list = {}, {}
+    for token, place in pairs(lures) do
+        if type(token) ~= "string" then                 -- a list, not a map
+            fail("lure_tokens must map each planted value to its place (decoys.lure_tokens(decoys.lures(...)))")
+        end
+        if not decoys.lure_name(place) then
+            fail("lure place " .. tostring(place) .. ": lower-case letters, digits and hyphens, up to 32")
+        end
+        lure_map[token] = place
+        lure_list[#lure_list + 1] = token
+    end
+    local git = c.git_decoy_secret
+    if git ~= nil and type(git) ~= "string" then
+        fail("git_decoy_secret must be a string")
+    end
+    if git and git ~= "" then                           -- the decoy repository's lures, unless the same value is given
+        for token, place in pairs(decoys.lure_tokens(decoys.lures(git, decoys.GIT_DECOY_PLACES))) do
+            if lure_map[token] == nil then
+                lure_map[token] = place
+                lure_list[#lure_list + 1] = token
+            end
+        end
+    end
+    table.sort(lure_list)
+    c.lure_tokens = lure_map
+    local wire = c.tripwire_secret
+    if wire ~= nil and type(wire) ~= "string" then
+        fail("tripwire_secret must be a string")
+    end
+    if wire and wire ~= "" and #wire < 16 then
+        fail("tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged")
+    end
+    c.tripwire_openapi_paths = prefixes(c.tripwire_openapi_paths, "tripwire_openapi_paths")
+    if c.tripwire_openapi_paths[1] and (wire == nil or wire == "") then
+        fail("tripwire_openapi_paths needs tripwire_secret")
+    end
+    local surfaces = c.decoy_surfaces
+    if type(surfaces) == "string" then
+        fail("decoy_surfaces must be a list of names (admin, api, backup), not one string")
+    end
+    if type(surfaces) ~= "table" then
+        fail("decoy_surfaces must be a list of names (admin, api, backup)")
+    end
+    local known = {}
+    for _, name in ipairs(decoys.SURFACES) do
+        known[name] = true
+    end
+    for _, name in ipairs(surfaces) do
+        if not known[name] then
+            fail("decoy_surfaces: " .. (type(name) == "string" and "'" .. name .. "'" or tostring(name))
+                .. " is not one of " .. table.concat(decoys.SURFACES, ", "))
+        end
+    end
+    if surfaces[1] ~= nil and (wire == nil or wire == "") then
+        fail("decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens")
+    end
+    local domain, why = decoys.callback_domain(c.callback_domain)
+    if not domain then
+        fail(why)
+    end
+    c.callback_domain = domain
+    if domain ~= "" and (wire == nil or wire == "") then
+        fail("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
+    end
+    if c.campaign_window ~= 0 and (wire == nil or wire == "") then
+        fail("campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens")
+    end
+    if type(c.event_chain_secret) ~= "string" then
+        fail("event_chain_secret must be a string")
+    end
+    if c.event_chain_secret ~= "" and c.event_chain ~= true then
+        fail("event_chain_secret needs event_chain")
+    end
     local tokens = c.honeytokens
     if type(tokens) == "string" then
         fail("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
@@ -202,6 +408,12 @@ function _M.make(options)
     local seen, unique = {}, {}
     for _, t in ipairs(tokens) do
         t = tostring(t)
+        if not seen[t] then
+            seen[t] = true
+            unique[#unique + 1] = t
+        end
+    end
+    for _, t in ipairs(lure_list) do                    -- lure values are honeytokens too
         if not seen[t] then
             seen[t] = true
             unique[#unique + 1] = t
@@ -242,7 +454,8 @@ function _M.make(options)
     if not (c.soft_cap >= 0 and c.soft_cap < c.throttle_score) then
         fail("need 0 <= soft_cap < throttle_score")
     end
-    for _, name in ipairs({"trusted_proxies", "allow_cidrs", "canary_paths", "tls_denylist", "enum_ignore_extensions"}) do
+    for _, name in ipairs({"trusted_proxies", "allow_cidrs", "canary_paths", "debug_build_paths", "tls_denylist",
+                           "enum_ignore_extensions"}) do
         check_list(c, name)
     end
     for _, name in ipairs({"trusted_proxies", "allow_cidrs"}) do
@@ -266,7 +479,7 @@ function _M.make(options)
             ["end"] = seconds(e["end"])}
     end
     c.engagements = engagements
-    for _, name in ipairs({"score_induced", "client_check"}) do
+    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

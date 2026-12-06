@@ -5,9 +5,11 @@
  * an auto_prepend_file before every script.
  *
  * It decides on the request, answers it here when it is stopped (403, or 429
- * with Retry-After) or is the client check's own, and otherwise lets PHP go
- * on, feeding the status and Content-Type it answered with back to the shield
- * when the script ends.
+ * with Retry-After), is for a decoy (the decoy .git/, the fake openapi.json,
+ * a decoy surface) or is the client check's own, and otherwise lets PHP go on, feeding the
+ * status and Content-Type it answered with back to the shield when the script
+ * ends. With the tripwire on, the client's hidden field is in
+ * $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] for the site's forms.
  */
 declare(strict_types=1);
 
@@ -20,9 +22,13 @@ final class Guard
     {
         $request = Request::fromGlobals($server ?? $_SERVER);
         $ip = $shield->clientIp($request->peer, $request->headers['x-forwarded-for'] ?? null);
-        $limit = $shield->cfg['honeytoken_body_limit'];
-        $body = $shield->cfg['honeytokens'] && $limit && $request->hasBody() ? $request->body($limit, $post ?? $_POST) : null;
+        $body = $shield->readsBody() && $request->hasBody()
+            ? $request->body($shield->cfg['honeytoken_body_limit'], $post ?? $_POST) : null;
         $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers, $body);
+        if ($d->decoy !== '') {                 // a decoy answers, whatever the decision; it is not observed
+            self::answer($shield->decoyReply($request->method, $request->path, $ip, $request->query, $request->headers,
+                $body), $request->method);
+        }
         if ($d->stop()) {
             self::answer(self::reply($d), $request->method);
         }
@@ -32,6 +38,10 @@ final class Guard
             $secure = $request->https || ($proto === 'https' && $shield->trustedPeer($request->peer));
             self::answer($route === 'script' ? $shield->clientCheckAsset()
                 : $shield->clientCheckReply($ip, $request->query, $request->headers, $secure), $request->method);
+        }
+        if ($shield->cfg['tripwire_secret'] !== null && $shield->cfg['tripwire_secret'] !== '') {
+            // The hidden field, for the site to print inside its forms (a login form).
+            $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] = $shield->tripwireField($ip);
         }
         register_shutdown_function(static function () use ($shield, $ip, $request, $d): void {
             $status = http_response_code();
@@ -45,12 +55,28 @@ final class Guard
                 }
             }
             try {
-                $shield->observe($ip, $request->path, $status, $d->induced, $type);
+                $shield->observe($ip, $request->path, $status, $d->induced, $type, $d->method);
             } catch (\Throwable $e) {
                 error_log('artex-shield: observe failed: ' . $e->getMessage());
             }
         });
         return $d;
+    }
+
+    /**
+     * Answer this request with $text, as plain text, when it is a GET or HEAD of
+     * $path: how a decoy file such as the fake config lure is served. Call it
+     * after protect(), so a stopped request never gets it and the answer is
+     * observed. Returns when the request is for anything else.
+     */
+    public static function serveText(string $path, string $text, ?array $server = null): void
+    {
+        $request = Request::fromGlobals($server ?? $_SERVER);
+        if ($request->path === $path && ($request->method === 'GET' || $request->method === 'HEAD')) {
+            self::answer(['status' => 200, 'headers' => [['Content-Type', 'text/plain; charset=utf-8'],
+                ['Content-Length', (string) strlen($text)], ['Cache-Control', 'no-store'], ['X-Robots-Tag', 'noindex']],
+                'body' => $text], $request->method);
+        }
     }
 
     /** What a stopped request gets: 403 or 429, plain text, a reference to quote. */

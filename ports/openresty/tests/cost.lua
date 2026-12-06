@@ -87,6 +87,34 @@ t.check("oversized requests are checked quickly", function()
             core.new({honeytokens = {"api_live_0123456789abcdef"}, on_event = function() end})
                 :check("192.0.2.96", "POST", "/", "", BROWSER, string.rep("%", 65536))
         end},
+        {"a request full of token-shaped strings, the tripwire on", function()
+            fresh()
+            local noise = {}
+            for i = 1, 1499 do
+                noise[i] = string.format("%044x", i)
+            end
+            noise = table.concat(noise, "-")
+            local headers = with({})
+            for i = 0, 39 do
+                headers[#headers + 1] = {"X-Pad-" .. i, noise:sub(1, 8000)}
+            end
+            local d = core.new({tripwire_secret = "tripwire-secret-0123", honeytokens = {"api_live_0123456789abcdef"},
+                on_event = function() end}):check("192.0.2.98", "POST", "/" .. noise:sub(1, 8000),
+                noise:sub(1, 65536), headers, noise:sub(1, 65536))
+            assert(d.action == "pass", d.action)
+        end},
+        {"huge cloud headers", function()
+            fresh()
+            local headers = with({{"Authorization", "AWS " .. string.rep("a", 60000)},
+                {"Host", string.rep("a.", 30000) .. "s3"}})
+            for i = 0, 199 do
+                headers[#headers + 1] = {"X-Amz-Cf-Pad-" .. i, "x"}
+            end
+            local d = core.new({mode = "enforce", cloud_probes = true, cloud_ignore_hosts = {"s3.example.org"},
+                cloud_ignore_prefixes = {"/storage"}, on_event = function() end})
+                :check("192.0.2.88", "GET", "/" .. string.rep("storage-x/", 1000) .. "!", "", headers)
+            assert(d.action == "pass" and #d.hits == 0, d.action)
+        end},
         {"240 requests of one client's history", function()
             for i = 1, 240 do
                 s:check("192.0.2.97", "GET", "/page-" .. i, "", BROWSER)
@@ -121,6 +149,10 @@ t.check("hostile header text is trimmed and split in linear time", function()
         {"a 404 path: one long segment", function()
             s:observe("192.0.2.98", "/" .. string.rep("a", big) .. "/x", 404, false, "")
             util.extension("/" .. string.rep("a", big) .. ".")
+        end},
+        {"a Host: spaces and dots inside, cloud hosts set", function()
+            util.host_under("a" .. string.rep(" ", big) .. string.rep(".", big) .. "x", {"s3.example.org"})
+            util.host_under(string.rep(" ", big) .. "a" .. string.rep(".", big) .. ":1", {"s3.example.org"})
         end},
         {"a referer: a long host before @", function()
             util.induced({host = "shop.example", referer = "https://" .. string.rep("a", big) .. "@x/"})

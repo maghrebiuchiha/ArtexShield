@@ -51,11 +51,40 @@ t.check("a track comes back from its text exactly", function()
     end
     tr.not_found, tr.slow = {T0 + 0.5, T0 + 0.75}, {T0}
     tr.missing = {{"0123456789abcdef", T0 + 1.5}, {"fedcba9876543210", T0 + 2.25}}
+    tr.wordlist = {{7, T0 + 2.5}, {122, T0 + 3.0000000000000004}}
+    tr.matrix = {{"0123456789abcdef", T0 + 3.5, 1, 30}, {"fedcba9876543210", T0 + 3.75, 0, 127}}
+    tr.params = {{"00112233445566ff", T0 + 3.8, {"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"}},
+        {"ffeeddccbbaa9988", T0 + 3.9, {}}}
+    tr.probe_at, tr.probe_seen = T0 + 3.95, 11
+    tr.strikes_until = T0 + 7 * 86400 + 0.1
+    tr.git_at, tr.git_kinds = T0 + 3.97, 37
     tr.soft = {["ua:http-library"] = T0 + 3, ["odd|label;with=sep,and%"] = T0 + 4}
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
     t.same(nil, track.decode("not a track"))
     t.same(nil, track.decode("2|0|0"))
+    -- tracks saved before the wordlist, matrix and params fields come back with none
+    local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.first = nil                                     -- saved before it: its first request is not known
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.git_at, tr.git_kinds = 0, 0
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.strikes_until = math.huge                       -- saved before it: the strikes kept until the next block
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.probe_at, tr.probe_seen = 0, 0
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.params = {}
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.matrix = {}
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.wordlist = {}
+    t.same(tr, track.decode(old))
 end)
 
 t.check("request times that can change no decision are not kept", function()
@@ -87,6 +116,24 @@ t.check("a block is one entry, counted, kept past its end for pruning", function
     t.same({}, block_keys())
     t.same(0, blocks:get("bn"))
     t.same(nil, tracks:get("t:192.0.2.1"))
+end)
+
+t.check("strikes outlive a track that lapsed, until strike_memory after the block ends", function()
+    local s, clock = shield({mode = "enforce"})
+    t.same("block", s:check("192.0.2.9", "GET", "/", "", SCANNER).action)
+    local kept = tracks:ttl("k:192.0.2.9")
+    t.truthy(kept > 3600 + 7 * 86400 and kept <= 3600 + 7 * 86400 + 60, "kept a week past the block: " .. kept)
+    clock.now = T0 + 2 * 86400
+    tracks:delete("t:192.0.2.9")                       -- the track lapsed, or the dict pushed it out
+    t.same("block", s:check("192.0.2.9", "GET", "/", "", SCANNER).action)
+    t.same(clock.now + 7200, blocks:get("b:192.0.2.9"), "the doubled block")
+    clock.now = clock.now + 7200 + 7 * 86400 + 1       -- a second past the memory
+    tracks:delete("t:192.0.2.9")
+    t.same("block", s:check("192.0.2.9", "GET", "/", "", SCANNER).action)
+    t.same(clock.now + 3600, blocks:get("b:192.0.2.9"), "a first block again")
+    clock.now = clock.now + 600
+    t.same(true, s:unblock("192.0.2.9"))
+    t.same(nil, tracks:get("k:192.0.2.9"), "unblock forgets them")
 end)
 
 t.check("an expired block is dropped when its client comes back, unless it was renewed", function()
@@ -192,6 +239,31 @@ t.check("updates from interleaved calls for one client are all kept", function()
     end
     local tr = track.decode(tracks:get("t:192.0.2.60"))
     t.same(50, #tr.times)
+end)
+
+t.check("a campaign is one entry both workers read; it lapses campaign_window after its last link", function()
+    local decoys = require "resty.artex_shield.decoys"
+    local secret, x, y, z, w = "tripwire-secret-0123", "203.0.113.80", "198.51.100.81", "192.0.2.82", "192.0.2.84"
+    local options = {mode = "enforce", tripwire_secret = secret, campaign_window = 3600}
+    local a, clock = shield(options)
+    local b = core.new(options, {clock = function()                -- another worker, on the same dicts
+        return clock.now
+    end})
+    local function present(s, addr, owner)
+        return s:check(addr, "GET", "/", "", {["User-Agent"] = "Mozilla/5.0",
+            ["X-State"] = decoys.tripwire_token(secret, "form", owner, clock.now)})
+    end
+    present(a, y, x)                                          -- y presents x's token: c-x holds both
+    t.same("1800000000|1800000000|" .. x .. "," .. y, tracks:get("cg:c-" .. x))
+    t.same({"c-" .. x, "c-" .. x}, {tracks:get("cm:" .. x), tracks:get("cm:" .. y)})
+    clock.now = T0 + 60
+    local d = present(b, z, y)                                -- the other worker adds z to it
+    t.same("campaign:c-" .. x, d.hits[#d.hits])
+    t.same("1800000000|1800000060|" .. x .. "," .. y .. "," .. z, tracks:get("cg:c-" .. x))
+    t.same({z, y, x}, block_keys())
+    clock.now = T0 + 60 + 3600                                -- campaign_window after its last link: gone
+    present(a, w, x)
+    t.same("1800003660|1800003660|" .. x .. "," .. w, tracks:get("cg:c-" .. x))
 end)
 
 t.check("without a secret, every shield on the same dicts signs with one key", function()

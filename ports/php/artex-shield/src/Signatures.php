@@ -34,11 +34,22 @@ final class Signatures
         foreach (['payloads', 'oob'] as $table) {
             $c[$table] = array_map(static fn (array $r): array => [self::compile($r[0]), $r[1]], $p[$table]);
         }
-        foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths'] as $name) {
+        foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
+                     'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing', 'tripwire_token',
+                     'aws_signature', 's3_host'] as $name) {
             $c[$name] = self::compile($p[$name]);
         }
+        $c['amz_header_prefix'] = $p['amz_header_prefix'];         // header names, and AWS's own that never count
+        $c['amz_header_skip'] = $p['amz_header_skip'];
         $c['odd_methods'] = array_flip($p['odd_methods']);
         $c['soft_methods'] = array_flip($p['soft_methods']);
+        $c['wordlist_paths'] = array_flip($p['wordlist_paths']);     // path -> place
+        $c['matrix_methods'] = $p['matrix_methods'];
+        $c['opening_probe_paths'] = array_flip($p['opening_probe_paths']);   // path -> place
+        $c['tracking_param_prefixes'] = $p['tracking_param_prefixes'];
+        foreach (['tracking_params', 'cache_buster_params', 'search_params'] as $name) {
+            $c[$name] = array_flip($p[$name]);                      // name -> place
+        }
         return $c;
     }
 
@@ -68,6 +79,21 @@ final class Signatures
             return true;
         }
         return $found === 1;
+    }
+
+    /** Every match of $regex in $text, in order, as Python's finditer gives them (the whole match of each). A PCRE
+     * failure is logged and gives none: what is looked for this way is a token to read, not a signal. */
+    public static function all(string $regex, string $text): array
+    {
+        $found = preg_match_all($regex, $text, $m);
+        if ($found === false && preg_last_error() === PREG_JIT_STACKLIMIT_ERROR) {
+            $found = preg_match_all('~(*NO_JIT)' . substr($regex, 1), $text, $m);
+        }
+        if ($found === false) {
+            error_log('artex-shield: pattern failed (' . preg_last_error_msg() . '): ' . substr($regex, 0, 60));
+            return [];
+        }
+        return $m[0];
     }
 
     /**

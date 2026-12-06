@@ -1,6 +1,7 @@
 """Address, path and decoding helpers."""
 from __future__ import annotations
 
+import functools
 import ipaddress
 import json
 import os
@@ -61,6 +62,15 @@ def _in_nets(ip: str, nets) -> bool:
     return any(addr.version == n.version and addr in n for n in nets)
 
 
+def _key_in_nets(key: str, nets) -> bool:
+    """Whether track key `key` is in `nets`: an IPv4 address that is, or an
+    IPv6 /64 that holds any address that is."""
+    if "/" not in key:
+        return _in_nets(key, nets)
+    net = ipaddress.ip_network(key)
+    return any(n.version == 6 and n.overlaps(net) for n in nets)
+
+
 def _is_network(value) -> bool:
     try:
         ipaddress.ip_network(value)
@@ -79,6 +89,7 @@ def _wider(key: str) -> Optional[str]:
     return str(net.supernet(new_prefix=step)) if step else None
 
 
+@functools.lru_cache(maxsize=4096)     # asked on every request and every answer; parsing IPv6 takes ~14 µs
 def _track_key(ip: str) -> str:
     """IPv4 by address; IPv6 by /64, since one host owns the whole prefix."""
     try:
@@ -109,6 +120,34 @@ def _prefixes(entries: Iterable[str], field: str) -> List[str]:
             raise ValueError(f"{field}: {entry!r} must start with '/' and name a path below it")
         out.append(re.sub(r"/{2,}", "/", entry).rstrip("/"))
     return out
+
+
+_HOST_NAME = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*")
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _hosts(entries: Iterable[str], field: str) -> List[str]:
+    """Validate a list of host names: letters, digits, hyphens and dots, as
+    in s3.example.com. Returned in lower case, without a trailing dot."""
+    if isinstance(entries, str):
+        raise ValueError(f"{field} must be a list of host names, not one string")
+    out = []
+    for entry in entries:
+        name = entry.translate(_ASCII_LOWER).rstrip(".") if isinstance(entry, str) else ""
+        if len(name) > 253 or not _HOST_NAME.fullmatch(name):
+            raise ValueError(f"{field}: {entry!r} must be a host name, such as s3.example.com")
+        out.append(name)
+    return out
+
+
+def _host_under(host: str, names: List[str]) -> bool:
+    """True when the name a Host header holds is one of `names` or lies below
+    one: "s3.example.com" covers "bucket.s3.example.com". Its port and a
+    trailing dot are left out, and letters compared in ASCII lower case."""
+    if not names:
+        return False
+    name = host.strip(" \t").split(":", 1)[0].rstrip(".").translate(_ASCII_LOWER)
+    return any(name == n or name.endswith("." + n) for n in names)
 
 
 def _climbs(segment: str) -> bool:
@@ -169,6 +208,40 @@ def _induced(h: Dict[str, str]) -> bool:
         return False
     origin = origin.rsplit("@", 1)[-1].lower()
     return bool(origin) and origin != host
+
+
+def _own_page(h: Dict[str, str]) -> bool:
+    """Did a page of this site send it: a link followed, a form, the site's own
+    script? Browsers say `Sec-Fetch-Site: same-origin`; older ones, or plain
+    HTTP, give a Referer from the same host. The client's word, like
+    _induced's."""
+    site = h.get("sec-fetch-site", "").strip().lower()
+    if site:
+        return site == "same-origin"
+    referer, host = h.get("referer", ""), h.get("host", "").strip().lower()
+    if not referer or not host:
+        return False
+    try:
+        origin = urllib.parse.urlsplit(referer.strip()).netloc
+    except ValueError:
+        return False
+    return origin.rsplit("@", 1)[-1].lower() == host
+
+
+def _param_names(query: str) -> List[str]:
+    """The distinct query parameter names, decoded as the payload scan decodes
+    them, in the order they came: at most 64."""
+    names: List[str] = []
+    seen = set()
+    for pair in query.split("&"):
+        if pair:
+            name = _decode(pair.partition("=")[0])
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+                if len(names) == 64:
+                    break
+    return names
 
 
 def _decode(text: str) -> str:

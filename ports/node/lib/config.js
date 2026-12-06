@@ -4,7 +4,8 @@
 // what each one means.
 const ip = require("./ip");
 const py = require("./py");
-const { prefixes } = require("./util");
+const { hosts, prefixes } = require("./util");
+const { GIT_DECOY_PLACES, LURE_NAME, SURFACES, callbackDomain, lureTokens, makeLures } = require("./decoys");
 
 const DEFAULTS = {
   mode: "monitor",
@@ -20,6 +21,7 @@ const DEFAULTS = {
   exemptPaths: [],
   engagements: [],
   canaryPaths: [],
+  debugBuildPaths: [],
   enum404Threshold: 15,
   enumWindow: 60,
   rateLimit: 240,
@@ -37,10 +39,19 @@ const DEFAULTS = {
     "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm"],
   scoreInduced: false,
   maxBlocks: 100000,
+  strikeMemory: 7 * 86400,
+  maxStrikeMemory: 100000,
   v6EscalateAfter: 0,
   slowEnumBudget: 60,
   slowEnumWindow: 3600,
   slowEnumPoints: 10,
+  wordlistThreshold: 8,
+  wordlistWindow: 600,
+  methodMatrixThreshold: 4,
+  methodMatrixWindow: 300,
+  paramGuessThreshold: 12,
+  paramGuessWindow: 600,
+  openingProbeWindow: 10,
   clientCheck: false,
   clientCheckSecret: null,
   clientCheckPath: "/_artex/check",
@@ -51,6 +62,93 @@ const DEFAULTS = {
   clientCheckPoints: 20,
   honeytokens: [],
   honeytokenBodyLimit: 65536,
+  // Lure credentials with provenance (makeLures, lureTokens): each planted
+  // value and the place it was planted. They are honeytokens too; a request
+  // presenting one also gets `lure:<place>` among its hits.
+  lureTokens: {},
+  // Serialized and bytecode artifact probes, off unless true. A 404 for a
+  // pickle, a joblib bundle or a compiled module under __pycache__/ (*.pkl,
+  // *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for a listing
+  // of /backup/, /debug/ or /static/models/ (or of a directory below one)
+  // scores 40, both hard. A site that really serves such files lists where in
+  // artifactIgnorePrefixes: 404s there never count.
+  artifactProbes: false,
+  artifactIgnorePrefixes: [],
+  // git-dumper and the like: two of /.git/ (git-dumper's listing check),
+  // /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
+  // within this many seconds score 100, a hard signal, on the second request.
+  // 0 is off; 3600 is a reasonable setting.
+  gitDumperWindow: 0,
+  // An inert decoy .git/ (makeGitDecoy), off unless set: requests for /.git and
+  // under it are answered from a fake repository derived from this secret,
+  // whatever the decision (Decision.decoy, Shield#decoyReply). Its lures join
+  // lureTokens as git-config, git-repo and git-history.
+  gitDecoySecret: null,
+  // The hidden-field tripwire (Shield#tripwireField), off unless set: a secret
+  // of 16 bytes or more. Each client is given tokens of its own, plain text
+  // sealed with it, in a hidden form field a browser never sends and in a fake
+  // openapi.json. A request carrying one anywhere (a header, a cookie, the
+  // query, the path or the body) is blocked on the spot, and its event says
+  // where the token was planted (tripwire:form or tripwire:openapi) and, when
+  // it was given to another client, which one (tripwire:issued-to=<address>).
+  // Bodies are read up to honeytokenBodyLimit bytes.
+  tripwireSecret: null,
+  // Paths where the shield answers with the fake openapi.json itself, never
+  // the app: ones the site does not serve, such as /openapi.json or
+  // /api/v2/swagger.json. Needs tripwireSecret.
+  tripwireOpenapiPaths: [],
+  // Cloud-credential misuse, off unless true: for a site that is no cloud
+  // service. A request whose Authorization holds an AWS signature
+  // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+  // id>:<signature>"), that carries an X-Amz-* header, or whose Host names an
+  // S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+  // signal, once however many of these it shows. AWS's own X-Amz-Cf-*,
+  // X-Amz-Sns-* and X-Amz-Firehose-* never count. A site that does take such
+  // requests says where: cloudIgnorePrefixes (paths, and what is under them)
+  // and cloudIgnoreHosts (host names, and the names under them).
+  cloudProbes: false,
+  cloudIgnorePrefixes: [],
+  cloudIgnoreHosts: [],
+  // Decoy surfaces (Shield#decoyReply), off unless listed: "admin" (a staff
+  // sign-in at /admin/login and a console behind it), "api" (the internal API
+  // at /api/internal that the fake openapi.json describes) and "backup" (a
+  // listing at /backup/ and the files in it). Only clients the shield is
+  // stopping see them, and only in enforce mode: a request there that would
+  // be answered 403 or 429 gets the surface's answer instead, so a client that
+  // was caught goes on exploring a fake site while everyone else reaches
+  // yours. They hold plain HTML, JSON, CSV and text, seeded with tripwire
+  // tokens made for that client. A credential the shield planted signs in to
+  // the console and opens the API, and each request a stopped client makes on
+  // a surface is logged, with what it sent once it is signed in. Needs
+  // tripwireSecret.
+  decoySurfaces: [],
+  // Callback names, off unless set: a domain of yours where nothing real
+  // lives, such as cb.example.com. The fake openapi.json and the configs among
+  // the decoy surfaces then name hosts under it, <token>.<domain>, each a
+  // tripwire token of the client they were made for; the receiver
+  // (artex-shield callbacks, in the Python package) or the domain's DNS query
+  // log links whoever reaches one back to that client. Letters are lower-cased
+  // and trailing dots dropped. Needs tripwireSecret.
+  callbackDomain: "",
+  // Campaign linking, off unless set: a number of seconds. A tripwire token
+  // given to one client that comes back from another address within this long
+  // of being given puts both in one campaign, and every address in it is
+  // blocked, as long as the one that presented it. Campaigns merge when an
+  // address in one presents a token of an address in another; the older one
+  // keeps its name, c-<the address whose token first linked it>. Up to 64
+  // addresses a campaign; one is kept until this long after its last link.
+  // Allowlisted addresses are never linked, nor is a request a page induced.
+  // Needs tripwireSecret; 86400 is a reasonable setting.
+  campaignWindow: 0,
+  // A tamper-evident event log, off unless set: each event also carries chain
+  // (this process's chain, 16 hex digits), seq (its place in it) and prev (the
+  // SHA-256 of the event line before it, all zeros for the first), so changing,
+  // adding or taking out a line breaks the chain from there. `artex-shield
+  // verify-log` (the Python package) checks it. With eventChainSecret, prev is
+  // an HMAC-SHA256 under that secret instead, which only its holder can make or
+  // check. Each process has a chain of its own.
+  eventChain: false,
+  eventChainSecret: "",
   // Wiring, not behaviour.
   logger: console,          // anything with .warn(line); null for silence
   onEvent: null,            // called with each event object
@@ -80,19 +178,65 @@ function makeConfig(options = {}) {
   const c = { ...DEFAULTS, ...options };
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
-    ["maxBlocks", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0]]) {
+    ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
+    ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }
   if (c.v6EscalateAfter === 1) throw new Error("v6EscalateAfter must be 0 (off) or at least 2");
-  for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl"]) {
+  if (c.methodMatrixThreshold === 1) throw new Error("methodMatrixThreshold must be 0 (off) or at least 2");
+  if (c.paramGuessThreshold === 1 || c.paramGuessThreshold > 64) {
+    throw new Error("paramGuessThreshold must be 0 (off) or from 2 to 64");
+  }
+  if (!(c.openingProbeWindow >= 0)) throw new Error("openingProbeWindow must be 0 (off) or positive");
+  if (!(c.gitDumperWindow >= 0)) throw new Error("gitDumperWindow must be 0 (off) or positive");
+  if (!(c.campaignWindow >= 0)) throw new Error("campaignWindow must be 0 (off) or positive");
+  if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
+  for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
+    "methodMatrixWindow", "paramGuessWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
+  c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
+  c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");
+  c.cloudIgnoreHosts = hosts(c.cloudIgnoreHosts, "cloudIgnoreHosts");
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");
   }
-  c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String))];
+  c.lureTokens = lureMap(c.lureTokens);
+  if (c.gitDecoySecret != null && typeof c.gitDecoySecret !== "string") throw new Error("gitDecoySecret must be a string");
+  if (c.gitDecoySecret) {                  // the decoy repository's lures, unless the same value is given
+    for (const [token, place] of Object.entries(lureTokens(makeLures(c.gitDecoySecret, GIT_DECOY_PLACES)))) {
+      if (!c.lureTokens.has(token)) c.lureTokens.set(token, place);
+    }
+  }
+  if (c.tripwireSecret != null && typeof c.tripwireSecret !== "string") throw new Error("tripwireSecret must be a string");
+  if (c.tripwireSecret && Buffer.byteLength(c.tripwireSecret, "utf8") < 16) {
+    throw new Error("tripwireSecret must be at least 16 bytes: tokens sealed with a short one could be forged");
+  }
+  c.tripwireOpenapiPaths = prefixes(c.tripwireOpenapiPaths, "tripwireOpenapiPaths");
+  if (c.tripwireOpenapiPaths.length && !c.tripwireSecret) throw new Error("tripwireOpenapiPaths needs tripwireSecret");
+  if (typeof c.decoySurfaces === "string") {
+    throw new Error("decoySurfaces must be a list of names (admin, api, backup), not one string");
+  }
+  c.decoySurfaces = Array.from(c.decoySurfaces || []);
+  for (const name of c.decoySurfaces) {
+    if (!SURFACES.includes(name)) {
+      throw new Error(`decoySurfaces: ${JSON.stringify(name)} is not one of ${SURFACES.join(", ")}`);
+    }
+  }
+  if (c.decoySurfaces.length && !c.tripwireSecret) {
+    throw new Error("decoySurfaces needs tripwireSecret: the credentials they hand out are tripwire tokens");
+  }
+  c.callbackDomain = callbackDomain(c.callbackDomain);
+  if (c.callbackDomain && !c.tripwireSecret) {
+    throw new Error("callbackDomain needs tripwireSecret: the names it makes hold tripwire tokens");
+  }
+  if (c.campaignWindow && !c.tripwireSecret) {
+    throw new Error("campaignWindow needs tripwireSecret: campaigns are linked by tripwire tokens");
+  }
+  if (c.eventChainSecret && !c.eventChain) throw new Error("eventChainSecret needs eventChain");
+  c.honeytokens = [...new Set(Array.from(c.honeytokens || [], String).concat([...c.lureTokens.keys()]))];
   for (const token of c.honeytokens) {
     if (py.cpLength(token) < 12 || py.hasSpace(token)) {
       throw new Error(`honeytoken ${token.slice(0, 4)}... must be at least 12 characters with no whitespace: ` +
@@ -115,6 +259,7 @@ function makeConfig(options = {}) {
   c.trustedProxies = list(c.trustedProxies, "trustedProxies");
   c.allowCidrs = list(c.allowCidrs, "allowCidrs");
   c.canaryPaths = list(c.canaryPaths, "canaryPaths");
+  c.debugBuildPaths = list(c.debugBuildPaths, "debugBuildPaths");
   c.tlsDenylist = list(c.tlsDenylist, "tlsDenylist");
   c.enumIgnoreExtensions = list(c.enumIgnoreExtensions, "enumIgnoreExtensions");
   c.engagements = list(c.engagements, "engagements").map((e) => {
@@ -122,6 +267,23 @@ function makeConfig(options = {}) {
     return { reference: e.reference, cidrs: list(e.cidrs, "cidrs"), start: seconds(e.start, "start"), end: seconds(e.end, "end") };
   });
   return Object.freeze(c);
+}
+
+/** lureTokens as a Map of token to place: an object or a Map, nothing else. */
+function lureMap(value) {
+  const plain = value && typeof value === "object" && !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  if (!(value instanceof Map) && !plain) {
+    throw new Error("lureTokens must map each planted value to its place (lureTokens(makeLures(...)))");
+  }
+  const out = new Map();
+  for (const [token, place] of value instanceof Map ? value : Object.entries(value)) {
+    if (typeof place !== "string" || !LURE_NAME.test(place)) {
+      throw new Error(`lure place ${JSON.stringify(place)}: lower-case letters, digits and hyphens, up to 32`);
+    }
+    out.set(String(token), place);
+  }
+  return out;
 }
 
 /** Networks from CIDR text; throws on anything that is not one. */

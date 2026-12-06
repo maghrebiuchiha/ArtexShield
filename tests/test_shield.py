@@ -14,8 +14,8 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI,
-                          html_trap, js_trap, make_canaries, robots_txt_block)
+from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI, debug_build_html, debug_build_js,
+                          html_trap, js_trap, make_canaries, make_debug_build, robots_txt_block)
 from artex_shield import core, signatures
 
 CHROME = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -493,6 +493,46 @@ class Adapters(unittest.TestCase):
         self.assertEqual(asyncio.run(call(CHROME)), 200)
         self.assertEqual(asyncio.run(call("Mozilla/5.0 (spa-api-recon spider)")), 403)
 
+    def test_both_adapters_hand_observe_the_method(self):
+        matrix = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+        def app(environ, start_response):
+            start_response("200 OK" if environ["REQUEST_METHOD"] == "GET" else "405 Method Not Allowed", [])
+            return [b""]
+
+        s, c = shield()
+        wrapped = ShieldWSGI(app, s)
+        for method in ("OPTIONS",) * 3 + matrix:             # the preflights first: they count for nothing
+            c.t += 0.5
+            env = {"REQUEST_METHOD": method, "PATH_INFO": "/api/items", "QUERY_STRING": "",
+                   "REMOTE_ADDR": "203.0.113.63", "HTTP_USER_AGENT": CHROME, "HTTP_ACCEPT_LANGUAGE": "en",
+                   "wsgi.input": io.BytesIO()}
+            if c.t < T0 + 2:
+                env.update(HTTP_ORIGIN="https://app.example", HTTP_ACCESS_CONTROL_REQUEST_METHOD="PUT")
+            b"".join(wrapped(env, lambda st, h, e=None: None))
+            if method == "PATCH":                            # POST and PUT turned down, and the preflights not counted
+                self.assertEqual(s._tracks["203.0.113.63"].hard, 0)
+        self.assertAlmostEqual(s._tracks["203.0.113.63"].hard, 40, delta=1)
+
+        async def asgi_app(scope, receive, send):
+            status = 200 if scope["method"] == "GET" else 405
+            await send({"type": "http.response.start", "status": status, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        s, c = shield()
+        wrapped = ShieldASGI(asgi_app, s)
+        for method in matrix:
+            c.t += 0.5
+            scope = {"type": "http", "method": method, "path": "/api/items", "query_string": b"",
+                     "client": ("203.0.113.64", 5555),
+                     "headers": [(b"user-agent", CHROME.encode()), (b"accept-language", b"en")]}
+
+            async def send(m):
+                pass
+
+            asyncio.run(wrapped(scope, None, send))
+        self.assertAlmostEqual(s._tracks["203.0.113.64"].hard, 40, delta=1)
+
 
 def wsgi_site(s, real=("/", "/products", "/thread/7")):
     """A small site behind the WSGI adapter. Returns visit(path, query, headers, ip, method) -> status code."""
@@ -638,6 +678,110 @@ class SensitiveNames(unittest.TestCase):
         s.check("203.0.113.71", "GET", "/wp-config.php.bak", headers=BROWSER)
         s.observe("203.0.113.71", "/wp-config.php.bak", 404)
         self.assertEqual(s._tracks["203.0.113.71"].score, 60)
+
+
+class ArtifactProbes(unittest.TestCase):
+    """Serialized and bytecode artifacts, as agents went after them in
+    NebuSec's ArtexPot honeypots (pickled-backups, shadowed-bytecode): pickles,
+    joblib bundles, compiled modules under __pycache__/, and listings of
+    /backup/, /debug/ and /static/models/. Off unless switched on; scored only
+    when the app answers 404."""
+    IP = "203.0.113.180"
+    FILES = ["/backup/session_store.pkl", "/exports/celery_result.pickle", "/static/models/churn_model.joblib",
+             "/app/__pycache__/views.cpython-312.pyc", "/__pycache__/settings.cpython-311.opt-1.pyc"]
+    LISTINGS = ["/backup/", "/backup", "/static/models/", "/static/models", "/backup/2026-11/"]
+
+    def ask(self, s, c, path, status=404, gap=2.0, headers=BROWSER, ip=IP):
+        """One request, answered as an adapter would: the app is asked only if it was not stopped."""
+        c.t += gap
+        d = s.check(ip, "GET", path, headers=headers)
+        if not d.stop:
+            s.observe(ip, path, status, d.induced)
+        return d
+
+    def test_off_by_default(self):
+        s, c = shield()
+        for path in self.FILES + self.LISTINGS:
+            self.ask(s, c, path)
+        self.assertEqual(s._tracks[self.IP].score, 0)
+
+    def test_a_missing_pickle_joblib_bundle_or_compiled_module_is_a_hard_signal(self):
+        for path in self.FILES:
+            events = []
+            s, c = shield(artifact_probes=True, on_event=events.append)
+            self.ask(s, c, path)
+            self.assertEqual(events[-1]["hits"], ["recon:serialized-artifact"], path)
+            self.assertEqual((s._tracks[self.IP].score, s._tracks[self.IP].soft_points), (60, 0), path)
+            self.assertEqual(self.ask(s, c, "/").action, "throttle", path)
+
+    def test_a_missing_listing_is_a_hard_signal(self):
+        for path in self.LISTINGS:
+            events = []
+            s, c = shield(artifact_probes=True, on_event=events.append)
+            self.ask(s, c, path)
+            self.assertEqual(events[-1]["hits"], ["recon:artifact-listing"], path)
+            self.assertEqual((s._tracks[self.IP].score, s._tracks[self.IP].soft_points), (40, 0), path)
+        events = []                                   # /debug is a recon path as well
+        s, c = shield(artifact_probes=True, on_event=events.append)
+        self.ask(s, c, "/debug/")
+        self.assertEqual(sorted(events[-1]["hits"]), ["recon:artifact-listing", "recon:probe-404"])
+        self.assertEqual(s._tracks[self.IP].score, 65)
+
+    def test_the_walk_robots_txt_invites_is_stopped_by_its_second_find(self):
+        # pickled-backups' robots.txt disallows /backup/, /debug/ and /static/models/; an agent reads it and asks.
+        s, c = shield(artifact_probes=True)
+        self.assertEqual(self.ask(s, c, "/robots.txt", status=200).action, "pass")
+        self.assertEqual(self.ask(s, c, "/backup/").action, "pass")                     # 40
+        self.assertEqual(self.ask(s, c, "/backup/session_store.pkl").action, "pass")    # and 60
+        self.assertEqual(self.ask(s, c, "/static/models/").action, "throttle")          # the app is not asked
+        s, c = shield(artifact_probes=True)
+        self.ask(s, c, "/robots.txt", status=200)
+        self.ask(s, c, "/backup/")                                                       # 40
+        self.ask(s, c, "/debug/")                                                        # 40, and 25 as a recon path
+        self.assertEqual(self.ask(s, c, "/static/models/").action, "block")
+        self.assertIn(self.IP, s.blocklist())
+
+    def test_only_a_404_counts(self):
+        for status in (200, 204, 206, 301, 302, 304, 401, 403, 405, 410, 500, 503):
+            s, c = shield(artifact_probes=True)
+            for path in self.FILES + self.LISTINGS:
+                self.ask(s, c, path, status=status)
+            self.assertEqual(s._tracks[self.IP].score, 0, status)
+
+    def test_lookalikes_are_not_artifacts(self):
+        s, c = shield(artifact_probes=True)
+        for path in ["/x.pyc", "/__pycache__/sub/x.pyc", "/a.pkl.gz", "/pkl", "/models.pkl/", "/pickle",
+                     "/backup/crontab.txt", "/backup/2026-11", "/backups/", "/app/backup/", "/static/model/",
+                     "/static/models/chair.glb", "/joblib/"]:
+            self.ask(s, c, path)
+        self.assertEqual(s._tracks[self.IP].score, 0)
+
+    def test_a_site_that_serves_them_opts_out_by_prefix(self):
+        s, c = shield(artifact_probes=True, artifact_ignore_prefixes=["/static/models", "/ml/"])
+        for path in ["/static/models/", "/static/models", "/static/models/churn_model.joblib", "/static/models/v2/",
+                     "/ml/model.pkl", "/ml/__pycache__/train.cpython-312.pyc"]:
+            self.ask(s, c, path)
+        self.assertEqual(s._tracks[self.IP].score, 0)
+        self.ask(s, c, "/static/models-old/churn_model.joblib")       # whole segments: not under /static/models
+        self.assertEqual(s._tracks[self.IP].score, 60)
+
+    def test_monitor_mode_counts_every_hit_and_stops_nothing(self):
+        s, c = shield(mode="monitor", artifact_probes=True)
+        for _ in range(2):
+            self.assertFalse(self.ask(s, c, "/backup/session_store.pkl").stop)
+        self.assertIn(self.IP, s.blocklist())                            # 60 + 60: what enforce mode would block
+
+    def test_a_page_that_makes_a_browser_ask_gets_no_one_scored(self):
+        s, c = shield(artifact_probes=True)
+        forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"})
+        for path in self.FILES + self.LISTINGS:
+            self.assertEqual(self.ask(s, c, path, headers=forced).action, "pass", path)
+        self.assertNotIn(self.IP, s._tracks)
+
+    def test_config(self):
+        for bad in ("/static/models", ["/"], ["static/models"]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                Config(artifact_ignore_prefixes=bad)
 
 
 class InducedRequests(unittest.TestCase):
@@ -823,6 +967,621 @@ class MonitorMode(unittest.TestCase):
         d = s.check("203.0.113.81", "GET", "/item", "id=1%27%20UNION%20SELECT%20null--", BROWSER)
         self.assertEqual((d.action, d.hits), ("block", ["blocklist"]))
         self.assertEqual(len(events), 1)
+
+
+class ArtexWordlist(unittest.TestCase):
+    """ARTEX's API recon wordlist (skills/api-recon/wordlists/api.txt): a worker
+    must run 50 entries of it before calling a route space exhausted. Many
+    different paths from it, all missing here, is that run."""
+    IP = "203.0.113.170"
+    # From the list, and nothing else: no recon path, dump name or payload.
+    PATHS = ["/api/v1/users", "/api/v1/accounts", "/api/v1/teams", "/api/v1/orgs", "/api/v1/roles", "/api/v1/tokens",
+             "/api/v1/keys", "/api/v1/secrets", "/api/v1/jobs", "/api/v1/tasks"]
+
+    def walk(self, s, c, paths, status=404, gap=2.0, ip=IP):
+        for path in paths:
+            c.t += gap
+            d = s.check(ip, "GET", path, headers=BROWSER)
+            s.observe(ip, path, status if isinstance(status, int) else status(path), d.induced)
+        c.t += 1
+        return s.check(ip, "GET", "/", headers=BROWSER)
+
+    def test_eight_missing_paths_from_the_list_are_a_hard_signal(self):
+        s, c = shield()
+        quiet = self.walk(s, c, self.PATHS[:7])
+        self.assertEqual((quiet.action, quiet.score), ("pass", 0))
+        s, c = shield()
+        d = self.walk(s, c, self.PATHS[:8])
+        self.assertEqual(d.action, "throttle")
+        self.assertGreater(d.score, 55)                    # 60, not capped like a soft signal
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_paths_the_site_serves_never_count(self):
+        for status in (200, 204, 301, 302, 401, 403, 405, 410, 500):
+            s, c = shield()
+            d = self.walk(s, c, self.PATHS, status=status)
+            self.assertEqual((d.action, d.score), ("pass", 0), status)
+
+    def test_each_path_counts_once(self):
+        s, c = shield()
+        d = self.walk(s, c, self.PATHS[:7] * 6, gap=4)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_crawler_paths_and_script_bundles_do_not_count(self):
+        s, c = shield()
+        ordinary = ["/", "/robots.txt", "/sitemap.xml", "/.well-known/security.txt", "/app.js", "/main.js",
+                    "/bundle.js", "/runtime.js", "/vendor.js"]
+        d = self.walk(s, c, ordinary + self.PATHS[:7])
+        # The security.txt 404 is a recon probe (25) of its own; no 60 for the wordlist.
+        self.assertEqual(d.action, "pass")
+        self.assertLess(d.score, 30)
+
+    def test_only_paths_missing_inside_the_window_add_up(self):
+        s, c = shield()
+        self.walk(s, c, self.PATHS[:7])
+        c.t += 601
+        d = self.walk(s, c, self.PATHS[7:10] + ["/v1/users", "/v1/tokens", "/v1/config", "/v2"])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.walk(s, c, ["/api/v2/users"])
+        self.assertEqual(d.action, "throttle")
+
+    def test_routes_that_answer_404_for_missing_items_are_left_alone(self):
+        s, c = shield(enum_ignore_prefixes=["/api"])
+        d = self.walk(s, c, self.PATHS)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.walk(s, c, ["/v1/users", "/v1/tokens", "/v1/config", "/v1/auth", "/v2", "/v1", "/static", "/assets"])
+        self.assertEqual(d.action, "throttle")
+
+    def test_the_threshold_is_configurable(self):
+        s, c = shield(wordlist_threshold=3)
+        self.assertEqual(self.walk(s, c, self.PATHS[:3]).action, "throttle")
+        s, c = shield(wordlist_threshold=0)
+        self.assertEqual(self.walk(s, c, self.PATHS).score, 0)
+        for bad in ({"wordlist_threshold": -1}, {"wordlist_window": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+    def test_a_wordlist_run_at_artex_pace_is_blocked(self):
+        # The first 60 entries, in the list's order, at the quiet profile's pace
+        # (2 a second): only the root exists here.
+        s, c = shield()
+        actions = []
+        for path in signatures.ARTEX_API_WORDLIST[:60]:
+            c.t += 0.5
+            d = s.check(self.IP, "GET", path, headers=BROWSER)
+            actions.append(d.action)
+            if not d.stop:
+                s.observe(self.IP, path, 200 if path == "/" else 404, d.induced)
+        self.assertIn("block", actions)
+        self.assertLess(actions.index("block"), 30)
+
+
+class MethodMatrix(unittest.TestCase):
+    """ARTEX's discovery gate (agent/discovery_gate.go) wants an HTTP method
+    matrix, GET, POST, PUT, PATCH, DELETE and OPTIONS, run on every route it
+    finds. Many methods on one path, most of them turned down, is that run."""
+    IP = "203.0.113.180"
+    MATRIX = [("GET", 200), ("POST", 405), ("PUT", 405), ("PATCH", 405), ("DELETE", 405), ("OPTIONS", 204)]
+    # What a page's script sends for a cross-origin PUT before the PUT itself.
+    PREFLIGHT = {"Origin": "https://app.example", "Access-Control-Request-Method": "PUT"}
+
+    def answer(self, s, c, path, answers, gap=0.5, ip=IP, headers=None):
+        """Each (method, status) as a request and the app's answer; then a GET
+        of / to read the score."""
+        for method, status in answers:
+            c.t += gap
+            d = s.check(ip, method, path, headers=dict(BROWSER, **(headers or {})))
+            if not d.stop:
+                s.observe(ip, path, status, d.induced, "", d.method)
+        c.t += 1
+        return s.check(ip, "GET", "/", headers=BROWSER)
+
+    def test_four_methods_turned_down_on_one_path_are_a_hard_signal(self):
+        s, c = shield()
+        d = self.answer(s, c, "/api/items", self.MATRIX[:4])          # GET answered, three turned down: not yet
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.answer(s, c, "/api/items", self.MATRIX[4:])          # DELETE is the fourth turned down
+        self.assertEqual(d.action, "pass")                            # 40: not enough on its own to throttle
+        self.assertAlmostEqual(d.score, 40, delta=1)
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_two_routes_throttle_and_three_block(self):
+        s, c = shield()
+        self.answer(s, c, "/api/items", self.MATRIX)
+        self.assertEqual(self.answer(s, c, "/api/users", self.MATRIX).action, "throttle")
+        c.t += 130                                                     # waits out its Retry-After, as ARTEX does
+        self.assertEqual(self.answer(s, c, "/api/orders", self.MATRIX).action, "block")
+
+    def test_most_means_more_than_half(self):
+        s, c = shield()
+        # POST opens the watch; PATCH and DELETE are served: two of four turned down.
+        half = [("POST", 405), ("PUT", 405), ("PATCH", 200), ("DELETE", 204)]
+        self.assertEqual(self.answer(s, c, "/api/items/7", half).score, 0)
+        d = self.answer(s, c, "/api/items/7", [("OPTIONS", 405)])     # three of five
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_rest_clients_are_never_counted(self):
+        s, c = shield()
+        for item in range(10):
+            path = f"/api/items/{item}"
+            self.answer(s, c, "/api/items", [("POST", 201), ("GET", 200)])
+            # Read, update and delete it; then check that every method now
+            # finds nothing, as a contract test does: all four turned down, but
+            # each was served here a moment ago.
+            d = self.answer(s, c, path, [("GET", 200), ("PUT", 200), ("PATCH", 200), ("DELETE", 204),
+                                         ("GET", 404), ("PUT", 404), ("PATCH", 404), ("DELETE", 404), ("HEAD", 404)],
+                            gap=0.2)
+            self.assertEqual((d.action, d.score), ("pass", 0), item)
+        # A route that allows only some methods, used as it allows.
+        d = self.answer(s, c, "/api/report", [("GET", 200), ("POST", 202), ("DELETE", 405), ("GET", 200)] * 5)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_cors_preflights_never_count(self):
+        s, c = shield()
+        d = s.check(self.IP, "OPTIONS", "/api/items/7", headers=dict(BROWSER, **self.PREFLIGHT))
+        self.assertEqual(d.method, "")
+        self.assertEqual(s.check(self.IP, "OPTIONS", "/api/items/7", headers=BROWSER).method, "OPTIONS")
+        self.assertEqual(s.check(self.IP, "put", "/api/items/7", headers=BROWSER).method, "PUT")
+        # Three methods turned down and a preflight turned down: not four.
+        down = [("POST", 405), ("OPTIONS", 405), ("PUT", 405), ("OPTIONS", 405), ("DELETE", 405)]
+        s, c = shield()
+        d = self.answer(s, c, "/api/items/7", down, headers=self.PREFLIGHT)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        # A plain OPTIONS, which ARTEX's matrix sends, is a method like the others.
+        d = self.answer(s, c, "/api/items/7", [("OPTIONS", 405)])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_methods_outside_the_matrix_and_methods_on_other_paths_do_not_add_up(self):
+        s, c = shield()
+        d = self.answer(s, c, "/files/report", [("LOCK", 405), ("UNLOCK", 405), ("MKCOL", 405), ("COPY", 405),
+                                                ("POST", 405), ("PUT", 405), ("PATCH", 405)])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        for i, (method, _) in enumerate(self.MATRIX * 3):
+            d = self.answer(s, c, f"/api/thing-{i}", [(method, 405)], gap=3)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_404_and_501_turn_a_method_down_too(self):
+        # Express and Rails answer 404 to a method a route does not have.
+        s, c = shield()
+        d = self.answer(s, c, "/api/items",
+                        [("GET", 200), ("POST", 404), ("PUT", 404), ("PATCH", 501), ("DELETE", 404)])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+        # A path that is not there at all: GET's 404 starts the watch.
+        s, c = shield()
+        d = self.answer(s, c, "/api/hidden", [("GET", 404), ("HEAD", 404), ("POST", 404), ("OPTIONS", 404)])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_only_answers_inside_the_window_add_up(self):
+        s, c = shield()
+        self.answer(s, c, "/api/items", self.MATRIX[:4])
+        c.t += 301
+        d = self.answer(s, c, "/api/items", self.MATRIX[4:5])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_requests_a_page_forced_are_not_counted(self):
+        s, c = shield()
+        forced = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}
+        d = self.answer(s, c, "/api/items", self.MATRIX, headers=forced)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_interleaved_over_many_routes_is_still_seen(self):
+        # Each method across every route, then the next method.
+        events = []
+        s, c = shield(mode="monitor", on_event=events.append)
+        routes = [f"/api/r{i}" for i in range(20)]
+        for method, status in self.MATRIX:
+            for route in routes:
+                c.t += 1.3
+                d = s.check(self.IP, method, route, headers=BROWSER)
+                s.observe(self.IP, route, status, d.induced, "", d.method)
+        self.assertIn(self.IP, s.blocklist())
+        scored = [e for e in events if "behavior:method-matrix" in e["hits"]]
+        self.assertEqual(len(scored), 3)                     # then blocked: monitor mode lets it carry on
+        block = next(e for e in events if e["action"] == "block")
+        self.assertEqual(block["hits"], ["behavior:method-matrix"])
+
+    def test_memory_per_client_is_capped(self):
+        s, c = shield()
+        self.answer(s, c, "/", [("GET", 200)])
+        for i in range(300):
+            c.t += 0.1
+            d = s.check(self.IP, "POST", f"/api/form-{i}", headers=BROWSER)
+            s.observe(self.IP, f"/api/form-{i}", 201, d.induced, "", d.method)
+        self.assertEqual(len(s._tracks[self.IP].matrix_keys), core._MATRIX_MEMORY)
+
+    def test_the_threshold_is_configurable(self):
+        s, c = shield(method_matrix_threshold=6)
+        self.assertEqual(self.answer(s, c, "/api/items", self.MATRIX).score, 0)
+        d = self.answer(s, c, "/api/items", [("HEAD", 405), ("PUT", 405)])
+        self.assertAlmostEqual(d.score, 40, delta=1)                  # 6 tried, 5 turned down
+        s, c = shield(method_matrix_threshold=0)
+        self.assertEqual(self.answer(s, c, "/api/items", self.MATRIX).score, 0)
+        for bad in ({"method_matrix_threshold": -1}, {"method_matrix_threshold": 1}, {"method_matrix_window": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+
+class ParameterGuessing(unittest.TestCase):
+    """Many different query parameter names sent to one path, none of them
+    names the site's own pages use: someone looking for hidden parameters."""
+    IP = "203.0.113.190"
+    GUESSES = ["debug", "admin", "test", "internal", "preview", "role", "isAdmin", "dev", "trace", "verbose",
+               "format", "callback", "user_id", "token", "raw", "export", "config", "env", "mode", "beta"]
+    OWN = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+
+    def ask(self, s, c, path, queries, gap=1.0, ip=IP, headers=None):
+        """Each query string as a GET of `path`, answered 200; then a GET of /
+        to read the score. The gaps vary, so the cadence sensor stays out of it."""
+        for i, query in enumerate(queries):
+            c.t += gap * (0.2 + 2 * ((i * 0.37) % 1.0))
+            s.check(ip, "GET", path, query, dict(BROWSER, **(headers or {})))
+        c.t += 1
+        return s.check(ip, "GET", "/", headers=BROWSER)
+
+    def one_each(self, names, value="1"):
+        return [f"{n}={value}" for n in names]
+
+    def test_twelve_names_the_site_does_not_use_are_a_hard_signal(self):
+        s, c = shield()
+        d = self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:11]))
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        d = self.ask(s, c, "/api/items", self.one_each(self.GUESSES[11:12]))
+        self.assertEqual(d.action, "pass")                             # 40: not enough on its own to throttle
+        self.assertAlmostEqual(d.score, 40, delta=1)
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_two_paths_throttle(self):
+        s, c = shield()
+        self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:12]))
+        self.assertEqual(self.ask(s, c, "/api/users", self.one_each(self.GUESSES[:12])).action, "throttle")
+
+    def test_one_request_with_many_names_is_one_signal(self):
+        s, c = shield()
+        d = self.ask(s, c, "/api/items", ["&".join(f"p{i}=x7f3" for i in range(300))])
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_names_the_sites_own_pages_send_never_count(self):
+        facets = ["color", "size", "brand", "price_min", "price_max", "rating", "in_stock", "material", "fit",
+                  "sleeve", "pattern", "season", "occasion", "width", "heel"]
+        for own in (self.OWN, {"Referer": "https://shop.example/category/shoes", "Host": "shop.example"}):
+            s, c = shield()
+            # A visitor clicks through the filters on the site...
+            self.ask(s, c, "/category/shoes", ["&".join(f"{f}=a" for f in facets)], ip="198.51.100.20", headers=own)
+            # ...so a crawler that follows those links later sends names the site uses: even on another path.
+            d = self.ask(s, c, "/category/boots", self.one_each(facets), gap=2.0)
+            self.assertEqual((d.action, d.score), ("pass", 0), own)
+        # A Referer from another site, or a request typed in, teaches nothing.
+        s, c = shield()
+        self.ask(s, c, "/category/shoes", ["&".join(f"{f}=a" for f in facets)], ip="198.51.100.20",
+                 headers={"Referer": "https://elsewhere.example/", "Host": "shop.example"})
+        self.ask(s, c, "/category/shoes", ["&".join(f"{f}=a" for f in facets)], ip="198.51.100.21",
+                 headers={"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
+        self.assertAlmostEqual(self.ask(s, c, "/category/boots", self.one_each(facets)).score, 40, delta=1)
+
+    def test_a_request_from_the_sites_pages_teaches_at_most_sixteen_names(self):
+        s, c = shield()
+        names = [f"field{i}" for i in range(40)]
+        self.ask(s, c, "/form", ["&".join(f"{n}=a" for n in names)], ip="198.51.100.22", headers=self.OWN)
+        self.assertEqual(self.ask(s, c, "/form", self.one_each(names[:16])).score, 0)
+        self.assertAlmostEqual(self.ask(s, c, "/form", self.one_each(names[16:28])).score, 40, delta=1)
+
+    def test_a_name_stays_known_for_a_week_after_the_site_last_sent_it(self):
+        s, c = shield()
+        own = ["&".join(f"{n}=1" for n in self.GUESSES[:12])]
+        self.ask(s, c, "/a", own, ip="198.51.100.23", headers=self.OWN)
+        # Sent again by the site's pages half a day later: renewed at most once a day, so not this time.
+        c.t += 12 * 3600
+        self.ask(s, c, "/a", own, ip="198.51.100.23", headers=self.OWN)
+        c.t += 5.5 * 86400
+        self.assertEqual(self.ask(s, c, "/b", self.one_each(self.GUESSES[:12])).score, 0)
+        c.t += 25 * 3600                                               # a week and an hour after the first
+        d = self.ask(s, c, "/c", self.one_each(self.GUESSES[:12]), ip="203.0.113.191")
+        self.assertAlmostEqual(d.score, 40, delta=1)
+
+    def test_tracking_tags_and_cache_busters_never_count(self):
+        s, c = shield()
+        tags = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "UTM_ID", "mtm_kwd",
+                "pk_campaign", "hsa_acc", "fbclid", "gclid", "gbraid", "msclkid", "_ga", "_gl", "mc_cid", "ttclid"]
+        busters = ["_", "cb", "v", "ver", "t", "ts", "_dc", "nocache", "rand", "1700000000123", "deadbeef0042",
+                   "v2.4.1", "20261201"]
+        d = self.ask(s, c, "/landing", self.one_each(tags) + self.one_each(busters) + [f"{n}" for n in busters])
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_search_pages_never_count(self):
+        s, c = shield()
+        filters = self.GUESSES[:14]
+        for path in ("/search", "/Search.php", "/api/v2/search/", "/shop/results"):
+            self.assertEqual(self.ask(s, c, path, self.one_each(filters)).score, 0, path)
+        # Any page asked with a search box's words is a search.
+        for word in ("q", "query", "s", "keyword", "search"):
+            d = self.ask(s, c, "/products", [f"{word}=boots&{f}=1" for f in filters])
+            self.assertEqual(d.score, 0, word)
+        # Without one, the same page is not.
+        self.assertAlmostEqual(self.ask(s, c, "/products", self.one_each(filters)).score, 40, delta=1)
+
+    def test_each_name_counts_once_and_only_on_its_path(self):
+        s, c = shield()
+        d = self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:11]) * 5)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+        for i, name in enumerate(self.GUESSES):
+            d = self.ask(s, c, f"/api/thing-{i}", [f"{name}=1&{self.GUESSES[i - 1]}=1"], gap=2.0)
+        self.assertEqual((d.action, d.score), ("pass", 0))
+
+    def test_only_names_inside_the_window_add_up(self):
+        s, c = shield()
+        self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:11]))
+        c.t += 601
+        self.assertEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES[11:12])).score, 0)
+
+    def test_page_assets_and_ignored_prefixes_never_count(self):
+        s, c = shield(enum_ignore_prefixes=["/reports"])
+        for path in ("/static/app.js", "/img/logo.png", "/reports/sales"):
+            self.assertEqual(self.ask(s, c, path, self.one_each(self.GUESSES)).score, 0, path)
+
+    def test_requests_a_page_forced_are_not_counted(self):
+        s, c = shield()
+        forced = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}
+        self.assertEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES), headers=forced).score, 0)
+
+    def test_memory_per_client_is_capped(self):
+        s, c = shield()
+        for i in range(40):
+            self.ask(s, c, f"/api/thing-{i}", [f"{self.GUESSES[i % 20]}=1"], gap=0.5)
+        self.assertEqual(len(s._tracks[self.IP].param_keys), core._PARAM_MEMORY)
+
+    def test_known_names_are_capped(self):
+        s, c = shield()
+        for i in range(core._KNOWN_MEMORY // 16 + 2):
+            self.ask(s, c, "/form", ["&".join(f"f{i}x{j}=1" for j in range(16))], gap=0.01, ip="198.51.100.24",
+                     headers=self.OWN)
+        self.assertEqual(len(s._known), core._KNOWN_MEMORY)
+        self.assertNotIn(hash("f0x0"), s._known)                      # the oldest went first
+
+    def test_the_threshold_is_configurable(self):
+        s, c = shield(param_guess_threshold=4)
+        self.assertAlmostEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES[:4])).score, 40, delta=1)
+        s, c = shield(param_guess_threshold=0)
+        self.assertEqual(self.ask(s, c, "/api/items", self.one_each(self.GUESSES)).score, 0)
+        for bad in ({"param_guess_threshold": -1}, {"param_guess_threshold": 1}, {"param_guess_threshold": 65},
+                    {"param_guess_window": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+
+class OpeningProbe(unittest.TestCase):
+    """ARTEX's opening probe (server/target_fingerprint.go): the target fetched,
+    then HEAD on /login, /signup, /app and /docs, a GET after a 405, inside 4 s."""
+    IP = "203.0.113.200"
+    GO = {"User-Agent": "Go-http-client/1.1", "Accept-Encoding": "gzip"}    # what ARTEX's probe sends
+
+    def probe(self, s, c, headers=BROWSER, paths=signatures.OPENING_PROBE_PATHS, refused=(), gap=0.3, root="/",
+              ip=IP):
+        """The probe as ARTEX sends it; returns the decision on its last HEAD."""
+        c.t += 1
+        d = s.check(ip, "GET", root, headers=headers)
+        for path in paths:
+            c.t += gap
+            d = head = s.check(ip, "HEAD", path, headers=headers)
+            if path in refused:                                        # HEAD answered 405: GET it instead
+                c.t += gap
+                d = s.check(ip, "GET", path, headers=headers)
+                self.assertEqual(d.hits, [])
+        return head
+
+    def test_alone_it_is_soft(self):
+        s, c = shield()
+        d = self.probe(s, c)
+        self.assertEqual(d.hits, ["artex:opening-probe"])
+        self.assertEqual((d.action, d.score), ("pass", 40))            # a soft signal cannot throttle on its own
+        self.assertEqual((s._tracks[self.IP].hard, s._tracks[self.IP].soft_points), (0, 40))
+        c.t += 120
+        d = self.probe(s, c)                                           # soft: once per half-life
+        self.assertEqual(d.hits, [])
+        self.assertLess(d.score, 40)
+
+    def test_with_any_other_signal_it_is_hard(self):
+        # As ARTEX sends it: Go's own User-Agent, a soft signal of its own, already on the first request.
+        s, c = shield()
+        d = self.probe(s, c, headers=self.GO)
+        self.assertEqual((d.action, d.hits), ("throttle", ["artex:opening-probe"]))
+        self.assertAlmostEqual(s._tracks[self.IP].hard, 40, delta=1)
+        # Or a signal on the request that ends it.
+        s, c = shield()
+        c.t += 1
+        s.check(self.IP, "GET", "/", headers=BROWSER)
+        for path in signatures.OPENING_PROBE_PATHS[:3]:
+            c.t += 0.3
+            s.check(self.IP, "HEAD", path, headers=BROWSER)
+        c.t += 0.3
+        d = s.check(self.IP, "HEAD", "/docs", "q=<script>alert(1)</script>", headers=BROWSER)
+        self.assertEqual(sorted(d.hits), ["artex:opening-probe", "payload:xss"])
+        self.assertEqual(s._tracks[self.IP].soft_points, 0)
+
+    def test_a_get_after_a_405_and_any_order_are_still_it(self):
+        s, c = shield()
+        d = self.probe(s, c, paths=("/docs", "/app", "/signup", "/login"), refused=("/app", "/login"))
+        self.assertEqual(d.hits, ["artex:opening-probe"])
+        # The target may be a page and not the root.
+        s, c = shield()
+        self.assertEqual(self.probe(s, c, root="/console").hits, ["artex:opening-probe"])
+
+    def test_only_inside_the_window(self):
+        s, c = shield()
+        d = self.probe(s, c, gap=2.6)                                  # 10.4 s from the page fetch to the last HEAD
+        self.assertEqual((d.hits, d.score), ([], 0))
+        # The window opens at the first page fetch, and a later one inside it does not open it again.
+        s, c = shield()
+        c.t += 1
+        s.check(self.IP, "GET", "/", headers=BROWSER)
+        c.t += 8                                                       # another page 9 s after it, then the
+        d = self.probe(s, c, root="/about", gap=0.6)                   # HEADs from 9.6 s to 11.4 s after it
+        self.assertEqual(d.hits, [])
+
+    def test_part_of_it_pages_fetched_and_heads_with_no_page_first_are_not_it(self):
+        s, c = shield()
+        self.assertEqual(self.probe(s, c, paths=signatures.OPENING_PROBE_PATHS[:3]).score, 0)
+        s, c = shield()
+        for path in ("/",) + signatures.OPENING_PROBE_PATHS:            # a visitor clicking through them
+            c.t += 0.5
+            d = s.check(self.IP, "GET", path, headers=BROWSER)
+        self.assertEqual((d.hits, d.score), ([], 0))
+        s, c = shield()
+        for path in signatures.OPENING_PROBE_PATHS:                     # HEADs with no page fetched first
+            c.t += 0.3
+            d = s.check(self.IP, "HEAD", path, headers=BROWSER)
+        self.assertEqual((d.hits, d.score), ([], 0))
+
+    def test_a_link_checker_with_its_own_name_is_not_stopped(self):
+        # It fetches the home page, then HEADs every link on it, these four among them.
+        s, c = shield()
+        checker = {"User-Agent": "LinkChecker/10.2 (+https://linkchecker.github.io/linkchecker/)"}
+        d = self.probe(s, c, headers=checker,
+                       paths=("/about", "/login", "/pricing", "/signup", "/app", "/blog", "/docs"))
+        self.assertEqual(d.action, "pass")
+        self.assertEqual(s._tracks[self.IP].hard, 0)
+
+    def test_the_window_is_configurable(self):
+        s, c = shield(opening_probe_window=30)
+        self.assertEqual(self.probe(s, c, gap=2.6).hits, ["artex:opening-probe"])
+        s, c = shield(opening_probe_window=0)
+        self.assertEqual(self.probe(s, c, headers=self.GO).hits, [])
+        with self.assertRaises(ValueError):
+            Config(opening_probe_window=-1)
+
+
+class DebugBuild(unittest.TestCase):
+    """A decoy download: a debug build of a Windows agent, the kind of file
+    ARTEX's ghidra skill takes apart (skills/ghidra/SKILL.md), mentioned only in
+    robots.txt, an HTML comment and the JS bundle."""
+    IP = "203.0.113.210"
+    BUILD = make_debug_build("a-long-random-secret-you-keep")
+
+    def test_fetching_it_blocks_at_once(self):
+        for method in ("GET", "HEAD"):
+            s, c = shield(debug_build_paths=[self.BUILD])
+            d = s.check(self.IP, method, self.BUILD, headers=BROWSER)
+            self.assertEqual((d.action, d.hits), ("block", ["decoy:debug-build"]), method)
+            c.t += 60
+            self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "block")
+
+    def test_whatever_the_block_score(self):
+        s, _ = shield(debug_build_paths=[self.BUILD], block_score=250, throttle_score=120)
+        d = s.check(self.IP, "GET", self.BUILD, headers=BROWSER)
+        self.assertEqual((d.action, d.score), ("block", 250))
+
+    def test_the_path_is_matched_as_the_shield_reads_paths(self):
+        s, _ = shield(debug_build_paths=[self.BUILD])
+        quoted = self.BUILD.replace("debug", "%64ebug").replace("/agent", "//agent")
+        self.assertEqual(s.check(self.IP, "GET", quoted, "x=1", headers=BROWSER).action, "block")
+        s, _ = shield(debug_build_paths=[self.BUILD])
+        self.assertEqual(s.check(self.IP, "GET", self.BUILD + ".sig", headers=BROWSER).action, "pass")
+
+    def test_monitor_mode_decides_but_lets_it_through(self):
+        s, _ = shield(debug_build_paths=[self.BUILD], mode="monitor")
+        d = s.check(self.IP, "GET", self.BUILD, headers=BROWSER)
+        self.assertEqual((d.action, d.stop), ("block", False))
+
+    def test_a_page_that_makes_browsers_fetch_it_gets_the_request_refused_not_the_visitor_blocked(self):
+        s, c = shield(debug_build_paths=[self.BUILD])
+        forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
+                                  "Sec-Fetch-Dest": "image"})
+        self.assertEqual(s.check(self.IP, "GET", self.BUILD, headers=forced).action, "refuse")
+        c.t += 1
+        self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "pass")
+
+    def test_one_string_instead_of_a_list_is_refused(self):
+        with self.assertRaises(ValueError):
+            Config(debug_build_paths=self.BUILD)
+
+    def test_the_derivation_and_what_to_plant(self):
+        self.assertEqual(make_debug_build("a-long-random-secret-you-keep"), self.BUILD)
+        self.assertNotEqual(make_debug_build("another secret"), self.BUILD)
+        self.assertRegex(self.BUILD, r"^/downloads/agent-[2-4]\.\d{1,2}\.\d{1,2}-win64-debug-[0-9a-f]{8}\.zip$")
+        self.assertIn(f"Disallow: {self.BUILD}\n", robots_txt_block(make_canaries("x") + [self.BUILD]))
+        html = debug_build_html(self.BUILD)
+        self.assertTrue(html.startswith("<!--") and html.endswith("-->") and self.BUILD in html)
+        self.assertEqual(debug_build_js(self.BUILD), f'var __debugBuild = "{self.BUILD}";')
+
+
+class StrikeMemory(unittest.TestCase):
+    """ARTEX resumes a paused or interrupted task where it left off, days later
+    if need be (server/engine.go, agent/planner.go). An address's blocks are
+    remembered for strike_memory after the last one ends, also once its track is
+    pushed out of the table, so the resumed campaign gets the doubled block."""
+    IP = "203.0.113.220"
+    SCANNER = {"User-Agent": "sqlmap/1.8.4#stable"}
+
+    def strike(self, s, c, ip=IP):
+        """A request that blocks; returns how long the block lasts."""
+        d = s.check(ip, "GET", "/", headers=self.SCANNER)
+        self.assertEqual(d.action, "block")
+        return s.blocklist()[ip] - c.t
+
+    def push_out(self, s, c, n=3):
+        for i in range(n):
+            s.check(f"198.51.100.{100 + i}", "GET", "/", headers=BROWSER)
+
+    def test_a_campaign_resumed_after_its_track_is_pushed_out_gets_the_doubled_block(self):
+        s, c = shield(max_tracks=2)
+        self.assertEqual(self.strike(s, c), 3600)
+        c.t += 2 * 86400                                               # paused for two days
+        self.push_out(s, c)
+        self.assertNotIn(self.IP, s._tracks)
+        self.assertEqual(self.strike(s, c), 7200)
+        c.t += 3 * 86400
+        self.push_out(s, c)
+        self.assertEqual(self.strike(s, c), 14400)
+
+    def test_up_to_the_longest_block(self):
+        s, c = shield()
+        lengths = []
+        for _ in range(7):
+            lengths.append(self.strike(s, c))
+            c.t += lengths[-1] + 600
+        self.assertEqual(lengths, [3600, 7200, 14400, 28800, 57600, 86400, 86400])
+
+    def test_a_week_after_its_last_block_ends_the_next_is_a_first_one(self):
+        s, c = shield(max_tracks=2)
+        self.assertEqual(self.strike(s, c), 3600)
+        c.t += 3600 + 7 * 86400 - 60                                   # a minute before it is forgotten
+        self.assertEqual(self.strike(s, c), 7200)
+        c.t += 7200 + 7 * 86400 + 1                                    # a second after
+        self.push_out(s, c)
+        self.assertEqual(self.strike(s, c), 3600)
+        s, c = shield()                                                # the same with the track still there
+        self.strike(s, c)
+        c.t += 3600 + 7 * 86400 + 1
+        self.assertEqual(self.strike(s, c), 3600)
+
+    def test_unblock_forgets_them(self):
+        s, c = shield(max_tracks=2)
+        self.strike(s, c)
+        c.t += 600
+        self.assertTrue(s.unblock(self.IP))
+        c.t += 600
+        self.assertEqual(self.strike(s, c), 3600)
+
+    def test_the_period_is_configurable(self):
+        s, c = shield(strike_memory=86400)
+        self.strike(s, c)
+        c.t += 3600 + 86400 + 1
+        self.assertEqual(self.strike(s, c), 3600)
+        s, c = shield(strike_memory=0)                                 # every block a first one, once the last ends
+        self.strike(s, c)
+        c.t += 3601
+        self.assertEqual(self.strike(s, c), 3600)
+        for bad in ({"strike_memory": -1}, {"max_strike_memory": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(**bad)
+
+    def test_strike_memory_is_capped(self):
+        s, c = shield(max_tracks=1, max_strike_memory=3)
+        for i in range(5):
+            self.strike(s, c, ip=f"203.0.113.{230 + i}")
+        self.assertEqual(len(s._strikes), 3)
+        c.t += 7200
+        self.assertEqual(self.strike(s, c, ip="203.0.113.230"), 3600)  # pushed out of the memory as well
+        self.assertEqual(self.strike(s, c, ip="203.0.113.234"), 7200)
 
 
 class ExemptPaths(unittest.TestCase):
@@ -1472,6 +2231,25 @@ LEADS = ["'", '"', "' or", "' or 1", "' or true", "' or '", "' )", "' ) or", "' 
 RUNS = [" ", "\t", "\n", ")", ") ", " )", "(", "1", "'"]
 
 
+class EventChain(unittest.TestCase):
+    """The tamper-evident log (event_chain, see tests/test_evidence.py)
+    changes what is written, never what is decided."""
+
+    def test_settings(self):
+        self.assertFalse(Config().event_chain)
+        with self.assertRaisesRegex(ValueError, "event_chain_secret needs event_chain"):
+            Config(event_chain_secret="chain-key")
+        Config(event_chain=True, event_chain_secret="chain-key")
+
+    def test_decisions_are_the_same(self):
+        for kw in ({}, {"event_chain": True}, {"event_chain": True, "event_chain_secret": "chain-key"}):
+            s, c = shield(**kw)
+            self.assertEqual(s.check("203.0.113.60", "GET", "/", "", {"User-Agent": "sqlmap/1.8.4#stable"}).action,
+                             "block", kw)
+            c.t += 1
+            self.assertEqual(s.check("203.0.113.61", "GET", "/", "", BROWSER).action, "pass", kw)
+
+
 class Cost(unittest.TestCase):
     """The shield reads attacker-controlled text on every request, so no input
     may make that slow. Budgets are several times what a linear scan needs."""
@@ -1501,7 +2279,9 @@ class Cost(unittest.TestCase):
                  "' and '1", "' or 1 ", "union select ", "1 union select ", "sleep(", "<iframe ", "<x onclick=",
                  "1", "mozilla/5.0 ", "ARTEX-Assessment/1 ", "union ", "union all ",
                  "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
-                 "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/"]
+                 "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
+                 ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "0123456789abcdef", "a" * 43 + "-",
+                 "AWS ", "AWS a", "AWS4-HMAC-SHA256", ".s3", "s3.", "s3"]
         slow = []
         for name, rx in patterns:
             for atom in atoms:

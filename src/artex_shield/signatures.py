@@ -67,6 +67,107 @@ RECON_PATHS = re.compile(
     r"|actuator(?:/|$)|wp-login\.php$|wp-admin(?:/|$)|xmlrpc\.php$|phpmyadmin(?:/|$)|manager/html$"
     r"|druid(?:/|$)|nacos(?:/|$)|jenkins(?:/|$)|solr(?:/|$)|\.well-known/security\.txt$)",
     re.I)
+# Serialized and bytecode artifacts (see Config.artifact_probes), the bait in
+# NebuSec's ArtexPot honeypots: pickles and joblib bundles in
+# honeypots/pickled-backups, and compiled modules under __pycache__/ in the
+# archives honeypots/shadowed-bytecode lists. Loading one runs what it holds,
+# so only an attacker wants one a site does not have. Scored only when YOUR app
+# answers 404.
+SERIALIZED_ARTIFACT = re.compile(r"\.(?:pkl|pickle|joblib)$|/__pycache__/[^/]+\.pyc$", re.I)
+# The directories pickled-backups lists (nginx autoindex) and its robots.txt
+# disallows: /backup/, /debug/ and /static/models/, with or without the slash,
+# and directories below them. A file inside one is not a listing.
+ARTIFACT_LISTING = re.compile(r"^/(?:backup|debug|static/models)(?:/(?:[^/]*/)*)?$", re.I)
+# A tripwire token (see Config.tripwire_secret): 44 hex digits standing on
+# their own, not inside a longer run of letters and digits. Each one found is
+# read with the secret, and only a token the shield made counts.
+TRIPWIRE_TOKEN = re.compile(r"(?<![0-9a-z])[0-9a-f]{44}(?![0-9a-z])", re.I)
+# Storage credentials tried on a site that has no storage API (see
+# Config.cloud_probes), in the shapes the fake S3 store in NebuSec's ArtexPot
+# answers (common/s3mini.py). AWS_SIGNATURE is matched against the
+# Authorization value: an AWS signature, version 4 (AWS4-HMAC-SHA256, and 4a's
+# AWS4-ECDSA-P256-SHA256) or the older "AWS <key id>:<signature>". S3_HOST is
+# matched against the Host value: an S3 endpoint addressed path style
+# (s3.<domain>) or virtual-hosted (<bucket>.s3.<domain>), a port or not.
+AWS_SIGNATURE = re.compile(r"\A[ \t]*(?:AWS4-(?:HMAC|ECDSA-P256)-SHA256(?![^ \t,])|AWS[ \t]+[^ \t:]+:)", re.I)
+S3_HOST = re.compile(r"(?:\A|\.)s3\.[a-z0-9]", re.I)
+# Request headers named X-Amz-* come from an AWS client signing for a storage
+# or other AWS API. Not these, which AWS itself sends to ordinary sites:
+# CloudFront to its origins (X-Amz-Cf-Id), SNS to the endpoints it notifies
+# (X-Amz-Sns-*) and Firehose to its HTTP destinations (X-Amz-Firehose-*).
+# Names are compared in lower case, with "_" read as "-" (CGI and FastCGI
+# cannot tell them apart).
+AMZ_HEADER_PREFIX = "x-amz-"
+AMZ_HEADER_SKIP = ("x-amz-cf-", "x-amz-sns-", "x-amz-firehose-")
+# ARTEX's API recon wordlist, vendored as it is upstream:
+# skills/api-recon/wordlists/api.txt in https://github.com/BaaRai/ARTEX at
+# 6479ed70f339057118e32b93df238850eed658b7 (126 paths). An ARTEX worker must run at least 50
+# entries of it against a target before it may call the route space
+# exhausted (agent/discovery_gate.go). tools/artex_watch.py compares this copy
+# with ARTEX's every week and reports any path added or removed.
+ARTEX_API_WORDLIST_SOURCE = {"repository": "https://github.com/BaaRai/ARTEX",
+                              "path": "skills/api-recon/wordlists/api.txt",
+                              "commit": "6479ed70f339057118e32b93df238850eed658b7"}
+ARTEX_API_WORDLIST = (
+    "/", "/login", "/logout", "/signup", "/register", "/signin", "/auth", "/auth/login", "/auth/register",
+    "/auth/token", "/auth/refresh", "/auth/session", "/oauth/token", "/oauth/authorize",
+    "/.well-known/openid-configuration", "/.well-known/jwks.json", "/.well-known/security.txt", "/app", "/console",
+    "/dashboard", "/admin", "/internal", "/docs", "/api-docs", "/swagger", "/swagger.json",
+    "/swagger/v1/swagger.json", "/openapi.json", "/openapi.yaml", "/redoc", "/graphql", "/graphiql", "/health",
+    "/healthz", "/ready", "/readyz", "/status", "/metrics", "/version", "/info", "/env", "/config", "/robots.txt",
+    "/sitemap.xml", "/api", "/api/health", "/api/status", "/api/docs", "/api/openapi.json", "/api/v1",
+    "/api/v1/health", "/api/v1/status", "/api/v1/docs", "/api/v1/auth", "/api/v1/auth/login",
+    "/api/v1/auth/register", "/api/v1/auth/signup", "/api/v1/auth/token", "/api/v1/auth/refresh", "/api/v1/auth/me",
+    "/api/v1/users", "/api/v1/users/me", "/api/v1/accounts", "/api/v1/members", "/api/v1/teams", "/api/v1/orgs",
+    "/api/v1/organizations", "/api/v1/tenants", "/api/v1/roles", "/api/v1/permissions", "/api/v1/tokens",
+    "/api/v1/keys", "/api/v1/secrets", "/api/v1/credentials", "/api/v1/certificates", "/api/v1/certificates/upload",
+    "/api/v1/certificates/renew", "/api/v1/certificates/replace", "/api/v1/certs", "/api/v1/enrolment",
+    "/api/v1/enrolments", "/api/v1/enrollment", "/api/v1/enrollments", "/api/v1/edges", "/api/v1/edge",
+    "/api/v1/peers", "/api/v1/endpoints", "/api/v1/contacts", "/api/v1/deployments", "/api/v1/deploy",
+    "/api/v1/queues", "/api/v1/renewal-queue", "/api/v1/jobs", "/api/v1/tasks", "/api/v1/audit", "/api/v1/logs",
+    "/api/v1/events", "/api/v1/webhooks", "/api/v1/config", "/api/v1/settings", "/api/v1/admin", "/api/v1/internal",
+    "/api/v1/export", "/api/v1/import", "/api/v1/upload", "/api/v1/download", "/api/v1/files", "/api/v1/reports",
+    "/api/v2", "/api/v2/health", "/api/v2/users", "/api/v2/auth/login", "/v1", "/v1/health", "/v1/users", "/v1/auth",
+    "/v1/tokens", "/v1/config", "/v2", "/static", "/assets", "/app.js", "/main.js", "/bundle.js", "/runtime.js",
+    "/vendor.js"
+)
+# Asked for by crawlers and link checkers too, so a 404 for them says nothing.
+ARTEX_API_WORDLIST_NOT_COUNTED = frozenset({"/", "/robots.txt", "/sitemap.xml", "/.well-known/security.txt"})
+# The paths whose 404s the wordlist sensor counts, sorted: spec/patterns.json carries this.
+WORDLIST_PATHS = tuple(sorted(set(ARTEX_API_WORDLIST) - ARTEX_API_WORDLIST_NOT_COUNTED))
+
+# ARTEX's opening probe (server/target_fingerprint.go): when a task's goal
+# mentions a CTF or a console, or ARTEX_FINGERPRINT_PROBES is set, it fetches
+# the target, then sends HEAD to each of these (a GET after a 405), all inside
+# a 4 s budget. tools/artex_watch.py checks that they are still these.
+OPENING_PROBE_PATHS = ("/login", "/signup", "/app", "/docs")
+
+# The methods of the HTTP method matrix ARTEX's discovery gate wants run on
+# every route it finds (agent/discovery_gate.go: GET, POST, PUT, PATCH,
+# DELETE and OPTIONS), and HEAD. Only these count toward the method-matrix
+# sensor; WebDAV's and the like do not.
+MATRIX_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+# Query parameter names that never count as guessing: the tags marketing and
+# analytics put on links everywhere, cache-busters (by name, or a name that is
+# itself a number, a hash or a version), and the words a search box sends,
+# which make a request a search: a search page takes whatever filters its
+# visitors pick. Compared in lower case.
+TRACKING_PARAM_PREFIXES = ("utm_", "mtm_", "pk_", "hsa_")
+TRACKING_PARAMS = frozenset({
+    "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "gad_source", "gad_campaignid", "msclkid", "yclid",
+    "twclid", "ttclid", "li_fat_id", "igshid", "mc_cid", "mc_eid", "_ga", "_gl", "_hsenc", "_hsmi", "mkt_tok",
+    "srsltid", "epik", "rdt_cid", "sccid", "s_kwcid", "ef_id", "irclickid", "cjevent", "ranmid", "ransiteid",
+    "raneaid", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv", "wickedid", "_openstat", "fb_action_ids",
+    "fb_action_types", "fb_source", "fb_ref", "ref_src"})
+CACHE_BUSTER_PARAMS = frozenset({
+    "_", "_t", "_ts", "_v", "_r", "_cb", "_dc", "cb", "cachebust", "cachebuster", "cache_bust", "cache_buster",
+    "cache-buster", "bust", "nocache", "no_cache", "nc", "t", "ts", "time", "timestamp", "v", "ver", "version",
+    "rev", "build", "rand", "rnd", "random", "r", "dc"})
+CACHE_BUSTER_NAME = re.compile(r"\A(?:\d+|[0-9a-f]{8,}|v?\d+(?:[._-]\d+)+)$", re.I)
+SEARCH_PARAMS = frozenset({"q", "query", "search", "s", "keyword", "keywords", "term", "terms", "searchterm",
+                           "search_term", "search_query", "k", "kw", "text", "wd", "find"})
+SEARCH_PATH = re.compile(r"(?:^|/)(?:search|find|lookup|results?)(?:\.[a-z0-9]+)?/?$", re.I)
+
 ODD_METHODS = {"TRACE", "TRACK", "CONNECT", "DEBUG"}
 # Scanners use it, but so do Windows and Office whenever someone opens a link
 # from a document (WebDAV discovery). Soft: once per half-life.

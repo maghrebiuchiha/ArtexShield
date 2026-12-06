@@ -6,7 +6,7 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-READMES = ["README.md", "ports/node/README.md", "ports/php/README.md", "ports/openresty/README.md"]
+READMES = ["README.md", "ports/node/README.md", "ports/php/README.md", "ports/openresty/README.md", "docs/port-scans.md"]
 
 
 def read(path):
@@ -29,6 +29,31 @@ class Links(unittest.TestCase):
                     continue
                 with self.subTest(readme=readme, link=target):
                     self.assertTrue(os.path.exists(os.path.join(ROOT, os.path.dirname(readme), target)))
+
+
+def slug(heading):
+    """The anchor GitHub gives a heading."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+class Anchors(unittest.TestCase):
+    def test_every_link_within_the_readme_names_a_heading(self):
+        text = read("README.md")
+        anchors = {slug(h) for h in re.findall(r"^#{2,4} (.+)$", text, re.M)}
+        links = re.findall(r"\]\(#([^)]+)\)", text)
+        self.assertGreater(len(links), 8)
+        for link in links:
+            with self.subTest(link=link):
+                self.assertIn(link, anchors)
+
+    def test_the_lure_table_has_a_row_for_every_feature_below_it(self):
+        text = section(read("README.md"), "Lure intelligence and deception")
+        features = [h for h in re.findall(r"^### (.+)$", text, re.M) if h != "The line it does not cross"]
+        self.assertGreaterEqual(len(features), 9)
+        for heading in features:
+            with self.subTest(heading=heading):
+                self.assertIn(f"](#{slug(heading)}) |", text)
+        self.assertIn("](docs/port-scans.md) |", text)
 
 
 class SetupSteps(unittest.TestCase):
@@ -70,3 +95,54 @@ class SetupSteps(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtexTable(unittest.TestCase):
+    """README's table of what ARTEX does names the ARTEX commit it was checked
+    against: the one the weekly check's baseline records."""
+
+    def test_the_commit_under_the_table_is_the_baseline_s(self):
+        import json
+        commit = json.loads(read("tools/artex_baseline.json"))["artex_commit"]
+        table = section(read("README.md"), "What ARTEX does, and how each habit is used")
+        m = re.search(r"Checked against ARTEX at \[`([0-9a-f]{12})`\]\(https://github\.com/BaaRai/ARTEX/tree/([0-9a-f]{40})\)",
+                      table)
+        self.assertIsNotNone(m, "the line naming the commit is missing")
+        self.assertEqual((m.group(1), m.group(2)), (commit[:12], commit))
+
+    def test_every_row_names_an_artex_file(self):
+        table = section(read("README.md"), "What ARTEX does, and how each habit is used")
+        rows = [line.split("|")[1:-1] for line in table.splitlines() if line.startswith("| ") and "---" not in line]
+        self.assertGreater(len(rows), 10)
+        for behaviour, source, defence in rows[1:]:
+            self.assertTrue(source.strip(), behaviour)
+
+
+class PortScans(unittest.TestCase):
+    """docs/port-scans.md shows the firewall files as they are, the files agree
+    on the site's ports, and its ARTEX facts are from the baseline's commit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.page = read("docs/port-scans.md")
+
+    def test_the_page_shows_the_files_as_they_are(self):
+        for path in ("examples/firewall/artex-scan.nft", "examples/firewall/artex-scan.iptables"):
+            with self.subTest(path=path):
+                self.assertIn(read(path), self.page)
+
+    def test_the_files_list_the_same_ports(self):
+        nft = re.search(r"^define SITE_PORTS = \{ ([0-9, ]+) \}$", read("examples/firewall/artex-scan.nft"), re.M)
+        self.assertIsNotNone(nft)
+        ports = {p.strip() for p in nft.group(1).split(",")}
+        self.assertIn("22", ports)
+        for path in ("examples/firewall/artex-scan.iptables", "examples/firewall/artex-scan.ip6tables"):
+            with self.subTest(path=path):
+                lists = re.findall(r"^-A ARTEX_SCAN -p tcp -m multiport --dports ([0-9,]+) -j RETURN$", read(path), re.M)
+                self.assertEqual([set(found.split(",")) for found in lists], [ports])
+
+    def test_its_artex_facts_are_from_the_baseline_s_commit(self):
+        import json
+        commit = json.loads(read("tools/artex_baseline.json"))["artex_commit"]
+        cited = set(re.findall(r"https://github\.com/BaaRai/ARTEX/tree/([0-9a-f]{40})", self.page))
+        self.assertEqual(cited, {commit}, "check the page's ARTEX facts again at the new commit")

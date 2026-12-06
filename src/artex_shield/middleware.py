@@ -23,6 +23,10 @@ def _content_type(hdrs) -> str:
     return ""
 
 
+_STATUS = {200: "200 OK", 204: "204 No Content", 301: "301 Moved Permanently", 303: "303 See Other",
+           401: "401 Unauthorized", 404: "404 Not Found", 405: "405 Method Not Allowed"}
+
+
 def _reply(d: Decision) -> Tuple[int, str, List[Tuple[str, str]], bytes]:
     if d.action in ("block", "refuse"):
         word = "blocked" if d.action == "block" else "refused"
@@ -130,8 +134,13 @@ class ShieldWSGI:
         ip = s.client_ip(environ.get("REMOTE_ADDR", ""), environ.get("HTTP_X_FORWARDED_FOR"))
         headers = {k[5:].replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")}
         path = environ.get("PATH_INFO", "/")
-        body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.cfg.honeytokens else None
-        d = s.check(ip, environ.get("REQUEST_METHOD", "GET"), path, environ.get("QUERY_STRING", ""), headers, body)
+        body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.reads_body else None
+        method, query = environ.get("REQUEST_METHOD", "GET"), environ.get("QUERY_STRING", "")
+        d = s.check(ip, method, path, query, headers, body)
+        if d.decoy:                                 # a decoy answers, whatever the decision
+            code, hdrs, body = s.decoy_reply(method, path, ip, query, headers, body)
+            start_response(_STATUS[code], hdrs)
+            return [body]
         if d.stop:
             _, status, hdrs, body = _reply(d)
             start_response(status, hdrs)
@@ -143,12 +152,14 @@ class ShieldWSGI:
                                 s.client_check_reply(ip, environ.get("QUERY_STRING", ""), lower,
                                                      _https(s, environ.get("wsgi.url_scheme", ""),
                                                             environ.get("REMOTE_ADDR", ""), lower)))
-            start_response({200: "200 OK", 204: "204 No Content"}[code], hdrs)
+            start_response(_STATUS[code], hdrs)
             return [body]
+        if s.cfg.tripwire_secret:                   # for the app's templates: {{ environ[...] | safe }} in a form
+            environ["artex_shield.tripwire_field"] = s.tripwire_field(ip)
 
         def watching(status, hdrs, exc_info=None):
             try:
-                s.observe(ip, path, int(status.split(" ", 1)[0]), d.induced, _content_type(hdrs))
+                s.observe(ip, path, int(status.split(" ", 1)[0]), d.induced, _content_type(hdrs), d.method)
             except Exception:
                 s.log.exception("observe failed")
             return start_response(status, hdrs, exc_info) if exc_info else start_response(status, hdrs)
@@ -196,18 +207,23 @@ class ShieldASGI:
         ip = s.client_ip(peer, headers.get("x-forwarded-for"))
         path = scope.get("path", "/")
         body = None
-        if kind == "http" and s.cfg.honeytokens and s.cfg.honeytoken_body_limit and (
+        if kind == "http" and s.reads_body and (
                 headers.get("content-length", "0").strip() not in ("", "0") or "transfer-encoding" in headers):
             body, receive = await _asgi_body(receive, s.cfg.honeytoken_body_limit)
-        d = s.check(ip, scope.get("method", "GET"), path,
-                    (scope.get("query_string") or b"").decode("latin-1"), headers, body)
+        method, query = scope.get("method", "GET"), (scope.get("query_string") or b"").decode("latin-1")
+        d = s.check(ip, method, path, query, headers, body)
         if kind == "websocket":
             # The handshake is a GET like any other, checked before the socket
             # opens. Closing before accepting makes the server answer it 403.
-            if d.stop:
+            if d.stop or d.decoy:
                 await receive()                     # websocket.connect
                 return await send({"type": "websocket.close", "code": 1008})
             return await self.app(scope, receive, send)     # no status code to observe afterwards
+        if d.decoy:                                 # a decoy answers, whatever the decision
+            code, hdrs, body = s.decoy_reply(method, path, ip, query, headers, body)
+            await send({"type": "http.response.start", "status": code,
+                        "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs]})
+            return await send({"type": "http.response.body", "body": body})
         if d.stop:
             code, _, hdrs, body = _reply(d)
             await send({"type": "http.response.start", "status": code,
@@ -221,12 +237,14 @@ class ShieldASGI:
             await send({"type": "http.response.start", "status": code,
                         "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs]})
             return await send({"type": "http.response.body", "body": body})
+        if s.cfg.tripwire_secret:                   # for the app's templates: request.scope[...] in a form
+            scope = dict(scope, **{"artex_shield.tripwire_field": s.tripwire_field(ip)})
 
         async def watching(message):
             if message.get("type") == "http.response.start":
                 try:
                     s.observe(ip, path, int(message.get("status", 200)), d.induced,
-                              _content_type(message.get("headers")))
+                              _content_type(message.get("headers")), d.method)
                 except Exception:
                     s.log.exception("observe failed")
             await send(message)

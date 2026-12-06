@@ -27,6 +27,24 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 # credentials. `artex-shield-proxy --print-decoys` prints what to plant.
 # canary_secret = "..."
 # honeytoken_secret = "..."
+# lure_secret = "..."              # lure credentials, one set per place planted (off unless set)
+# git_dumper_window = 3600          # two of the .git/ files a dumper fetches first, within this many seconds: hard (0: off)
+# git_decoy_secret = "..."          # answer /.git/ with an inert decoy repository holding lures (off unless set)
+# artifact_probes = true            # a 404 for *.pkl, *.pickle, *.joblib, __pycache__/*.pyc or a /backup/ listing: hard
+# artifact_ignore_prefixes = ["/static/models"]   # where the site really serves such files: never counted
+# cloud_probes = true               # an AWS signature, an X-Amz-* header or an S3 endpoint's Host, on a site with no storage API: hard
+# cloud_ignore_prefixes = ["/storage"]   # paths that really take such requests: never counted
+# cloud_ignore_hosts = ["s3.example.com"]   # host names that do, with the names under them (and the site's own, if it is s3.*)
+# tripwire_secret = "..."           # hand the site each client's hidden field in X-Artex-Tripwire-Field (off unless set)
+# tripwire_openapi_paths = ["/openapi.json"]   # answered with a fake openapi.json; needs tripwire_secret
+# decoy_surfaces = ["admin", "api", "backup"]  # enforce mode: a client being stopped gets a fake console, API or
+#                                   # backups at /admin, /api/internal, /backup instead of the 403; needs tripwire_secret
+# callback_domain = "cb.example.com"   # the fake openapi.json and the surfaces' configs name hosts <token>.<this>;
+#                                   # point it at `artex-shield callbacks serve`; needs tripwire_secret
+# campaign_window = 86400           # a tripwire token given to one address and sent from another within this
+#                                   # many seconds links them, and every address linked is blocked; needs tripwire_secret
+# event_chain = true               # each event line carries the hash of the one before it: `artex-shield verify-log`
+# event_chain_secret = "..."        # with event_chain: an HMAC under this secret instead (keep it apart from the logs)
 # client_check = true               # the optional client-side check; put its tag on every page
 # client_check_secret = "..."
 # trusted_proxies = ["10.0.0.0/8"]  # your TLS terminator or load balancer, if any

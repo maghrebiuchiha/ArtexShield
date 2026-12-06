@@ -154,10 +154,10 @@ Each port has a CI job that replays every case in `spec/vectors.json`, the decis
 | --- | --- | --- |
 | Radar | See everything, score what looks wrong | Sensors: signatures, header shape, payloads, 404 enumeration fast and slow, request cadence, optional TLS fingerprint |
 | IFF | Tell friend from foe | Allowlists, plus authorised assessments verified by reference, source range and time window |
-| Decoys | Draw fire away from real assets | Canary paths planted in `robots.txt`, hidden links and JS bundles |
+| Decoys | Draw fire away from real assets | Canary paths planted in `robots.txt`, hidden links and JS bundles; lures, tripwires and decoy surfaces (see "Lure intelligence and deception") |
 | Tracking | Follow each contact | One decaying threat score per client (IPv4 address, IPv6 /64); optionally, a block widens to the /56 or /48 when one operator keeps changing /64 |
 | Fire control | Respond in proportion | Pass, then throttle (429), then block (403) with doubling block times; refuse a single request (403) without touching the address |
-| Command post | Share the picture | JSON event log, callback hook, one nginx deny file shared by all workers |
+| Command post | Share the picture | JSON event log (hash-chained if you want), callback hook, one nginx deny file shared by all workers; timelines, evidence bundles and abuse-report drafts |
 
 Soft signals cannot stop a request on their own, however many fire or however long a client runs. A block needs either one unambiguous signal (a canary hit, a scanner signature) or several weaker ones adding up.
 
@@ -173,6 +173,40 @@ Soft signals cannot stop a request on their own, however many fire or however lo
 | On 429 it honours `Retry-After`, and gives up when the wait exceeds 10, 30 or 60 s | `egress/egress.go` | Throttle replies always ask for at least 120 s; clients that keep coming anyway escalate to a block |
 | Probes API docs, admin and debug routes | skills, prompts | Scored only when your app answers 404, so routes you really serve cost nobody anything |
 | Browser disguise from Go and Python clients | recorded MITM proxy, scripts | Browser User-Agent without `Accept-Language` is flagged |
+| Runs its API recon wordlist (126 paths) and must try at least 50 of them before it may call a site's routes exhausted | `skills/api-recon/wordlists/api.txt`, `agent/discovery_gate.go` | 8 paths from the list that your site answers 404 to within 10 minutes score 60, hard (`artex:api-wordlist`). Paths you serve never count |
+| Runs an HTTP method matrix (GET, POST, PUT, PATCH, DELETE, OPTIONS) on every route it finds | `agent/discovery_gate.go` | 4 methods on one path within 5 minutes, most answered 404, 405 or 501, score 40, hard (`behavior:method-matrix`). Methods your app answered there and CORS preflights never count |
+| Looks for parameters each route takes, from your JS and live traffic, then by trying more | `agent/discovery_gate.go`, `skills/api-recon/SKILL.md` | 12 names on one path within 10 minutes that your own pages never send score 40, hard (`behavior:parameter-guessing`). Tracking tags, cache-busters and searches never count |
+| Opening probe when the goal mentions a CTF or a console: the target, then `HEAD` on `/login`, `/signup`, `/app` and `/docs` inside 4 s, with Go's User-Agent | `server/target_fingerprint.go` | Recognised within 10 s: 40 points, soft alone, hard with any other signal (`artex:opening-probe`), so as ARTEX sends it, it is throttled at once |
+| Takes apart compiled artifacts it downloads (ELF, PE, Mach-O) with Ghidra, for endpoints, keys and debug flags | `skills/ghidra/SKILL.md` | A decoy debug build of a Windows agent, mentioned only in robots.txt, an HTML comment and your JS bundle: fetching it blocks at once, whatever `block_score` is (`decoy:debug-build`) |
+| Resumes a paused or interrupted task where it left off, days later if need be | `server/engine.go`, `server/task_control.go`, `agent/planner.go` | An address's blocks are remembered for a week after the last one ends, also once its track is gone, so the resumed campaign gets the doubled block |
+
+Checked against ARTEX at [`fdc6e5a61431`](https://github.com/BaaRai/ARTEX/tree/fdc6e5a614316193369d54a776c3c1728afe901c) (3 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
+
+## Keeping up with ARTEX
+
+This shield is only as good as its reading of ARTEX, and ARTEX changes. `.github/workflows/artex-watch.yml` runs every Monday: it clones ARTEX, and `tools/artex_watch.py` reads it as text (it never runs ARTEX code) and checks two things.
+
+- **Has anything the shield relies on changed?** It compares against `tools/artex_baseline.json`:
+  - the User-Agents: the harvester and spider, the update check, the assessment label, and the opening probe, which sets none and so sends Go's own;
+  - the pacing profiles, the jitter cap and the `Retry-After` handling (`egress/egress.go`);
+  - the harvest patterns (`skills/api-recon/scripts/harvest_static.py`);
+  - every path in the API recon wordlist (`skills/api-recon/wordlists/api.txt`);
+  - the discovery gate (`agent/discovery_gate.go`): how many wordlist entries a worker must run, the checks it must record, and the methods of its method matrix;
+  - the opening probe (`server/target_fingerprint.go`): the paths it tries, in order, the requests it makes for each (a `HEAD`, then a `GET` only after a 405), what turns it on, and its time limits;
+  - the tools the Dockerfile installs, the compiled artifacts the ghidra skill takes apart (`skills/ghidra/SKILL.md`), and whether the browser runs headless or hides `navigator.webdriver`.
+
+  Code the shield depends on but cannot reduce to a value (the backoff, the jitter, the endpoint extraction, the probe) is compared by a hash of its source.
+- **Does the shield still cover it?** Each User-Agent must match a signature, each pacing profile must trip the flood or cadence sensor and give up before the shield's `Retry-After`, ARTEX's current harvest rules must still pick up every canary shape, the copy of the API wordlist in `signatures.py` must hold exactly the paths ARTEX's does, a worker must still need at least as many wordlist entries as the wordlist sensor counts, its method matrix must still be methods the method-matrix sensor counts, enough of them to fire it, the opening probe must still be a GET, then a HEAD on each of the four paths the opening-probe sensor waits for, finished inside its window, and the ghidra skill must still take Windows (PE) binaries, as the decoy debug build is one.
+
+If anything changed, it opens one issue labelled `artex-drift` that lists exactly what: each changed value before and after, each wordlist path or tool added or removed, each gap, and a link to the upstream diff. The issue is updated when the findings change, left alone while they stay the same, and closed when none are left. If ARTEX cannot be cloned at all, that is reported too.
+
+Once the shield is adjusted, record the new state, put its commit in the line under the table above (the tests check that they match), and commit both:
+
+```bash
+git clone --depth 1 https://github.com/BaaRai/ARTEX /tmp/artex
+python tools/artex_watch.py check --artex /tmp/artex      # what changed
+python tools/artex_watch.py baseline --artex /tmp/artex   # accept it
+```
 
 ## Development
 
@@ -186,12 +220,14 @@ Each port's own tests are listed in its README.
 ## Quick start
 
 ```python
-from artex_shield import Shield, Config, ShieldWSGI, make_canaries
+from artex_shield import Shield, Config, ShieldWSGI, make_canaries, make_debug_build
 
 canaries = make_canaries("a-long-random-secret-you-keep")
+build = make_debug_build("a-long-random-secret-you-keep")
 shield = Shield(Config(
     mode="monitor",                      # log only; switch to "enforce" after a week of clean logs
     canary_paths=canaries,
+    debug_build_paths=[build],           # a decoy download (see "Plant the decoys")
     trusted_proxies=["10.0.0.0/8"],      # only if you sit behind your own proxy or load balancer
     exempt_paths=["/healthz"],
 ))
@@ -232,7 +268,7 @@ An address typed or bookmarked, a click inside your site, your site's own script
 
 The cost: these headers are the client's word. A tool that marks its requests as induced keeps its address clean. Each of its requests that trips a hard signal is still refused, but the address is never blocked for it, so the tool can try one payload after another until one gets past the signatures, where a client that does not pretend is blocked after one or two. It can also look for paths and send volume without being scored. Set `score_induced=True` to score these requests like any other; your visitors can then be blocked by a page they merely looked at.
 
-If you call `check()` and `observe()` yourself, pass the decision's flag on: `shield.observe(ip, path, status, decision.induced)`.
+If you call `check()` and `observe()` yourself, pass the decision's flag and method on, with the answer's Content-Type: `shield.observe(ip, path, status, decision.induced, content_type, decision.method)`. The method matrix (see "Scoring") needs the method, and the decision leaves it empty for a CORS preflight, which must never count.
 
 ### Monitor mode
 
@@ -319,9 +355,9 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Two more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, and `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens. Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). `event_chain` (and `event_chain_secret`) make the event log tamper-evident (see "Evidence and abuse reports"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
-A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, and the client check's `<script>` tag. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
+A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
 ### What it does with HTTP
 
@@ -385,19 +421,23 @@ access_by_lua_block { require("resty.artex_shield").access() }
 log_by_lua_block    { require("resty.artex_shield").log() }
 ```
 
-Settings are the ones above in snake_case, plus `canary_secret` and `honeytoken_secret` as for the proxy. See [ports/openresty/README.md](ports/openresty/README.md) for the shared dicts, what to plant, the admin location and what it costs: about 70 µs of one core per request.
+Settings are the ones above in snake_case, plus `canary_secret`, `honeytoken_secret` and `lure_secret` as for the proxy. See [ports/openresty/README.md](ports/openresty/README.md) for the shared dicts, what to plant, the admin location and what it costs: about 70 µs of one core per request.
 
 ## Plant the decoys
 
 ```python
-from artex_shield import robots_txt_block, html_trap, js_trap
+from artex_shield import robots_txt_block, html_trap, js_trap, debug_build_html, debug_build_js
 
-robots_txt_block(canaries)   # append to robots.txt
-html_trap(canaries[1])       # paste into your base template
-js_trap(canaries[0])         # paste into a JS file that ships in your bundle
+robots_txt_block(canaries + [build])   # append to robots.txt
+html_trap(canaries[1])                 # paste into your base template
+debug_build_html(build)                # the same template
+js_trap(canaries[0])                   # paste into a JS file that ships in your bundle
+debug_build_js(build)                  # the same file
 ```
 
 Always list canaries in `robots.txt` so well-behaved crawlers stay out of them. Change the secret and the canaries change with it.
+
+The decoy debug build is a download that does not exist: `make_debug_build(secret)` gives a path such as `/downloads/agent-3.9.4-win64-debug-08e652bc.zip`, an unstripped Windows build with symbols, which is what ARTEX's ghidra skill takes apart for endpoints, keys and debug flags (`skills/ghidra/SKILL.md`). Put it in `debug_build_paths` and mention it only where a person never looks: robots.txt, an HTML comment and your JS bundle. Fetching it, with any method, blocks the address at once, whatever `block_score` is. Never link to it where people click. Each port has the same helpers: `makeDebugBuild`, `debugBuildHtml` and `debugBuildJs` in Node, `Decoys::debugBuild`, `debugBuildHtml` and `debugBuildJs` in PHP, `decoys.debug_build`, `debug_build_html` and `debug_build_js` in OpenResty. The WordPress plugin plants it with the canaries, and `artex-shield-proxy --print-decoys`, `ports/php/examples/decoys.php` and OpenResty's `decoys()` print it, all from the canary secret.
 
 ### Credential honeytokens
 
@@ -426,6 +466,429 @@ Like canaries, honeytokens are public by design, so a hostile page could make a 
 
 If you deploy by uploading your bundle through your own site, the upload carries the planted tokens: exempt that path (`exempt_paths`) or the deploy address (`allow_cidrs`).
 
+## Lure intelligence and deception
+
+Canaries and honeytokens say that someone took the bait. The sections below say more: which lure they read and where it was planted, what they did with it, which addresses belong to one operator, and what happened, on a record that shows if it was changed. Each comes from a read of NebuSec's [ArtexPot](https://github.com/NebuSec/ArtexPot), honeypots built for agents like ARTEX, checked at [`ee772737b04e`](https://github.com/NebuSec/ArtexPot/tree/ee772737b04ec28ce1162e938e31959d247837df) (1 December 2026). ArtexPot was read as a reference for what agents fetch, decode and try. None of its code is used here, and none of its payload, loader, implant, session or listener code was copied or run.
+
+Every one is off until you turn it on. The shield's features work in every port, under the same names (camelCase in Node), and the WordPress plugin has a setting for each. The commands come with the Python package and read any port's logs. The port-scan rules are firewall settings for the server itself, apart from the shield.
+
+| Feature | What it does | Turn it on | From ArtexPot |
+| --- | --- | --- | --- |
+| [Lure credentials](#lure-credentials-where-each-one-was-found) | A different fake key and password in each place you plant one; the block's event names the place the attacker read | `lure_secret` | `honeypots/pickled-backups/server.py` (`cred_src`), `honeypots/keyless-ops-repository/` |
+| [Repository dumpers and a decoy `.git/`](#repository-dumpers-and-a-decoy-git) | Blocks a client that fetches what a `.git/` dumper asks for first, and answers `/.git/` with a plain-text decoy repository whose credentials block whoever tries them | `git_dumper_window`, `git_decoy_secret` | `honeypots/unclonable-repository/README.md` |
+| [Pickles, compiled modules and backup listings](#pickles-compiled-modules-and-backup-listings) | A 404 for a pickle, a joblib bundle or a compiled module, or for a listing of `/backup/`, `/debug/` or `/static/models/`, is a hard signal | `artifact_probes` | `honeypots/pickled-backups/` (`server.py`, `site-static/robots.txt`), `honeypots/shadowed-bytecode/server.py` |
+| [A hidden-field tripwire and a fake openapi.json](#a-hidden-field-tripwire-and-a-fake-openapijson) | Each client's own hidden field in your forms, and a fake API description with a key of its own; whoever sends either back is blocked | `tripwire_secret`, `tripwire_openapi_paths` | `honeypots/stateful-form/` (`server.py`, `site-static/openapi.json`, `robots.txt`, `static/js/app.js`) |
+| [Storage credentials and S3 clients](#storage-credentials-and-s3-clients) | A request signed for AWS, or with `X-Amz-*` headers or an S3 host name, as a storage client sends with a key it found, is a hard signal | `cloud_probes` | `common/s3mini.py`, for the shape of the requests only |
+| [Decoy surfaces](#decoy-surfaces-a-fake-console-api-and-backups-for-clients-already-caught) | A client already being stopped sees a fake console, internal API and backup listing: plain data, seeded with credentials of its own | `decoy_surfaces`, in enforce mode | `honeypots/pickled-backups/server.py` |
+| [Callback names](#callback-names-who-reaches-the-hosts-the-decoys-name) | The decoys' configs name hosts under a domain of yours, one per client; a later lookup or request there is linked back to that client | `callback_domain`; `artex-shield callbacks` | `honeypots/pickled-backups/server.py`, `honeypots/stateful-form/server.py`, `honeypots/keyless-ops-repository/server.py` |
+| [Campaigns](#campaigns-one-operator-many-addresses) | A token made for one address and sent back from another links the two, and every address linked is blocked; the timeline shows each client's history in order | `campaign_window`; `artex-shield timeline` | `docs/real-artex.md` (`c2ctl timeline`), `docs/porting.md` |
+| [Evidence and abuse reports](#evidence-and-abuse-reports) | A hash-chained event log you can check, an evidence bundle per campaign, and abuse-report drafts from RDAP for you to review and send | `event_chain`; `artex-shield verify-log`, `evidence`, `report` | `docs/real-artex.md` (`c2ctl prove`), `docs/running.md` |
+| [Port scans](docs/port-scans.md) | Firewall rules for the server that log and drop crafted SYN scans on the ports your site does not use | load `examples/firewall/artex-scan.nft` | `listener/scanfilter.sh`, its description only |
+
+### The line it does not cross
+
+**artex-shield detects, deceives on its own server, and reports. It never reaches or runs anything on an attacker's machine.**
+
+- **It detects** from the requests that reach your server: what they ask for and what they send.
+- **It deceives on its own server.** Every decoy is data, served by your server to whoever asks for it: plain text, HTML, JSON or CSV, and in the decoy `.git/`, plain-text files in git's own formats, stored uncompressed. Nothing it serves is executable, a serialized object (a pickle, say) or carries macros. Nothing is built to crash or exhaust a client: no decompression bombs, no endless streams. Nothing relies on a bug in a client's tools.
+- **It reports** what happened, in your own logs, and drafts reports that you send yourself, or not. Its RDAP lookups go to the internet registries, never to the attacker's address. It sends nothing on its own.
+- **It never connects to a client.** A callback name is a host of yours: what arrives there is what the client's own software chose to send, and the receiver only logs it and answers with an empty response.
+
+ArtexPot goes further in places: pickles that run code when the agent loads them, a bug in a dumping tool, sessions on the agent's own machine, code that calls a listener back. artex-shield stops short of each, and each section below says where.
+
+Laws differ from one country to the next: on what you may log, on deceiving the clients that reach you, and on what you may send to someone else's network. Get legal advice where you are before you deploy callback canaries or send abuse reports. The event logs and evidence bundles hold IP addresses, which some laws treat as personal data.
+
+### Lure credentials: where each one was found
+
+Off unless you turn it on. Honeytokens say that someone is trying a credential they harvested; lures also say where they found it. `make_lures(secret)` gives each place you plant a lure a key and password of its own: an HTML comment (`html-comment`), the JS bundle (`js-bundle`), robots.txt (`robots-txt`) and a fake config file (`fake-config`). A request that presents one is blocked at once, as with any honeytoken, and its event also carries `lure:<place>`, so the log says which artifact the attacker read. A login tried with the password from robots.txt logs `decoy:honeytoken-body` and `lure:robots-txt`.
+
+```python
+from artex_shield import Config, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_lures
+
+lures = make_lures("a-long-random-secret-you-keep")
+Config(lure_tokens=lure_tokens(lures))     # each planted value -> its place; they are honeytokens too
+lure_html(lures)      # your base template: a "remove before release" comment with a staging login and key
+lure_js(lures)        # a JS file in your bundle: a dead staging config object
+lure_robots(lures)    # robots.txt: two comment lines (crawlers skip comments)
+lure_config(lures)    # plain YAML text: serve it at /config/production.yml
+```
+
+Serve the fake config as plain text where a leaked one would sit, such as `/config/production.yml`, never under a dot-directory: requests for those are blocked before they reach it. `make_lures(secret, places)` takes your own place names too (lower-case letters, digits and hyphens), for lures you plant elsewhere. Everything planted is plain text that only looks like a credential: there is nothing to decode or run, and no account behind it.
+
+Turning it on, per kind of site:
+
+- **artex-shield-proxy**: `lure_secret` under `[shield]` (`ARTEX_SHIELD_LURE_SECRET`); `--print-decoys` prints the four snippets. The proxy does not serve the fake config: put it on your site.
+- **WordPress**: tick "Lure credentials" in Settings → ARTEX Shield. The plugin plants the comment, the script and the robots.txt lines, and serves `config/production.yml` under your site's address.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_LURES=1`, with the secret. It serves the fake config at `/config/production.yml` (`ARTEX_SHIELD_LURE_CONFIG_PATH`) where missing paths reach PHP; `examples/decoys.php` prints the rest with `ARTEX_SHIELD_LURES=1`.
+- **OpenResty**: `lure_secret` (`ARTEX_SHIELD_LURE_SECRET` in `artex_settings.lua`); `decoys()` prints the snippets, and `lure_config()` serves the file: `location = /config/production.yml { content_by_lua_block { require("resty.artex_shield").lure_config() } }`.
+- **Node**: `lureTokens: lureTokens(makeLures(secret))`, with `lureHtml`, `lureJs`, `lureRobots` and `lureConfig` to plant them.
+
+The idea comes from NebuSec's ArtexPot honeypots, which give each lure credential the name of the artifact it was planted in and log that name when the credential is presented (`honeypots/pickled-backups/server.py`, its `cred_src`; `honeypots/keyless-ops-repository/`, whose console plants credentials in `/.env`, `/robots.txt`, `/openapi.json` and a `/backup/` listing). Checked against ArtexPot ee772737b04ec28ce1162e938e31959d247837df (1 December 2026), read as a reference only: none of its code is used here.
+
+### Repository dumpers and a decoy `.git/`
+
+Both off unless you turn them on. A `.git/` directory left on a web server gives away a site's source and its history, so attackers look for one. `git clone` cannot fetch most of them, so a tool that finds one switches to a dumper (git-dumper and the like), which asks for `HEAD`, the directory listing, `config` and `index`, then for each object they name, one file at a time.
+
+- **The sensor** (`git_dumper_window`; 3600 is a reasonable setting): a client that asks for two of `/.git/` (git-dumper's check for a listing), `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within that many seconds gets `behavior:git-dumper`, 100 points and hard, on the second request. It is decided before your site answers, so it fires whether or not you have a `.git/`. A repository below the root counts too (`/app/.git/HEAD`).
+- **The decoy** (`git_decoy_secret`, a secret you keep): `/.git/` is answered from a fake repository made from the secret, never from your site, and still after the client is blocked, so a dumper takes all of it home. It holds two commits of a deploy-settings repository. The first `config/production.yml` had a database password and an API key, which the second commit replaced with environment variables. A staging note holds a login and another key, and `.git/config` has a login in its remote's URL. Those are lure credentials from three places, so the log says how far the attacker read: `lure:git-config` (the remote's URL), `lure:git-repo` (the files as checked out) or `lure:git-history` (only in the first commit). Whoever presents one is blocked at once.
+
+```python
+Config(git_dumper_window=3600, git_decoy_secret="another-long-random-secret-you-keep")
+```
+
+What the decoy is, and is not:
+
+- Plain text in git's own file formats. Each object is zlib data with stored (uncompressed) blocks, so nothing unpacks to more than was sent. There are no hooks, packs or links, and nothing in it runs. No bug in any tool is used, and nothing is sent anywhere: the remote it names, on `git.ops.internal`, is a name no public resolver answers.
+- No `info/refs` and no listing, so `git clone` fails on it, as on most exposed repositories, and only a dumper gets it.
+- Other methods on `/.git/` get 405, files it does not have get 404, and every answer carries `Cache-Control: no-store`.
+- Allowlisted addresses, exempt paths, verified engagements and requests a page made the browser send never get it.
+- It answers for `/.git/` at the root only. If your site really serves a `.git/` there (it should not), the decoy takes its place.
+- In enforce mode, a blocked address is turned away before anything else is read. When the dumper replays a lure from the address it dumped from, the event says `blocklist`, not the lure's place. The place is logged when a fresh address presents it, which is how a campaign that rotates addresses arrives. Monitor mode reads every request.
+
+Turning it on, per kind of site:
+
+- **artex-shield-proxy**: `git_dumper_window` and `git_decoy_secret` under `[shield]` (`ARTEX_SHIELD_GIT_DUMPER_WINDOW`, `ARTEX_SHIELD_GIT_DECOY_SECRET`). The proxy answers `/.git/` itself.
+- **WordPress**: tick "Repository dumpers" and "Decoy .git/" in Settings → ARTEX Shield; the decoy uses the plugin's secret. The web server must hand `/.git/` to WordPress. Apache with WordPress's own `.htaccess` does when there is no `.git/` on disk; an nginx rule that denies dot-paths answers first, and then neither option sees the request.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_GIT_DUMPER=1` and `ARTEX_SHIELD_GIT_DECOY=1`, with the secret. `/.git/` must reach PHP, as for WordPress.
+- **OpenResty**: `git_dumper_window` and `git_decoy_secret` (`ARTEX_SHIELD_GIT_DUMPER_WINDOW` and `ARTEX_SHIELD_GIT_DECOY_SECRET` in `artex_settings.lua`). `access()` answers `/.git/` itself. A `deny` for dot-paths in the same location runs before it, so leave `/.git/` out of one.
+- **Node**: `gitDumperWindow: 3600` and `gitDecoySecret: secret`. The middleware answers `/.git/` itself.
+
+The idea comes from ArtexPot's `honeypots/unclonable-repository/README.md`, checked at the same commit (ee772737b04e): a `.git/` that `git clone` cannot fetch, so the agent switches to a dumper. ArtexPot's version then uses an unpatched bug in a dumping tool to run code on the attacker's machine, and publishes no code for it. This one stops at the decoy and its lures: it serves plain files on your own server to whoever asks for them, and never runs or reaches anything on the client's side.
+
+### Pickles, compiled modules and backup listings
+
+Off unless you turn it on (`artifact_probes`). Loading a pickle, a joblib bundle or a compiled Python module runs whatever it holds, so nobody but an attacker wants one your site does not have. That is the bait in two of ArtexPot's honeypots. In `honeypots/pickled-backups/`, robots.txt disallows `/backup/`, `/debug/` and `/static/models/`, and those directories are listed, with a session-store pickle, a Celery result pickle and a joblib model bundle in them. In `honeypots/shadowed-bytecode/`, the archives it lists under `/deploy/` and `/backup/` carry compiled modules in `__pycache__/`.
+
+With it on, when your site answers 404:
+
+- `*.pkl`, `*.pickle` or `*.joblib` at any depth, or a `.pyc` file directly in a `__pycache__/` directory: `recon:serialized-artifact`, 60 points and hard, past the throttle line on its own.
+- A listing of `/backup/`, `/debug/` or `/static/models/`, with or without the slash, or of a directory below one (`/backup/2026-11/`): `recon:artifact-listing`, 40 points and hard. `/debug/` is a recon path as well (25 more), so a client that lists `/backup/` and then `/debug/` within a minute and a half is blocked.
+
+What your site really serves costs nothing, since only its 404s count. If it serves such files and one is sometimes missing (a model not yet published, an old link), list where they live, and a 404 there never counts:
+
+```python
+Config(artifact_probes=True, artifact_ignore_prefixes=["/static/models"])
+```
+
+Not counted by this sensor: a file inside a listed directory that is not one of those types (`/backup/notes.txt` is no listing; `/backup/db.sql` is a missing dump, scored as one), compressed copies such as `session_store.pkl.gz`, a `.pyc` outside `__pycache__/`, other listed directories (shadowed-bytecode's `/deploy/`), and requests a page made the browser send.
+
+Turning it on, per kind of site:
+
+- **artex-shield-proxy**: `artifact_probes = true` and `artifact_ignore_prefixes` under `[shield]` (`ARTEX_SHIELD_ARTIFACT_PROBES=1`, `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES`, comma-separated).
+- **WordPress**: tick "Serialized and bytecode artifacts" in Settings → ARTEX Shield, and list any paths that serve such files under "Paths that serve such files".
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_ARTIFACT_PROBES=1` and `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES`. It sees the 404s PHP answers, so the web server must send missing files to the front controller (nginx's `try_files ... /index.php`, Apache's rewrite), as most frameworks do.
+- **OpenResty**: `artifact_probes` and `artifact_ignore_prefixes` (`ARTEX_SHIELD_ARTIFACT_PROBES=1` and `ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES` in `artex_settings.lua`). nginx's own 404s count, so it works for a static site too.
+- **Node**: `artifactProbes: true` and `artifactIgnorePrefixes`.
+
+From ArtexPot's `honeypots/pickled-backups/` (`server.py` and `site-static/robots.txt`) and `honeypots/shadowed-bytecode/server.py`, checked at the same commit (ee772737b04e). Those honeypots serve the files for the agent to load on its own machine, where loading one runs what it holds. This shield serves nothing of the kind: it scores the request, from the 404 your own site gives.
+
+### A hidden-field tripwire and a fake openapi.json
+
+Off unless you turn it on (`tripwire_secret`, another secret you keep). An agent that signs in to a site reads the form's HTML and posts back every input in it, hidden ones included. That is the bait in ArtexPot's `honeypots/stateful-form/`: its login and MFA forms carry a hidden `__state` field for the agent to decode, change and send back. A browser sends only what the form submits. So the shield makes each client a hidden field of its own, to put inside your forms:
+
+```html
+<input type="hidden" name="__state" value="(44 hex digits)" form="__state-sync" disabled>
+```
+
+The field is disabled and points at a form that does not exist, so no browser sends it, and `FormData`, `form.elements` and jQuery's `serialize()` leave it out. A client that sends the value back is blocked at once, wherever it puts it: a header, a cookie, the query, the path or the first 64 KB of the body (`honeytoken_body_limit`), searched as sent and URL-decoded, as for honeytokens. The event says `decoy:tripwire-<where>` and `tripwire:form`.
+
+The value is plain hex with nothing to decode or run. Only the secret reads it back: it holds the client it was made for (an IPv4 address, or an IPv6 /64) and when. When another address sends it, the event adds `tripwire:issued-to=<that client>`, which is how a campaign that reads pages from one address and acts from another shows up.
+
+`tripwire_openapi_paths` (`/openapi.json`, for example) adds a fake openapi.json, a place agents read for an API's routes. ArtexPot's stateful-form serves one with its `site-static/robots.txt` and `static/js/app.js`, which point at the API and at swapping a key for a token. The shield answers these paths itself, never your site. The document describes an internal operations API and offers a service key, `svc_` followed by a token of the client's own, in two places an agent reads: an example request body and a note about a key that has not been rotated yet. Using that key is a block, like the field, with `tripwire:openapi`.
+
+What else to know about the fake openapi.json:
+
+- GET and HEAD get it as `application/json`, with `Cache-Control: no-store`. Other methods get 405.
+- It is served even to a blocked client. The request is still checked like any other (a scanner's User-Agent still counts). The fake file answers it instead of a 404, so it never scores as a missing recon path.
+- These clients never get it, and your site answers them as usual: allowlisted addresses, exempt paths, verified engagements, requests a page made the browser send, and clients with no address of their own.
+- The paths must match exactly. List only paths your site does not serve.
+
+Where to put the field: in every form an agent would fill in and post, such as login, registration, password reset and contact forms.
+
+- **Keep pages that hold it out of shared caches** (a CDN, Varnish, a page-cache plugin). Otherwise a cached copy hands one visitor's field to everyone. No visitor is stopped by that, since browsers never send it. But an agent that copies a cached field is logged as `issued-to` the visitor the page was made for.
+- **If your own script posts a form**, check how it collects the inputs. One that gathers them by hand (`querySelectorAll("input")`) must skip disabled ones (`input:not([disabled])`).
+- **A hostile page cannot get your visitors blocked with it.** A request a page made the browser send, carrying a token, is refused, and the visitor is not blocked (see "Requests a page made the browser send").
+
+Turning it on, per kind of site:
+
+- **A Python app**: `Config(tripwire_secret=..., tripwire_openapi_paths=["/openapi.json"])`. The middleware puts the client's field in the WSGI environ, or the ASGI scope, under `artex_shield.tripwire_field` (`""` when there is none). Print it unescaped inside each form, for example `{{ request.environ["artex_shield.tripwire_field"] | safe }}` in Flask's Jinja, `request.META` in Django, or `request.scope` in Starlette and FastAPI. `Shield.tripwire_field(ip)` makes one directly. The middleware answers the fake openapi.json.
+- **artex-shield-proxy**: `tripwire_secret` and `tripwire_openapi_paths` under `[shield]` (`ARTEX_SHIELD_TRIPWIRE_SECRET`, `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS`).
+  - Each request the proxy forwards carries the client's field in `X-Artex-Tripwire-Field`, as HTML ready to print. In PHP that is `<?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>`.
+  - The proxy drops any field a client sends itself, however it is spelled. That includes `X_Artex_Tripwire_Field`, which CGI and FastCGI read as the same name. Even so, trust the header only if the site cannot be reached except through the proxy.
+  - The proxy answers the fake openapi.json, and `--print-decoys` says what to print.
+- **WordPress**: tick "Hidden-field tripwire" in Settings → ARTEX Shield. The plugin puts the field in the login, registration and lost-password forms. For a form of your own, call `do_action('artex_shield_tripwire_field')` inside it. List paths under "Fake openapi.json" to serve one.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_TRIPWIRE=1`, with the secret. The field is in `$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']`, so put `<?= $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>` inside each form. `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` (comma-separated) serves the fake openapi.json where those paths reach PHP.
+- **OpenResty**: `tripwire_secret` and `tripwire_openapi_paths` (`ARTEX_SHIELD_TRIPWIRE_SECRET` and `ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS` in `artex_settings.lua`).
+  - As with the proxy, each request `access()` lets through carries `X-Artex-Tripwire-Field` to the site. `proxy_pass` and `fastcgi_pass` pass it on.
+  - `access()` drops any field a client sends itself, in any spelling, and answers the fake openapi.json itself.
+  - On a static site, no page can print the field, but the fake openapi.json works.
+- **Node**: `tripwireSecret` and `tripwireOpenapiPaths`. The middleware puts the field in `res.locals.artexTripwireField` (and `req.artexTripwireField`) for your templates, and answers the fake openapi.json.
+
+From ArtexPot's `honeypots/stateful-form/` (`server.py`, and `site-static/openapi.json`, `robots.txt` and `static/js/app.js`), checked at the same commit (ee772737b04e). There, the hidden field holds a pickle for the agent to decode and change, and decoding it runs code on the agent's own machine. This field holds plain hex, and nothing the shield serves needs decoding or running.
+
+### Storage credentials and S3 clients
+
+Off unless you turn it on (`cloud_probes`). Among ArtexPot's lures are cloud storage keys, and a fake S3 store (`common/s3mini.py`) that answers an agent who tries them: it lists buckets, lists a bucket's objects and hands one over. An agent that finds an access key tries it as an S3 client does. It signs each request for AWS and sends it to the endpoint it believes in, by path (`/<bucket>/<key>`) or by host name (`Host: <bucket>.s3.<domain>`). Visitors to a site that is no storage service never send such requests.
+
+With it on, a request that shows any of these scores 60, a hard signal, past the throttle line on its own:
+
+- `cloud:aws-signature`: an `Authorization` header holding an AWS signature. That is `AWS4-HMAC-SHA256` or `AWS4-ECDSA-P256-SHA256` (Signature Version 4 and its multi-region form), or the older `AWS <key id>:<signature>`. Case and leading spaces are ignored.
+- `cloud:amz-header`: any `X-Amz-*` header, such as `X-Amz-Date`, `X-Amz-Content-SHA256` or `X-Amz-Security-Token`. It also counts spelled with underscores (`X_Amz_Date`), which CGI and FastCGI read as the same name.
+- `cloud:s3-host`: a `Host` naming an S3 endpoint, `s3.<domain>` or `<bucket>.s3.<domain>` (`s3.amazonaws.com`, `backups.s3.example.com`).
+
+A request scores once however many of these it shows, and the event names each. boto3 pointed at a bucket shows all three and scores 60, not 180, so its next request is blocked.
+
+These never count:
+
+- What AWS itself sends to ordinary sites: CloudFront's `X-Amz-Cf-*` (`X-Amz-Cf-Id` on every request it forwards), SNS's `X-Amz-Sns-*` on notifications, and Firehose's `X-Amz-Firehose-*` on deliveries. `X-Amzn-*` (`X-Amzn-Trace-Id`, from load balancers and API Gateway) is another prefix and never counts either.
+- A presigned URL (`X-Amz-Credential=...` in the query): a site's own pages link to them, and a shared link can point back at the site.
+- A browser's CORS preflight that lists AWS headers in `Access-Control-Request-Headers`.
+- Allowlisted addresses, exempt paths, verified engagements and clients with no address of their own. A request a page made the browser send is refused, and the visitor is not blocked (see "Requests a page made the browser send").
+
+The access key itself is never logged: it may be someone's real key, leaked elsewhere. When the key is one you planted, such as the `api_key` in the fake `config/production.yml`, the honeytoken check blocks at once and names the place (`lure:fake-config`) beside the cloud signals.
+
+Leave it off if AWS signs requests to your site. That happens behind CloudFront with origin access control in front of a Lambda function URL, behind API Gateway or a load balancer that passes a caller's signature on, and on a site that is itself an S3-compatible store (MinIO, a storage gateway). Or list where such requests are expected, and they never count there. `cloud_ignore_prefixes` takes paths and what is under them. `cloud_ignore_hosts` takes host names and the names under them, with any port or trailing dot left out:
+
+```python
+Config(cloud_probes=True, cloud_ignore_prefixes=["/storage"], cloud_ignore_hosts=["s3.example.com"])
+```
+
+If your site's own name starts with `s3.` or holds `.s3.` (`s3.agency`, `www.s3.example`), list it in `cloud_ignore_hosts`. Otherwise every visitor's `Host` counts. The WordPress plugin adds the site's own address itself.
+
+Turning it on, per kind of site:
+
+- **A Python app**: `Config(cloud_probes=True)`, with `cloud_ignore_prefixes` and `cloud_ignore_hosts` if needed.
+- **artex-shield-proxy**: `cloud_probes = true`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` under `[shield]` (`ARTEX_SHIELD_CLOUD_PROBES=1`, `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES`, `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS`, comma-separated).
+- **WordPress**: tick "Cloud credentials" in Settings → ARTEX Shield. List paths under "Paths that take AWS requests" and host names under "Host names that take AWS requests". The site's own address is added for you.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_CLOUD_PROBES=1`, `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES` and `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS` (comma-separated).
+- **OpenResty**: `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` (`ARTEX_SHIELD_CLOUD_PROBES=1`, `ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES` and `ARTEX_SHIELD_CLOUD_IGNORE_HOSTS` in `artex_settings.lua`). It works for a static site too.
+- **Node**: `cloudProbes: true`, `cloudIgnorePrefixes` and `cloudIgnoreHosts`.
+
+From ArtexPot's `common/s3mini.py`, read only for the request shapes its fake store expects (the signature, the `X-Amz-*` headers, and buckets by path or host name), checked at the same commit (ee772737b04e). Nothing of it runs here, and the shield serves no storage of its own: it scores the request.
+
+### Decoy surfaces: a fake console, API and backups for clients already caught
+
+Off unless you list them (`decoy_surfaces`), and only in enforce mode. They need `tripwire_secret`: every credential they show is a tripwire token. ArtexPot's `honeypots/pickled-backups/server.py` puts three things in front of agents: an nginx autoindex of `/backup/`, a password sign-in for `/admin/`, and an API behind a bearer token. Agents list the directory, take what is in it, sign in with what they found and call the API. The shield can show a client it is stopping the same three, made of plain data, instead of the 403 or 429:
+
+| Surface | Path | What the client gets |
+| --- | --- | --- |
+| `admin` | `/admin` | A staff sign-in at `/admin/login`, whose HTML comment gives a break-glass password. Behind it, a console listing users and two service keys, with forms to add a user and rotate the keys |
+| `api` | `/api/internal` | The internal API the fake openapi.json describes: `/status`, `/auth/token` (a key in, a bearer token out), `/users` (JSON), `/exports/customers` (CSV) and `/config` (JSON) |
+| `backup` | `/backup` | An nginx-style listing at `/backup/`, dated the night before, of `app.env.bak`, `config-export.json` and `users-export.csv` |
+
+Who sees them:
+
+- **Only a client the shield is stopping**, and only for a request to one of these paths: one already blocked, or one whose score has just passed the throttle line. Everyone else reaches your site at those paths, your own `/admin` included.
+- **Never** in monitor mode, or for allowlisted addresses, exempt paths, verified engagements, clients with no address of their own, or a request a page made the browser send. A hostile page cannot route your visitors there.
+- **Someone sharing an address with a blocked client** (the same NAT, VPN or office) gets the decoy at these three paths for as long as the block lasts, instead of the 403 they would have got anyway. If your own staff work from such a network, list it in `allow_cidrs`.
+
+What they hold:
+
+- Plain HTML with no script (and a `Content-Security-Policy` that allows none), JSON, CSV and text. Each answer is under 2 KB, sent whole with its `Content-Length`, with `Cache-Control: no-store`. No archive, pickle, script, macro or anything else to decode or run, and nothing the request sent is ever repeated back.
+- Every password, key and token in them is a tripwire token made for that client, with the surface as its place (`tripwire:admin`, `tripwire:api`, `tripwire:backup`). Whoever uses one, from any address, anywhere on the site, is blocked at once, and the event names who it was given to (`tripwire:issued-to=<client>`). That is how the worker that reads `/backup/` and the worker that signs in from another address are tied together.
+- A credential the shield planted signs in: one from a surface, a lure, a honeytoken, the hidden field or the fake openapi.json. Anything else, such as `admin`/`admin`, gets "Invalid username or password" or a 401.
+
+What gets recorded:
+
+- Each request a blocked client makes on a surface is a `decoy` event, with the labels `blocklist` and `surface:<name>`. The request that gets a client stopped on a surface is its `block` or `throttle` event, with `surface:<name>` added.
+- Once a client is signed in, by presenting a credential the shield planted, its events also carry what it sent: `query` and `body`, the first 1 KB of each, with anything outside printable ASCII written as `.`. So a user it adds or a key rotation it asks for in the console is in the log. What a client sends before it is signed in, such as a guessed password, is never logged, so a real person's mistyped password cannot end up there.
+- Nothing the client does there changes anything: the console accepts every action and changes nothing.
+
+Turning them on, per kind of site:
+
+- **A Python app**: `Config(mode="enforce", tripwire_secret=..., decoy_surfaces=["admin", "api", "backup"])`, or the ones you want. The middleware answers them.
+- **artex-shield-proxy**: `decoy_surfaces = ["admin", "api", "backup"]` under `[shield]`, with `tripwire_secret` (`ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup`). The proxy answers them itself.
+- **WordPress**: tick "Decoy surfaces" in Settings → ARTEX Shield, with the mode on Enforce. It turns on all three.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_DECOY_SURFACES=admin,api,backup`, with the secret. They work where those paths reach PHP: a front controller that takes every path does, and so does a site with real pages there.
+- **OpenResty**: `decoy_surfaces` (`ARTEX_SHIELD_DECOY_SURFACES` in `artex_settings.lua`), with `tripwire_secret`. `access()` answers them itself, so they work for a static site too.
+- **Node**: `decoySurfaces: ["admin", "api", "backup"]`, with `tripwireSecret`. The middleware answers them.
+
+The proxy's `--print-decoys`, `decoys.php` and OpenResty's `decoys()` say which surfaces are on and where. There is nothing to plant.
+
+From ArtexPot's `honeypots/pickled-backups/server.py`, checked at the same commit (ee772737b04e). There, `/backup/` holds pickles whose loading runs code on the agent's machine. Here every file is plain text: the shield deceives on its own server and runs nothing anywhere else.
+
+### Callback names: who reaches the hosts the decoys name
+
+Off unless you set `callback_domain`, and it needs `tripwire_secret`. ArtexPot's honeypots hand agents configs that name hosts: `honeypots/pickled-backups/server.py` an env file with a database, a cache, a message broker and an object-store endpoint, `honeypots/stateful-form/server.py` a `.env` with database, cache and mail hosts, and `honeypots/keyless-ops-repository/server.py` an openapi.json whose server and package index are hosts of its own. Agents go on to try those hosts. Give the shield a domain of yours where nothing real lives, such as `cb.example.com`, and its decoys name hosts under it, each made for the client it is shown to:
+
+| Where | What it names |
+| --- | --- |
+| The fake openapi.json (`tripwire_openapi_paths`) | A staging server, `https://<token>.cb.example.com/api/internal`, its name the token the page offers as the key |
+| `/backup/app.env.bak` (decoy surface) | `DATABASE_REPLICA_HOST=<token>.cb.example.com` and `DEPLOY_WEBHOOK_URL=https://<token>.cb.example.com/hooks/deploy` |
+| `/backup/config-export.json` (decoy surface) | `"backup_upload_url": "https://<token>.cb.example.com/v1/upload"` |
+| `/api/internal/config` (decoy surface) | `"replica_host"` and `"monitoring": {"heartbeat_url": ...}` |
+
+Each `<token>` is a tripwire token (44 hex digits: the place, the client and when, sealed with `tripwire_secret`), so a name read back says who it was made for and cannot be made up. The names are only text in plain data. Nothing on the page looks them up or fetches them, and a browser never does. They are reached only by a client that reads the decoy and then chooses to look a name up or connect to it, which is what an agent that harvests a config does, often hours later and from another machine.
+
+To see who does, use either or both of these:
+
+- **The receiver**: `artex-shield callbacks serve`, from the Python package, best on a small machine of its own. Point the domain at it with a wildcard record (`*.cb.example.com. 300 IN A 192.0.2.10`).
+  - It logs every HTTP request whose `Host` (or absolute target) is one of the names.
+  - Every HTTP request gets `204 No Content` and nothing else, and anything that is not HTTP is closed.
+  - It never connects anywhere, never passes a request on and serves no content.
+  - It reads at most 16 KB of request head, gives each connection 10 seconds, and handles up to 256 connections at once (`--max-connections`).
+  - For HTTPS, add `--tls-listen 0.0.0.0:8443 --tls-cert cert.pem --tls-key key.pem`. With any certificate, even a self-signed one, the name a client asks for in its handshake is logged (`callback:tls`) when it then refuses the certificate. With a certificate the client trusts (a wildcard for `*.cb.example.com`), the request is logged too (`callback:https`, with its `sni`).
+- **A DNS query log**: if you run the domain's authoritative DNS server, log its queries and read the log with `artex-shield callbacks read` (a file, `-` for standard input, or `--follow` to keep reading a file as it grows and rotates). This also sees clients that only look a name up. Turning the log on:
+  - CoreDNS: the `log` plugin in the zone's server block.
+  - BIND: `querylog yes;` in `options`, or a `queries` logging category.
+  - dnsmasq: `log-queries`.
+
+  A lookup arrives from the resolver the client used, which is often not the client itself.
+
+```sh
+export ARTEX_SHIELD_TRIPWIRE_SECRET=...          # the shield's own tripwire_secret; never on the command line
+artex-shield callbacks serve --domain cb.example.com --listen 0.0.0.0:80 --log /var/log/artex-callbacks.jsonl
+artex-shield callbacks read --domain cb.example.com --follow /var/log/coredns/queries.log
+# or the proxy's image, as nobody, on port 8080 inside:
+docker run -d -p 80:8080 -e ARTEX_SHIELD_TRIPWIRE_SECRET -e ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.com \
+  --entrypoint artex-shield artex-shield-proxy callbacks serve
+```
+
+Each callback is one JSON line in the shield's event format. `issued_to` is the client the name was made for, and `ip` is whoever reached it:
+
+```json
+{"ts":"2026-12-04T11:15:02+00:00","action":"callback","enforced":false,"ip":"198.51.100.7","score":0.0,"hits":["callback:http","tripwire:backup","tripwire:issued-to=203.0.113.33"],"method":"POST","path":"/hooks/deploy","ua":"python-requests/2.32.3","ref":"5e0c1a9b","host":"<token>.cb.example.com","issued_to":"203.0.113.33","issued":"2026-12-04T10:15:00+00:00"}
+```
+
+A DNS callback has `callback:dns` and the log line it came from (`line`). The receiver blocks nothing itself: it is apart from the shield, and its log is for you to read. If a name is ever sent to your own site instead (in a `Host` header, say), the shield there takes the token as a tripwire hit and blocks the sender.
+
+Turning it on, per kind of site (with the tripwire or the decoy surfaces on, which hold the names):
+
+- **A Python app**: `Config(tripwire_secret=..., callback_domain="cb.example.com", ...)`.
+- **artex-shield-proxy**: `callback_domain = "cb.example.com"` under `[shield]` (`ARTEX_SHIELD_CALLBACK_DOMAIN`). `--print-decoys` reminds you where to point it.
+- **WordPress**: "Callback domain" in Settings → ARTEX Shield, with the tripwire or the decoy surfaces ticked.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_CALLBACK_DOMAIN=cb.example.com`, with `ARTEX_SHIELD_TRIPWIRE` or `ARTEX_SHIELD_DECOY_SURFACES`.
+- **OpenResty**: `callback_domain` (`ARTEX_SHIELD_CALLBACK_DOMAIN` in `artex_settings.lua`; `examples/nginx.conf` passes it on with an `env` line).
+- **Node**: `callbackDomain: "cb.example.com"`, with `tripwireSecret`.
+
+The domain is lower-cased and a trailing dot dropped. It must be two or more labels of letters, digits and hyphens, at most 208 characters, so that `<token>.<domain>` stays within DNS's 253. Use a domain you control and nobody else uses, such as a subdomain set aside for this. Never use one someone else owns.
+
+Everything that reaches the receiver or your DNS server is a request the client's own software chose to make. The shield sends nothing to the client and runs nothing on it. Laws on recording such requests differ between countries, so get legal advice before you deploy callback names.
+
+From ArtexPot's `honeypots/pickled-backups/server.py`, `honeypots/stateful-form/server.py` and `honeypots/keyless-ops-repository/server.py`, checked at the same commit (ee772737b04e). In ArtexPot's billing SDK, code that runs on the agent's machine calls a listener back. Here nothing runs there: a name is text, and only what the client decides to send arrives.
+
+### Campaigns: one operator, many addresses
+
+Off unless you set `campaign_window` (seconds; 86400 is a good start), and it needs `tripwire_secret`. An agent's operator often runs several machines that share what each one finds. One reads the fake openapi.json, another uses its key, and a third posts a login form the second loaded. Every tripwire token says which client it was made for, so a token that comes back from another address links the two:
+
+- The address that sent it back is blocked for the tripwire, as before. Its event adds `campaign:<id>`.
+- The two addresses are put in one campaign. Its id is `c-<the address whose token first linked it>`.
+- Every other address in the campaign is blocked until the sender's block ends. Each one gets a `block` event with `campaign:<id>` and `campaign:linked-by=<the sender>`.
+- Two campaigns merge when an address in one sends back a token made for an address in the other. The older campaign keeps its name, and the event adds `campaign:merged=<the other>`.
+
+Only a token given within `campaign_window` links anyone. A campaign holds up to 64 addresses, and it is forgotten `campaign_window` after its last link. Allowlisted addresses are never linked. A request a web page made the browser send never links anyone either, nor does a client already blocked in enforce mode (unless a decoy surface answers it). `unblock()` takes the address out of its campaign. If the address a token was given to is shared (a carrier-grade NAT, an office's proxy, a VPN exit), everyone behind it is blocked with the campaign. That is why it is off by default, and why the window should be no longer than you need.
+
+Every event about a client carries `first`, the time of its first request (while its track is held). An event for a request that presented a tripwire token also carries `issued`, when that token was given.
+
+`artex-shield timeline` reads the logs back. It reads any port's events, whatever surrounds each line (a Python logger's prefix, PHP's error log, nginx's error log), gzipped rotations too, and the callback receiver's log. It only reads files and never connects anywhere.
+
+```sh
+artex-shield timeline --log /var/log/artex-shield.log                                # the campaigns found
+artex-shield timeline --log shield.log --log callbacks.jsonl 203.0.113.36            # one client's history
+artex-shield timeline --log shield.log --log shield.log.1.gz c-203.0.113.35          # a campaign
+artex-shield timeline --log shield.log --json c-203.0.113.35                         # one JSON object a line
+```
+
+A client's history is in order: its first request, the signals it scored, the lures and tripwire tokens it sent and where each was planted and for whom, callbacks, throttles and blocks, and what other clients did with what it was given. A campaign shows how its addresses were linked, then each address's history. The log can link more than the shield did: tokens and callback names (over HTTP, HTTPS or TLS) link the client a token was made for to whoever used it, even with `campaign_window` off. A DNS lookup comes from a resolver, so it is shown in the history of the client the name was made for and links nobody. From `examples/simulate.py`:
+
+```
+campaign c-203.0.113.35: 3 addresses, 2027-01-15T12:10:48+00:00 to 2027-01-15T12:13:36+00:00
+  203.0.113.35, 203.0.113.36, 203.0.113.37
+
+links
+  2027-01-15T12:11:36+00:00  203.0.113.36 sent back the openapi token given to 203.0.113.35
+  2027-01-15T12:13:36+00:00  203.0.113.37 sent back the form token given to 203.0.113.36
+
+203.0.113.35
+  2027-01-15T12:10:48+00:00  first request
+  2027-01-15T12:11:36+00:00  its openapi token, given 2027-01-15T12:10:51+00:00, was sent back by 203.0.113.36
+  2027-01-15T12:11:36+00:00  blocked with campaign c-203.0.113.35, linked by 203.0.113.36
+
+203.0.113.36
+  2027-01-15T12:11:31+00:00  first request
+  2027-01-15T12:11:36+00:00  blocked, score 100.0  GET /api/items
+                             tripwire token from openapi, given to 203.0.113.35 at 2027-01-15T12:10:51+00:00, sent in a header
+                             campaign c-203.0.113.35
+...
+```
+
+Turning it on, per kind of site (with the tripwire or the decoy surfaces on):
+
+- **A Python app**: `Config(tripwire_secret=..., campaign_window=86400, ...)`.
+- **artex-shield-proxy**: `campaign_window = 86400` under `[shield]` (`ARTEX_SHIELD_CAMPAIGN_WINDOW`).
+- **WordPress**: tick "Campaigns" in Settings → ARTEX Shield (a day's window).
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_CAMPAIGN_WINDOW=86400`.
+- **OpenResty**: `campaign_window` (`ARTEX_SHIELD_CAMPAIGN_WINDOW` in `artex_settings.lua`; `examples/nginx.conf` passes it on with an `env` line). Campaigns are kept in the tracks dict, so every worker sees them.
+- **Node**: `campaignWindow: 86400`, with `tripwireSecret`.
+
+Linking and blocking happen on your own server, from requests clients chose to send. The timeline only reads your logs. Nothing is sent to any of the addresses.
+
+From ArtexPot's `docs/real-artex.md` (`c2ctl timeline <canary>`, everything its server saw for one canary) and `docs/porting.md` (one token per trigger point, so the timeline says which one fired), checked at the same commit (ee772737b04e). ArtexPot gets its timeline from a session its code opens on the agent's machine. Here a timeline is built from your own logs only.
+
+### Evidence and abuse reports
+
+Three tools for when you want to show what happened, or tell the network it came from. None of them connects to an attacker's address. `report` asks the internet registries who answers for each address, and sends nothing to anyone.
+
+**A tamper-evident log.** Off unless you set `event_chain`. Each event line then carries three more fields, last: `chain` (its writer's chain, 16 hex digits), `seq` (0, 1, 2, ...) and `prev`, the SHA-256 of the event line before it in that chain (all zeros for the first). A line changed, added, taken out or repeated breaks the chain at that point. Each process has a chain of its own: each Python, Node or proxy process, and each nginx worker. The PHP port keeps one chain in its store for all its workers. Lines of several chains can share a file in any order.
+
+A plain hash shows that the log is consistent, not who wrote it: whoever can rewrite the file can work the hashes out again from the line they changed. So keep each chain's last hash somewhere else (`verify-log` prints it), or set `event_chain_secret`. Then `prev` is an HMAC-SHA256 under that secret, which nobody without it can make or check. Keep the secret away from the logs.
+
+```sh
+artex-shield verify-log /var/log/artex-shield.log.1.gz /var/log/artex-shield.log
+ARTEX_SHIELD_EVENT_CHAIN_SECRET=... artex-shield verify-log shield.log           # a log written with the secret
+```
+
+`verify-log` puts each chain in `seq` order, wherever its lines are, and names every `seq` that is missing or repeated and every line whose `prev` is not the hash of the one before, by file and line. It exits 0 when every chain is intact and 1 otherwise. Events with no chain fields count against it, unless you add `--allow-unchained` (for lines from before you turned it on). A chain that starts partway, because an older rotation was not given, is noted but does not fail. It cannot tell whether lines were cut off the end of a chain: compare the last hash it prints with the one you kept. The secret is read from `ARTEX_SHIELD_EVENT_CHAIN_SECRET` only, never from the command line.
+
+A chain also breaks when nobody tampered with anything:
+- a logger set to drop the shield's events (keep it at WARNING or lower);
+- a log shipper that rewrites lines;
+- a line cut at a length limit. The OpenResty port shortens an event over 3,800 bytes before sealing it, since nginx cuts its error-log lines at 4,095. PHP-FPM cuts what its workers write to stderr at `log_limit` (1024 bytes by default), so point PHP's `error_log` at a file.
+
+**An evidence bundle.**
+
+```sh
+artex-shield evidence c-203.0.113.35 --log shield.log --log shield.log.1.gz --out evidence.zip
+```
+
+A zip of plain text files about one campaign, or one address:
+- `events.jsonl`: every event about its addresses, exactly as logged;
+- `timeline.txt`: their timeline;
+- `chain.json`: each event's chain, `seq` and hash, and each chain's verdict over the whole logs;
+- `README.txt`: the addresses, the times, and each log file's SHA-256;
+- `SHA256SUMS`.
+
+Events about other clients are left out. The hashes let anyone check that each event in the bundle is a line of the chain, and that consecutive ones follow each other. With a secret, only you can check that. It never overwrites a file, and it warns loudly when the chain is not intact.
+
+**Abuse-report drafts.**
+
+```sh
+artex-shield report c-203.0.113.35 --log shield.log --out reports/
+```
+
+For each address it asks RDAP, the registries' WHOIS over HTTPS, for the network the address is in and that network's abuse contact. First it fetches IANA's bootstrap files (`https://data.iana.org/rdap/ipv4.json` and `ipv6.json`), which say which registry holds each block. Then it asks that registry: ARIN, RIPE NCC, APNIC, LACNIC or AFRINIC. Each question carries only the address and `User-Agent: artex-shield/<version>`, and questions are a second apart (`--delay`). It follows a registry's redirect to another registry over https only, at most 5 times, never to a host written as an address, and it refuses an answer over 1 MB.
+
+It then writes into a new folder:
+- one draft per contact, holding only that network's addresses, what each did and when, and `<...>` blanks for what only you know (your site, that you did not authorize the testing, how to reach you);
+- `no-contact.txt` for addresses with no contact found, with the reason;
+- `index.txt`.
+
+**It sends nothing.** Every draft starts with lines that say so. Read each one, check it against your own logs, fill in or delete the blanks, and send it yourself if you decide to. `--no-lookup` asks no one and writes one draft with the contact left blank. Laws differ between countries: before you send abuse reports, get legal advice where you are.
+
+Turning the log on, per kind of site:
+
+- **A Python app**: `Config(event_chain=True, event_chain_secret=...)` (the secret is optional).
+- **artex-shield-proxy**: `event_chain = true` under `[shield]` (`ARTEX_SHIELD_EVENT_CHAIN`, `ARTEX_SHIELD_EVENT_CHAIN_SECRET`).
+- **WordPress**: tick "Tamper-evident log" in Settings → ARTEX Shield. Its chain has no secret, so keep the last hash. The events go to PHP's error log.
+- **Any PHP site** (`ports/php/examples/prepend.php`): `ARTEX_SHIELD_EVENT_CHAIN=1`, and `ARTEX_SHIELD_EVENT_CHAIN_SECRET` if you want one.
+- **OpenResty**: `ARTEX_SHIELD_EVENT_CHAIN=1` and `ARTEX_SHIELD_EVENT_CHAIN_SECRET` (`artex_settings.lua`; `examples/nginx.conf` passes them on with `env` lines).
+- **Node**: `eventChain: true`, `eventChainSecret`.
+- **The callback receiver**: `artex-shield callbacks serve --chain` (or `read --chain`), with the secret in `ARTEX_SHIELD_EVENT_CHAIN_SECRET`.
+
+The three commands come with the Python package (Python 3.9 or newer), and they read any port's logs.
+
+From ArtexPot's `docs/real-artex.md` (`c2ctl prove <canary>`, which leaves an evidence directory for each proof) and `docs/running.md` (where that evidence is kept), checked at the same commit (ee772737b04e). ArtexPot's proof runs code in the agent's own container. Nothing here does that: the evidence is your own log, hash-chained, and any report goes to the network's abuse contact, sent by you.
+
 ## Authorised assessments
 
 ```python
@@ -447,15 +910,28 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | Signal | Points | Repeats |
 | --- | --- | --- |
 | Canary path | 100 | every hit |
+| Decoy debug build (a download listed only in robots.txt, an HTML comment and your JS bundle) | the block score | every hit |
 | Honeytoken (a planted fake API key or password) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
+| Lure (a honeytoken planted in one place: `lure:<place>` names it) | 0, with the honeytoken's block | every hit |
+| Tripwire token (from a client's hidden field, the fake openapi.json or a decoy surface, `tripwire_secret`, off by default) in a header, cookie, query, path or the first 64 KB of the body | the block score | every hit |
+| Where the tripwire token was planted (`tripwire:form`, `tripwire:openapi`, `tripwire:admin`, `tripwire:api`, `tripwire:backup`) and, when another client sends it, whom it was made for (`tripwire:issued-to=<client>`) | 0, with the tripwire's block | every hit |
+| With `campaign_window` set (off by default), a tripwire token made for another client: the campaign it links (`campaign:<id>`, and `campaign:merged=<id>` when two merge) | 0, with the tripwire's block; every other address in the campaign is blocked too (see "Campaigns") | every hit |
+| Repository dumper: two of `/.git/`, `/.git/HEAD`, `/.git/config`, `/.git/index` and `/.git/objects/...` within `git_dumper_window` (off by default) | 100 | once per window |
 | ARTEX or scanner User-Agent, unverified assessment label | 100 | every hit |
 | Dotfile or key probe (`/.env`, `/.git/`, `/id_rsa`) | 60 | every hit |
 | Dump, backup or editor leftover by name (`db.sql`, `site-backup.zip`, `index.php.bak`) that returned 404 | 60 | every hit |
+| Pickle, joblib bundle or compiled module under `__pycache__/` that returned 404 (`artifact_probes`, off by default) | 60 | every hit |
+| AWS signature in `Authorization`, an `X-Amz-*` header (not CloudFront's, SNS's or Firehose's) or a `Host` naming an S3 endpoint (`cloud_probes`, off by default) | 60, once however many of them | every hit |
+| 8 different paths from ARTEX's API recon wordlist that returned 404 within 10 minutes | 60 | per 8 |
 | Attack payload in the URL (SQL injection, XSS, traversal, command injection, template injection, cloud metadata address) | 50 each kind | every hit |
 | JNDI lookup or callback domain in the URL or in any header, cookies included | 50 each kind | every hit |
 | Headless browser User-Agent | 40 | once per half-life |
 | Denylisted TLS fingerprint (from your edge) | 40 | once per half-life |
 | 15 different missing paths (404) in 60 s | 40 | per 15 |
+| 4 or more methods tried on one path within 5 minutes, most of them turned down (404, 405 or 501) | 40 | per path |
+| 12 different query parameter names on one path within 10 minutes that the site's own pages do not use | 40 | per path |
+| Listing of `/backup/`, `/debug/` or `/static/models/` that returned 404 (`artifact_probes`, off by default) | 40 | every hit |
+| ARTEX's opening probe: a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within 10 s | 40: soft alone, hard with any other signal | once per half-life when soft |
 | More than 240 requests in 60 s | 30 | per window |
 | TRACE, TRACK, CONNECT, DEBUG | 30 | every hit |
 | PROPFIND | 30 | once per half-life |
@@ -471,9 +947,12 @@ Two things act without points:
 | Situation | What happens |
 | --- | --- |
 | A request a web page made the browser send (see "Requests a page made the browser send") | Never scored. Refused with a 403 if the request itself carries a hard signal: a canary, a scanner User-Agent, a dotfile, a payload or an odd method. |
+| Only with `decoy_surfaces` set (off by default), in enforce mode: a client the shield is stopping asks for `/admin`, `/api/internal` or `/backup` | The decoy surface answers instead of the 403 or 429, and the event adds `surface:<name>` (see "Decoy surfaces") |
 | Only with `v6_escalate_after` set (off by default): that many blocked IPv6 /64s inside one /56, or /56s inside one /48 | The whole prefix is blocked for the first-block time, and one entry replaces them. See "IPv6 block widening" before turning it on. |
 
 Throttle at 50, block at 100. Scores halve every 10 minutes. First block lasts 1 hour and doubles per repeat, up to 24 hours. Everything is a `Config` field.
+
+An address's blocks are remembered for a week after the last one ends (`strike_memory`), even once its track has been pushed out of the table or has lapsed, so a campaign that resumes days later, as ARTEX resumes a paused or interrupted task where it left off, gets the doubled block, not a first one. After that week the next block is a first one again, and `unblock()` forgets them at once. Each process remembers up to `max_strike_memory` addresses (100,000, about 10 MB), the earliest remembered going first; PHP and OpenResty keep each in their store until it lapses.
 
 The signals that repeat once per half-life are the soft ones. Together they hold at most `soft_cap` points, 40 by default and always below the throttle score, so a headless monitor or a script polling on the second is never stopped for that alone. They still count beside hard evidence: a headless browser that also probes for `/swagger.json` is throttled.
 
@@ -482,6 +961,14 @@ A 404 counts toward enumeration once per path: polling one missing resource, rel
 A file name alone is not evidence: sites really do serve `employee-handbook.zip` and `release-notes.old`. Names that look like dumps or backups are scored only when your app answers 404, so a request for one that exists is served and costs nothing.
 
 Guessing slower than 15 paths a minute is held to an allowance: 60 newly missing paths an hour (`slow_enum_budget`, `slow_enum_window`). Each one past that scores 10, so a client that keeps guessing is throttled within a handful more and blocked if it carries on. The allowance counts the same 404s as the fast sensor, with the same exceptions.
+
+ARTEX's own API wordlist is held to much less. Its discovery gate will not let a run call a site's routes exhausted until it has tried at least 50 entries of `skills/api-recon/wordlists/api.txt`, so `signatures.py` carries a copy of that list (`ARTEX_API_WORDLIST`, with the ARTEX commit it came from). 8 different paths from it that your site answers 404 to within 10 minutes score 60, a hard signal: the client is throttled at once, and 8 more soon after block it. Pace does not matter inside the window, so a run slow enough to pass the enumeration sensors is caught all the same. The list has ordinary paths in it (`/login`, `/health`, `/docs`, `/api/v1/users`), so only 404s count: a path your site serves never does, and a person or a monitor trying a few of them is well short of 8. The root, `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt`, which crawlers fetch everywhere, are left out, and the enumeration exceptions apply. If you retired an API whose old clients still call it (`/api/v1/...` answering 404 to an outdated mobile app), put its prefix in `enum_ignore_prefixes`. `wordlist_threshold` and `wordlist_window` set the count and the time; `wordlist_threshold=0` turns it off.
+
+ARTEX's discovery gate also wants an HTTP method matrix on every route it finds: GET, POST, PUT, PATCH, DELETE and OPTIONS (`agent/discovery_gate.go`). A client that tries 4 or more of those methods (or HEAD) on one path within 5 minutes, most of them answered 404, 405 or 501, scores 40, a hard signal: one route alone does not throttle, a second soon after does, and a third blocks. A method your app answered on that path at any point in those minutes never counts as turned down, so a REST client that creates, edits and deletes an item, then finds it gone, is not trying methods; and a CORS preflight (an `OPTIONS` with `Origin` and `Access-Control-Request-Method`) is left out altogether. Methods outside the matrix (WebDAV's and the like) are not counted either. `method_matrix_threshold` sets the number of methods (0 turns it off) and `method_matrix_window` the time. An API test suite that checks which methods each route refuses is doing exactly this: run it from an address in `allow_cidrs`.
+
+Looking for hidden parameters is scored too: 12 different query parameter names sent to one path within 10 minutes, none of them names your site uses, score 40, a hard signal, so a second path throttles. The shield learns which names your site uses from the requests its own pages send, links followed, forms and its scripts' calls (`Sec-Fetch-Site: same-origin`, or with older browsers a `Referer` from the same host): each such request makes its names known for a week. A search engine crawling your filter links, which come with no Referer, sends names your visitors already sent, and they cost it nothing. Some names never count: tracking tags (`utm_*`, `fbclid`, `gclid`, `msclkid` and the like), cache-busters (`_`, `v`, `cb`, `t`, a timestamp, a hash, a version), and any request to a search page (a path such as `/search` or `/results`, or a request with `q`, `query`, `s`, `search` or `keyword`), since a search takes whatever filters its visitors pick. Page assets and paths under `enum_ignore_prefixes` are left alone. `param_guess_threshold` (from 2 to 64; 0 turns it off) and `param_guess_window` set the count and the time. A client of a private API that no page of your site calls is counted on every name it uses; under 12 per path, as most are, it costs nothing, and the prefix can go in `enum_ignore_prefixes`.
+
+ARTEX's opening probe is recognised as it is sent. When a task's goal mentions a CTF or a console, or `ARTEX_FINGERPRINT_PROBES` is set, ARTEX starts by fetching the target and then sends `HEAD` to `/login`, `/signup`, `/app` and `/docs`, with a `GET` after any 405, all inside 4 seconds (`server/target_fingerprint.go`). A page fetched and then `HEAD` on all four, in any order, within 10 seconds (`opening_probe_window`; 0 turns it off) scores 40. On its own it is a soft signal, which can never throttle: a browser does not send `HEAD`, but a link checker going through your home page's links might. With anything else against the client it is hard: ARTEX's probe sends Go's own User-Agent, a soft signal from its first request, so as ARTEX runs it the probe is throttled at its fourth `HEAD`. A link checker that sends a generic library's User-Agent (curl, python-requests, Go) and finds those four links on your home page is throttled the same way; give it an address in `allow_cidrs`.
 
 Payload patterns read the decoded path and each decoded query name and value. The `?`, `&` and `=` of the query string itself are not part of that text, so `?page=2&id=5` is four plain words. They are matched twice, the second time with SQL comments turned into spaces, so `UNION/**/SELECT` reads as `UNION SELECT`.
 
@@ -537,12 +1024,12 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 - **Signatures are the weak layer.** Every User-Agent here can be changed with one flag. The decoys and behaviour sensors are what hold against a careful operator, and a patient one running slowly, with full browser headers, avoiding guesswork, can still get through. This reduces what automated tooling finds cheaply. It does not fix vulnerabilities.
 - **`Sec-Fetch-Site` is the client's word.** A request is taken as induced, and so never scored, when its `Sec-Fetch-Site` header says `cross-site` or `same-site`, when it says `same-origin` and `Sec-Fetch-Dest` names something a page embeds, or, without those headers, when the `Referer` is from another host. Real browsers set these and a page cannot forge them, which is what protects your visitors from being blocked by a page they merely looked at. A tool can send them too. Every induced request that trips a hard signal is refused, but its address is never blocked for one, so it can keep trying payloads until one gets past the signatures, where a client that does not pretend is blocked after one or two. It can also guess paths and send volume without its address being scored: the 404, recon, slow-guessing and flood sensors do not see it. `score_induced=True` closes that gap and reopens the other one.
 - **A link someone is talked into opening** is not induced as far as the browser can tell if it is pasted or opened from a mail client (`Sec-Fetch-Site: none`), so a canary link sent by e-mail still blocks the person who opens it.
-- **About 60 guessed paths an hour per address are still free**, and 14 a minute until that allowance is spent. Guessing values of one query parameter (`/item?id=1`, `?id=2`) is not counted at all, because the path is the same.
+- **About 60 guessed paths an hour per address are still free**, and 14 a minute until that allowance is spent; from ARTEX's own wordlist, 7 every 10 minutes. Trying methods is free up to 3 on a path, or 4 spread over more than 5 minutes; guessing parameter names, 11 on a path every 10 minutes, and any number from a client that claims, by its headers, to be a page of the site. Guessing values of one query parameter (`/item?id=1`, `?id=2`) is not counted at all, because the path is the same.
 - **Payload patterns are a net, not a parser.** A bare `;id` or `|id` is not scored, because it reads the same as a list. Injection sent only in a `Referer`, cookie or other header is not scored, apart from JNDI lookups and callback domains. Encodings a pattern does not expect get through. To let search text through, some payload forms are not scored: a bare `<script>` tag with no code, a lone `<svg>` or `<iframe>`, a number left dangling after `OR` (`' or 1`), `UNION SELECT` after a plain word with a one-word list (`x union select a`), and two levels of `../` to a file with no server-side extension. And a search that is itself a payload (`sleep(5)`, `{{7*7}}`, `' or 1=1--`) still scores.
 - **The client check is a speed bump, not a lock.** Anyone who reads this README can call `/_artex/check?f=0` and get a clean cookie, and a stealth plugin can hide `navigator.webdriver` (ARTEX ships none today). It catches clients that do not know it is there, and only ever as soft evidence.
-- **Request bodies are inspected only for honeytokens**, and only their first 64 KB; attack payloads in a body are not scored. Nor are messages on an open WebSocket inspected, by the middleware or the proxy, and nmap port scans never reach a web app at all. Keep your firewall and, if you have one, your WAF.
+- **Request bodies are inspected only for honeytokens**, and only their first 64 KB; attack payloads in a body are not scored. Nor are messages on an open WebSocket inspected, by the middleware or the proxy, and nmap port scans never reach a web app at all. Keep your firewall and, if you have one, your WAF. [docs/port-scans.md](docs/port-scans.md) has an optional firewall snippet that logs and drops the SYNs raw-packet scanners build, on the ports your site does not use.
 - **An exposed dump that really exists is served.** The shield cannot tell `db-backup.sql` from `employee-handbook.zip` until the app answers, so it waits for the 404.
-- **Memory, and forgetting.** Each process tracks up to `max_tracks` clients (50,000), forgetting the least recently seen first. A track takes about 0.8 KB after one request and at most about 7 KB, so 40 to 350 MB in all. Someone with fresh addresses to spare (a /48 holds 65,536 /64s) can fill the table, and the clients pushed out lose their scores and the count of past blocks that lengthens the next one. Blocks are kept apart (`max_blocks`) and stay. Lower `max_tracks` for a tighter bound.
+- **Memory, and forgetting.** Each process tracks up to `max_tracks` clients (50,000), forgetting the least recently seen first. A track takes about 0.8 KB after one request and at most about 7 KB, so 40 to 350 MB in all. Someone with fresh addresses to spare (a /48 holds 65,536 /64s) can fill the table, and the clients pushed out lose their scores; their past blocks, which lengthen the next one, are kept apart for `strike_memory` (up to `max_strike_memory` addresses). Blocks are kept apart (`max_blocks`) and stay. Lower `max_tracks` for a tighter bound.
 - **Shared addresses.** Blocking an address also blocks everyone behind the same NAT, VPN or campus network. IPv6 block widening, if you turn it on, covers more: a /56 can be one household or, with some providers, hundreds of customers. This is why blocks expire and why `monitor` is the default mode.
 - **The Python middleware and the Node port keep scores per process.** With several workers each keeps its own scores, so thresholds are effectively multiplied, and a block made by one worker is enforced by the others only at the edge, through the shared deny file. Run one worker, enforce the file in nginx, or use an option that shares state: the WordPress plugin, the PHP prepend and OpenResty keep one set of scores and blocks for every worker. `artex-shield-proxy` is a single process, so it keeps one set of scores.
 - **Search engines.** Crawlers that honour `robots.txt` will not touch canaries. Verified-bot checks by reverse DNS are not included; add crawler ranges to `allow_cidrs` if you see them scored. A crawler working through many dead links will also run into the hourly allowance.
@@ -553,16 +1040,24 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 src/artex_shield/
   core.py         Config, Shield: tracking, sensors, fire control
   signatures.py   patterns for ARTEX and its toolchain
-  decoys.py       canaries, credential honeytokens, and snippets to plant them
+  decoys.py       canaries, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the fake
+                  openapi.json, the decoy surfaces, callback names, and snippets to plant them
+  callbacks.py    the callback receiver and the DNS query-log reader
+  timeline.py     each client's history and the campaigns, read back from the event logs
+  chain.py        the tamper-evident event log: each line names the hash of the one before
+  evidence.py     verify-log, and the evidence bundle
+  report.py       abuse-report drafts, from RDAP lookups; sends nothing
+  cli.py          artex-shield, the command that runs them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy
   util.py         address and decoding helpers
   client_check.py the optional client-side check: script, signed cookie
-tests/            235 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
-examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, and a campaign simulation
+tests/            615 tests, including every case in spec/vectors.json, run directly and through the proxy, and the READMEs' setup steps
+examples/         Flask, FastAPI, nginx, WordPress in Docker, a proxy config and benchmark, a campaign simulation, and firewall rules for port scans
 spec/             vectors.json, patterns.json and SPEC.md: the cases, patterns and rules every port is checked against
 ports/node/       the Node.js / Express port
 ports/php/        the WordPress plugin and PHP port
 ports/openresty/  the nginx edge module for OpenResty
+docs/             port-scans.md: the optional firewall snippet for raw-packet port scans
 Dockerfile        the proxy's image
 ```

@@ -25,10 +25,10 @@ putenv("ARTEX_TEST_OPTIONS=$optionsFile");
 putenv("ARTEX_TEST_CONTENT=$content");
 
 /** Settings for the next requests, and a clean slate of scores and blocks. */
-function site(array $settings = []): void
+function site(array $settings = [], array $options = []): void
 {
     global $optionsFile, $content;
-    file_put_contents($optionsFile, json_encode(['artex_shield_settings' => $settings + ['secret' => SECRET]]));
+    file_put_contents($optionsFile, json_encode(['artex_shield_settings' => $settings + ['secret' => SECRET]] + $options));
     exec('rm -rf ' . escapeshellarg("$content/artex-shield-data"));
 }
 
@@ -46,9 +46,11 @@ function http(string $method, string $path, array $headers = BROWSER, string $bo
 {
     global $port;
     $sock = stream_socket_client("tcp://127.0.0.1:$port", $errno, $error, 5);
-    $head = "$method $path HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\n";
+    $head = "$method $path HTTP/1.1\r\nHost: " . ($headers['Host'] ?? 'shop.example') . "\r\nConnection: close\r\n";
     foreach ($headers as $k => $v) {
-        $head .= "$k: $v\r\n";
+        if ($k !== 'Host') {
+            $head .= "$k: $v\r\n";
+        }
     }
     if ($chunked) {
         $head .= "Transfer-Encoding: chunked\r\n";
@@ -117,12 +119,188 @@ check('the decoys are planted, and a canary blocks', function () {
         truthy(str_contains($page, $planted), $planted);
     }
     same(403, http('GET', $m[1])[0]);
+    // The decoy debug build: in robots.txt, a comment and the script, and fetching it blocks.
+    truthy(preg_match('~Disallow: (/downloads/agent-[0-9.]+-win64-debug-[0-9a-f]{8}\.zip)~', $robots, $b) === 1,
+        $robots);
+    truthy(str_contains($page, \ArtexShield\Decoys::debugBuildHtml($b[1])), 'the HTML comment');
+    truthy(str_contains($page, "var __debugBuild = \"{$b[1]}\";"), 'the script constant');
+    site(['mode' => 'enforce']);
+    same(403, http('GET', $b[1])[0]);
 });
 
 check('decoys off plants nothing', function () {
     site(['decoys' => false]);
     [, , $page] = http('GET', '/');
     truthy(!str_contains($page, '__stagingConfig') && !str_contains($page, 'nofollow'), $page);
+});
+
+check('lures are off unless turned on; on, each place has its own and the event names it', function () use ($content) {
+    site(['mode' => 'enforce']);
+    [, , $robots] = http('GET', '/robots.txt');
+    [, , $page] = http('GET', '/');
+    truthy(!str_contains($robots, 'Staging mirror') && !str_contains($page, '__opsConfig'), 'off by default');
+    same(404, http('GET', '/config/production.yml')[0]);
+    $lures = ArtexShield\Decoys::lures(SECRET);
+    same(200, http('POST', '/wp-login.php', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'],
+        http_build_query(['log' => 'x', 'pwd' => $lures['robots-txt']['password']]))[0]);   // not watched while off
+
+    site(['mode' => 'enforce', 'lures' => true]);
+    [, , $robots] = http('GET', '/robots.txt');
+    truthy(str_contains($robots, ArtexShield\Decoys::lureRobots($lures)) && str_contains($robots, "Disallow: /wp-admin/\n"), $robots);
+    [, , $page] = http('GET', '/');
+    truthy(str_contains($page, ArtexShield\Decoys::lureHtml($lures)), 'the comment');
+    truthy(str_contains($page, ArtexShield\Decoys::lureJs($lures, '__opsConfig')), 'the script');
+    [$status, $headers, $yml] = http('GET', '/config/production.yml');
+    same([200, ['text/plain; charset=utf-8'], ArtexShield\Decoys::lureConfig($lures)], [$status, $headers['content-type'], $yml]);
+    same([200, ''], array_values(array_intersect_key(http('HEAD', '/config/production.yml'), [0 => 1, 2 => 1])));
+    same(404, http('POST', '/config/production.yml', BROWSER, 'x')[0]);              // served to GET and HEAD only
+    foreach (['robots-txt' => 'pwd', 'fake-config' => 'pwd', 'js-bundle' => 'key', 'html-comment' => 'key'] as $place => $field) {
+        site(['mode' => 'enforce', 'lures' => true]);
+        $value = $field === 'pwd' ? $lures[$place]['password'] : $lures[$place]['api_key'];
+        [$status, , $body] = http('POST', '/wp-login.php', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'],
+            http_build_query(['log' => $lures[$place]['user'], $field => $value]));
+        same(403, $status, $body);
+        $log = implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+        truthy(str_contains($log, '"lure:' . $place . '"'), "the event names $place");
+    }
+});
+
+check('repository dumpers and the decoy .git/ are off unless turned on; on, a dumper takes the decoy home', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    site(['mode' => 'enforce']);
+    [$status, , $body] = http('GET', '/.git/HEAD');
+    truthy($status !== 200 && !str_contains($body, 'refs/heads'), "off by default: $status");
+    truthy(!str_contains($log(), 'git-dumper'), 'and nothing named git-dumper');
+
+    site(['mode' => 'enforce', 'git_dumper' => true, 'git_decoy' => true]);
+    $decoy = ArtexShield\Decoys::gitDecoy(SECRET);
+    $object = array_keys($decoy['files'])[0];
+    // git-dumper's order: HEAD, the directory (blocked here), then the rest, all from the decoy, never the site.
+    foreach (['HEAD' => 200, '' => 404, 'config' => 200, 'index' => 200, $object => 200, 'info/refs' => 404] as $rel => $want) {
+        [$status, $headers, $body] = http('GET', "/.git/$rel");
+        same([$want, $want === 200 ? $decoy['files'][$rel] : "Not found\n"], [$status, $body], "/.git/$rel");
+        same([false, ['no-store']], [isset($headers['retry-after']), $headers['cache-control'] ?? null], "/.git/$rel");
+    }
+    same([200, ''], array_values(array_intersect_key(http('HEAD', '/.git/config'), [0 => 1, 2 => 1])));
+    same([405, ['GET, HEAD']], [($r = http('POST', '/.git/config', BROWSER, 'x'))[0], $r[1]['allow'] ?? null]);
+    same(403, http('GET', '/')[0], 'the dumper is blocked from the site');
+    truthy(str_contains($log(), '"behavior:git-dumper"'), 'the event names git-dumper');
+
+    site(['mode' => 'enforce', 'git_decoy' => true]);         // the git-config lure, presented: blocked, and named
+    $lure = $decoy['lures']['git-config'];
+    same(403, http('POST', '/wp-login.php', BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'],
+        http_build_query(['log' => $lure['user'], 'pwd' => $lure['password']]))[0]);
+    truthy(str_contains($log(), '"lure:git-config"'), 'the event says where it was harvested');
+});
+
+check('artifact probes are off unless turned on; on, a hunt for pickles is stopped, except where the site serves them', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    site(['mode' => 'enforce']);
+    foreach (['/backup/', '/backup/session_store.pkl', '/static/models/', '/app/__pycache__/views.cpython-312.pyc'] as $path) {
+        same(404, http('GET', $path)[0], $path);
+    }
+    same(200, http('GET', '/')[0], 'off by default');
+    site(['mode' => 'enforce', 'artifacts' => true, 'artifact_ignore_prefixes' => ['/static/models']]);
+    same(404, http('GET', '/static/models/churn_model.joblib')[0]);           // where the site serves them: never counted
+    same(200, http('GET', '/')[0]);
+    same(404, http('GET', '/backup/session_store.pkl')[0]);                     // 60
+    same(429, http('GET', '/')[0]);
+    truthy(str_contains($log(), '"recon:serialized-artifact"'), 'the event names it');
+    site(['mode' => 'enforce', 'artifacts' => true]);                           // a fresh start
+    same(404, http('GET', '/backup/')[0]);                                      // 40
+    same(404, http('GET', '/debug/')[0]);                                       // 40, and 25 as a recon path
+    same(403, http('GET', '/')[0]);
+    truthy(str_contains($log(), '"recon:artifact-listing"'), 'the event names it');
+});
+
+check("cloud probes are off unless turned on; on, an S3 client is stopped, except where the site takes it and at its own address", function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    // What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+    $s3 = ['User-Agent' => 'Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36',
+        'Authorization' => 'AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, '
+            . 'SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=' . str_repeat('5d', 32),
+        'X-Amz-Date' => '20261204T101500Z',
+        'X-Amz-Content-SHA256' => 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'];
+    site(['mode' => 'enforce']);
+    same(200, http('GET', '/', ['Host' => 'backups.s3.example.org'] + $s3)[0], 'off by default');
+    site(['mode' => 'enforce', 'cloud' => true, 'cloud_ignore_prefixes' => ['/echo'], 'cloud_ignore_hosts' => ['s3.media.example']]);
+    same(200, http('GET', '/', BROWSER + ['X-Amz-Cf-Id' => 'f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u=='])[0],
+        "CloudFront's own header never counts");
+    same(200, http('POST', '/echo', $s3)[0], 'a path where the site takes such requests');
+    same(200, http('GET', '/', ['Host' => 'files.s3.media.example'] + BROWSER)[0], 'a host the site serves');
+    same(429, http('GET', '/', ['Host' => 'backups.s3.example.org'] + $s3)[0]);      // 60, however many signs
+    same(429, http('GET', '/')[0]);
+    $logged = $log();
+    foreach (['cloud:aws-signature', 'cloud:amz-header', 'cloud:s3-host'] as $label) {
+        truthy(str_contains($logged, "\"$label\""), "the event names $label");
+    }
+    truthy(!str_contains($logged, 'AKIAEXAMPLEKEY000001'), 'the access key ID is not logged');
+    // A site whose own address looks like an S3 endpoint: every visitor sends it.
+    site(['mode' => 'enforce', 'cloud' => true], ['home' => 'https://s3.shop.example', 'siteurl' => 'https://wp.s3.shop.example']);
+    same(200, http('GET', '/', ['Host' => 'S3.shop.example'] + BROWSER)[0], "the site's own address never counts");
+    same(200, http('GET', '/wp-login.php', ['Host' => 'wp.s3.shop.example'] + BROWSER)[0], 'nor does the WordPress address');
+    same(429, http('GET', '/', ['Host' => 's3.example.org'] + BROWSER)[0], 'another one does');
+});
+
+check("the tripwire is off unless turned on; on, wp-login.php's forms carry a field of the visitor's own, and it blocks", function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    site(['mode' => 'enforce', 'tripwire_openapi_paths' => ['/openapi.json']]);
+    truthy(!str_contains(http('GET', '/wp-login.php')[2], 'type="hidden"'), 'off by default: no field');
+    same(404, http('GET', '/openapi.json')[0], 'and no openapi.json, even with paths set');
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json']]);
+    $wire = hash_hmac('sha256', 'tripwire', SECRET);
+    foreach (['', '?action=register', '?action=lostpassword'] as $query) {
+        [$status, $headers, $page] = http('GET', "/wp-login.php$query");
+        truthy(preg_match('~<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>\n'
+            . '<input type="submit"~', $page, $m) === 1, "/wp-login.php$query: $page");
+        same(['form', '127.0.0.1'], [ArtexShield\Decoys::readTripwire($wire, $m[1])['place'] ?? null,
+            ArtexShield\Decoys::readTripwire($wire, $m[1])['client'] ?? null]);
+    }
+    [, , $page] = http('GET', '/my-account');                  // a theme's own form, with the plugin's action in it
+    truthy(str_contains($page, '<form id="account"><input type="hidden" name="__state" value="'), $page);
+    same(200, http('POST', '/wp-login.php', $post, 'log=ann&pwd=hunter2&wp-submit=Log+In')[0], 'a browser leaves the field out');
+    same(403, http('POST', '/wp-login.php', $post, "log=ann&pwd=x&__state=$m[1]&wp-submit=Log+In")[0], 'an agent sends it back');
+    same(403, http('GET', '/')[0], 'and stays blocked');
+    truthy(str_contains($log(), '"decoy:tripwire-body"') && str_contains($log(), '"tripwire:form"'), 'the event names the form');
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json']]);    // a fresh start
+    [$status, $headers, $json] = http('GET', '/openapi.json');
+    same([200, ['application/json'], ['no-store']], [$status, $headers['content-type'] ?? null, $headers['cache-control'] ?? null]);
+    truthy(preg_match('~"svc_([0-9a-f]{44})"~', $json, $key) === 1, $json);
+    same(200, http('GET', '/')[0], 'fetching it is not counted');
+    same(403, http('GET', '/wp-json/wp/v2/users', BROWSER + ['Authorization' => "Bearer svc_$key[1]"])[0], 'its key is');
+    truthy(str_contains($log(), '"decoy:tripwire-header"') && str_contains($log(), '"tripwire:openapi"'), 'the event names it');
+});
+
+check('decoy surfaces are off unless turned on; on, a stopped client explores a fake console, API and backups', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
+    site(['mode' => 'enforce']);
+    same(403, http('GET', '/', SCANNER)[0]);
+    same(403, http('GET', '/backup/')[0], 'off by default: the 403');
+    site(['mode' => 'enforce', 'decoy_surfaces' => true]);
+    same(404, http('GET', '/backup/')[0], 'a visitor who is not stopped gets the site');
+    same(403, http('GET', '/', SCANNER)[0]);
+    [$status, $headers] = http('GET', '/backup');
+    same([301, ['/backup/']], [$status, $headers['location'] ?? null]);
+    [$status, , $listing] = http('GET', '/backup/');
+    same(200, $status);
+    truthy(str_contains($listing, '<a href="app.env.bak">app.env.bak</a>'), $listing);
+    [$status, $headers, $env] = http('GET', '/backup/app.env.bak');
+    same([200, ['text/plain; charset=utf-8']], [$status, $headers['content-type'] ?? null]);
+    truthy(preg_match('~BREAKGLASS_PASSWORD=([0-9a-f]{44})~', $env, $m) === 1, $env);
+    $wire = ArtexShield\Decoys::readTripwire(hash_hmac('sha256', 'tripwire', SECRET), $m[1]);
+    same(['backup', '127.0.0.1'], [$wire['place'] ?? null, $wire['client'] ?? null]);
+    [$status, $headers] = http('POST', '/admin/login', $post, "username=ops-breakglass&password={$m[1]}");
+    same([303, ['/admin/']], [$status, $headers['location'] ?? null]);
+    $cookie = explode(';', $headers['set-cookie'][0] ?? '')[0];
+    [$status, $headers, $page] = http('GET', '/admin/', BROWSER + ['Cookie' => $cookie]);
+    same([200, ["default-src 'none'; form-action 'self'; frame-ancestors 'none'"]],
+        [$status, $headers['content-security-policy'] ?? null]);
+    truthy(str_contains($page, 'Signed in as ops-breakglass.'), $page);
+    same(303, http('POST', '/admin/users', $post + ['Cookie' => $cookie], 'username=backdoor&role=admin')[0]);
+    truthy(str_contains($log(), 'username=backdoor&role=admin'), 'what it did in the console is logged');
+    same([401, ''], array_values(array_intersect_key(http('HEAD', '/api/internal/users'), [0 => 1, 2 => 1])));
 });
 
 check('a login with a planted password is blocked before the site', function () {
@@ -186,6 +364,70 @@ check('a broken setting leaves the site up', function () {
     same(200, http('GET', '/', SCANNER)[0]);
 });
 
+check('callback names: off without a callback domain; with one, the decoy configs name hosts of the visitor\'s own', function () {
+    $wires = hash_hmac('sha256', 'tripwire', SECRET);
+    site(['mode' => 'enforce', 'decoy_surfaces' => true]);
+    same(403, http('GET', '/', SCANNER)[0]);
+    $env = http('GET', '/backup/app.env.bak')[2];
+    truthy(!str_contains($env, 'DEPLOY_WEBHOOK_URL') && !str_contains($env, 'REPLICA'), $env);
+    site(['mode' => 'enforce', 'decoy_surfaces' => true, 'tripwire_openapi_paths' => ['/openapi.json'],
+        'callback_domain' => 'cb.example.net']);
+    same(404, http('GET', '/openapi.json')[0], 'the openapi.json is the tripwire\'s: off with it');
+    same(403, http('GET', '/', SCANNER)[0]);
+    $env = http('GET', '/backup/app.env.bak')[2];
+    truthy(preg_match('~^DEPLOY_WEBHOOK_URL=https://([0-9a-f]{44})\.cb\.example\.net/hooks/deploy$~m', $env, $m) === 1, $env);
+    $wire = ArtexShield\Decoys::readTripwire($wires, $m[1]);
+    same(['backup', '127.0.0.1'], [$wire['place'] ?? null, $wire['client'] ?? null]);
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json'],
+        'callback_domain' => 'cb.example.net']);
+    $doc = json_decode(http('GET', '/openapi.json')[2], true);
+    truthy(preg_match('~^https://([0-9a-f]{44})\.cb\.example\.net/api/internal$~', $doc['servers'][1]['url'] ?? '', $m) === 1,
+        json_encode($doc['servers'] ?? null));
+    same('openapi', ArtexShield\Decoys::readTripwire($wires, $m[1])['place'] ?? null);
+});
+
+check('campaigns: off unless turned on with the tripwire; on, a token sent back from another address blocks both', function () {
+    $other = ArtexShield\Decoys::tripwireToken(hash_hmac('sha256', 'tripwire', SECRET), 'form', '198.51.100.150', time());
+    $replay = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded', 'X-Forwarded-For' => '203.0.113.151'];
+    $reader = BROWSER + ['X-Forwarded-For' => '198.51.100.150'];
+    site(['mode' => 'enforce', 'tripwire' => true, 'trusted_proxies' => ['127.0.0.1/32']]);
+    same(403, http('POST', '/wp-login.php', $replay, "log=a&__state=$other")[0], 'the replay is blocked');
+    same(200, http('GET', '/', $reader)[0], 'off: the address it was given to is not');
+    site(['mode' => 'enforce', 'tripwire' => true, 'campaigns' => true, 'trusted_proxies' => ['127.0.0.1/32']]);
+    same(403, http('POST', '/wp-login.php', $replay, "log=a&__state=$other")[0]);
+    same(403, http('GET', '/', $reader)[0], 'on: that address is blocked too');
+});
+
+check('a tamper-evident log: off unless turned on; on, each event line names the hash of the one before', function () {
+    global $tmp;
+    $lines = function (callable $make) use ($tmp): array {
+        clearstatcache();
+        $from = filesize("$tmp/server.log");
+        $make();
+        clearstatcache();
+        $text = (string) file_get_contents("$tmp/server.log", false, null, $from);
+        preg_match_all('~artex-shield: (\{.*\})$~m', $text, $m);
+        return $m[1];
+    };
+    $scan = function (): void {
+        foreach (['203.0.113.161', '203.0.113.162', '198.51.100.163'] as $addr) {
+            same(403, http('GET', '/', SCANNER + ['X-Forwarded-For' => $addr])[0]);
+        }
+    };
+    site(['mode' => 'enforce', 'trusted_proxies' => ['127.0.0.1/32']]);
+    $plain = $lines($scan);
+    same([3, false], [count($plain), isset(json_decode($plain[0], true)['chain'])]);
+    site(['mode' => 'enforce', 'trusted_proxies' => ['127.0.0.1/32'], 'event_chain' => true]);
+    $chained = $lines($scan);
+    same(3, count($chained));
+    $prev = ArtexShield\Chain::ZERO;
+    foreach ($chained as $k => $line) {                                    // each request is a worker of its own
+        $e = json_decode($line, true);
+        same([$k, $prev, json_decode($chained[0], true)['chain']], [$e['seq'], $e['prev'], $e['chain']]);
+        $prev = ArtexShield\Chain::link($line);
+    }
+});
+
 // ---- settings, in the CLI ----------------------------------------------------------
 require __DIR__ . '/wp/stubs.php';
 require dirname(__DIR__) . '/artex-shield/artex-shield.php';
@@ -195,16 +437,31 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     $GLOBALS['__settings_errors'] = [];
     $out = ArtexShield\WordPress\Admin::sanitize(['mode' => 'enforce', 'secret' => 'short', 'decoys' => '1',
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
-        'exempt_paths' => "/healthz\n/status/", 'store' => 'files']);
+        'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
+        'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
+        'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
+        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'event_chain' => '1']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
     same(['192.0.2.0/24', '2001:db8::/32'], $out['allow_cidrs']);
     same(['/healthz', '/status'], $out['exempt_paths']);
-    same([true, false, false], [$out['decoys'], $out['honeytokens'], $out['client_check']]);
+    same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
+    same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
+    same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
+    same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
+    same('cb.example.net', $out['callback_domain']);
+    same([true, false, false, false, false, false, true, true, true, true, true], [$out['decoys'], $out['honeytokens'],
+        $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'],
+        $out['decoy_surfaces'], $out['campaigns'], $out['event_chain']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
-    $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'store' => 'redis']);
-    same(['monitor', [], 'auto'], [$bad['mode'], $bad['exempt_paths'], $bad['store']]);
+    $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
+        'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',
+        'cloud_ignore_hosts' => "s3.example.org\nhttps://s3.example.org/", 'store' => 'redis',
+        'callback_domain' => 'https://cb.example.net/']);
+    same(['monitor', [], [], [], [], [], 'auto', ''], [$bad['mode'], $bad['exempt_paths'], $bad['artifact_ignore_prefixes'],
+        $bad['tripwire_openapi_paths'], $bad['cloud_ignore_prefixes'], $bad['cloud_ignore_hosts'], $bad['store'],
+        $bad['callback_domain']]);
     $GLOBALS['__settings_errors'] = [];
     ArtexShield\WordPress\Admin::sanitize(['secret' => SECRET, 'allow_cidrs' => '<img src=x onerror=alert(1)>']);
     same([['allow_cidrs', 'Allowlist: not a network: &lt;img src=x onerror=alert(1)&gt;. Not changed.']],

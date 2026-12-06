@@ -1,11 +1,13 @@
 """Write spec/vectors.json from the Python test suite.
 
-Runs the detection tests (tests/test_shield.py, test_client_check.py and
-test_honeytokens.py) with Shield instrumented, and records every decision they
-make: each test's shield becomes one case (its config, then every request,
-status fed back, client check call, unblock and blocklist check, in order,
-with the outcome). The canary and honeytoken derivations and the client check
-script are written out too. Long runs of near-identical requests
+Runs the detection tests (tests/test_shield.py, test_client_check.py,
+test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
+test_decoy_surfaces.py, test_callbacks.py and test_campaigns.py) with Shield instrumented, and records every decision
+they make: each test's shield becomes one case (its config, then every
+request, status fed back, client check call, unblock and blocklist check, in
+order, with the outcome, and the answer of a decoy surface or the fake
+openapi.json when the test asked for it with the whole request). The canary and honeytoken derivations and the client check script are
+written out too. Long runs of near-identical requests
 are folded into repeat blocks, and the result is checked by replaying it
 through the Python shield (tests/test_vectors.py) before it is written.
 
@@ -36,8 +38,13 @@ from typing import Any, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tests")]
 
-from artex_shield import Config, Shield, make_canaries, make_honeytokens  # noqa: E402
+from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, callback_domain, debug_build_html,  # noqa: E402
+                          debug_build_js, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
+                          make_debug_build, make_git_decoy, make_honeytokens, make_lures, read_tripwire,
+                          robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 from artex_shield import client_check, signatures  # noqa: E402
+from artex_shield.chain import ZERO, Chain, link  # noqa: E402
+from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac  # noqa: E402
 
 T0 = 1_800_000_000.0
 OUT = os.path.join(ROOT, "spec", "vectors.json")
@@ -45,18 +52,22 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
-MODULES = ("test_shield", "test_client_check", "test_honeytokens")
+MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
+           "test_decoy_surfaces", "test_callbacks", "test_campaigns")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
               "test_canaries_match_what_artex_harvests", "test_helpers", "test_parsing_a_huge_cookie_header_is_quick",
-              "test_checking_a_large_request_is_quick", "test_tag"}
+              "test_checking_a_large_request_is_quick", "test_tag",
+              "test_known_names_are_capped",     # the reference's bounds; ports may bound that memory their own way
+              "test_strike_memory_is_capped", "test_the_adapters_read_the_body_for_lures_alone"}
 # Config fields that are wiring, not behaviour.
-NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks"}
+NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks",
+            "max_strike_memory"}
 
 state: Dict[str, Any] = {"test": None, "cases": [], "client_ip": [], "config_errors": [], "routes": []}
 _orig = {name: getattr(Shield, name) for name in ("__init__", "check", "observe", "client_ip", "blocklist", "unblock",
-                                                  "client_check_reply", "client_check_route")}
+                                                  "client_check_reply", "client_check_route", "decoy_reply")}
 _orig_post_init = Config.__post_init__
 
 
@@ -76,6 +87,10 @@ def _config(cfg: Config) -> Dict[str, Any]:
             value = [{"reference": e.reference, "cidrs": list(e.cidrs), "start": _time(e.start.timestamp()),
                       "end": _time(e.end.timestamp())} for e in value]
             base = []
+        if f.name == "honeytokens":                 # lure values join them in Config; a port does that itself
+            value = _plain_honeytokens(value, cfg.lure_tokens)
+        if f.name == "lure_tokens":                 # and the decoy repository's lures join these
+            value = _given_lures(value, cfg.git_decoy_secret)
         if isinstance(value, (tuple, set, frozenset)):
             value = sorted(value) if isinstance(value, (set, frozenset)) else list(value)
             base = list(base) if isinstance(base, (tuple, list)) else base
@@ -84,10 +99,26 @@ def _config(cfg: Config) -> Dict[str, Any]:
     return out
 
 
+def _given_lures(lures: Any, git_secret: Any) -> Any:
+    """lure_tokens without the ones Config added from git_decoy_secret."""
+    if isinstance(lures, dict) and git_secret and isinstance(git_secret, str):
+        derived = lure_tokens(make_lures(git_secret, GIT_DECOY_PLACES))
+        return {k: v for k, v in lures.items() if derived.get(k) != v}
+    return lures
+
+
+def _plain_honeytokens(tokens: Any, lures: Any) -> Any:
+    if isinstance(lures, dict) and isinstance(tokens, (tuple, list)):
+        return tuple(t for t in tokens if t not in lures)
+    return tokens
+
+
 def _decision(d) -> Dict[str, Any]:
     out = {"action": d.action, "hits": sorted(d.hits), "score": _number(d.score)}
     if d.action == "throttle":
         out["retry_after"] = d.retry_after
+    if d.decoy:
+        out["decoy"] = d.decoy
     return out
 
 
@@ -131,11 +162,14 @@ def _check(self, ip, method, path, query="", headers=None, body=None):
             request["headers"] = dict(headers)
         if body:
             request.update(_body(body))
-        rec["steps"].append({"at": _time(at), "request": request, "expect": _decision(d)})
+        expect = _decision(d)
+        if d.method != method.upper():         # a CORS preflight, or a method the matrix does not count
+            expect["method"] = d.method
+        rec["steps"].append({"at": _time(at), "request": request, "expect": expect})
     return d
 
 
-def _observe(self, ip, path, status, induced=False, content_type=""):
+def _observe(self, ip, path, status, induced=False, content_type="", method=""):
     rec = _recording(self)
     if rec is not None:
         step = {"at": _at(self), "observe": {"ip": ip, "path": path, "status": status}}
@@ -143,8 +177,10 @@ def _observe(self, ip, path, status, induced=False, content_type=""):
             step["observe"]["induced"] = True
         if content_type:
             step["observe"]["content_type"] = content_type
+        if method:
+            step["observe"]["method"] = method
         rec["steps"].append(step)
-    return _orig["observe"](self, ip, path, status, induced, content_type)
+    return _orig["observe"](self, ip, path, status, induced, content_type, method)
 
 
 def _client_check_reply(self, ip, query, headers=None, secure=False):
@@ -159,6 +195,22 @@ def _client_check_reply(self, ip, query, headers=None, secure=False):
         rec["steps"].append({"at": _time(at), "client_check": call,
                              "expect": {"status": status, "headers": [list(h) for h in hdrs]}})
     return status, hdrs, body
+
+
+def _decoy_reply(self, method, path, ip="", query="", headers=None, body=None):
+    """The answer of a decoy surface or the fake openapi.json, kept with the
+    request it answers: what they send is part of what every port must
+    match, byte for byte. Only an answer asked for at the same instant,
+    about the request just checked, with the whole request, is kept."""
+    rec, at = _recording(self), self.clock()
+    out = _orig["decoy_reply"](self, method, path, ip, query, headers, body)
+    last = rec["steps"][-1] if rec is not None and rec["steps"] else {}
+    asked = {"ip": ip, "method": method, "path": path, **({"query": query} if query else {}),
+             **({"headers": dict(headers)} if headers else {}), **(_body(body) if body else {})}
+    if (last.get("request") == asked and last["at"] == _time(at)
+            and last["expect"].get("decoy") in SURFACES + ("openapi",) and "reply" not in last["expect"]):
+        last["expect"]["reply"] = {"status": out[0], "headers": [list(h) for h in out[1]], "body": out[2].decode()}
+    return out
 
 
 def _client_check_route(self, path):
@@ -206,10 +258,13 @@ def _post_init(self):
         if state["test"]:
             fields = {f.name: getattr(self, f.name) for f in dataclasses.fields(Config)}
             default = {f.name: getattr(Config(), f.name) for f in dataclasses.fields(Config)}
+            fields["honeytokens"] = _plain_honeytokens(fields["honeytokens"], fields["lure_tokens"])
+            fields["lure_tokens"] = _given_lures(fields["lure_tokens"], fields["git_decoy_secret"])
             given = {k: (list(v) if isinstance(v, tuple) else v) for k, v in fields.items()
                      if k not in NOT_SPEC and v != default[k] and not (k == "soft_cap" and v is None)}
             entry = {"config": given, "error": str(e)}
-            if entry not in state["config_errors"]:
+            # A refusal of a setting the vectors leave out (a resource bound) is the reference's own.
+            if given and entry not in state["config_errors"]:
                 state["config_errors"].append(entry)
         raise
 
@@ -221,8 +276,8 @@ _TOKEN = re.compile(r"\d+")
 def _shape(step: Dict[str, Any]) -> str:
     """The step with its time removed and every number replaced, for grouping.
     Only requests and observes fold; anything else gets a shape of its own."""
-    if "request" not in step and "observe" not in step:
-        return f"#{id(step)}"
+    if "request" not in step and "observe" not in step or "reply" in (step.get("expect") or {}):
+        return f"#{id(step)}"                   # a decoy surface's answer is kept whole, step by step
     body = {k: v for k, v in step.items() if k not in ("at", "expect")}
     return _TOKEN.sub("#", json.dumps(body, sort_keys=True))
 
@@ -308,7 +363,8 @@ def _fold(steps: List[Dict[str, Any]], min_run: int = 12, widths=(1, 2, 3, 4)) -
                      "expect": []}
             for g in groups:
                 full = [st.get("expect") for st in g]
-                outcome = [None if e is None else {"action": e["action"], "hits": e["hits"]} for e in full]
+                outcome = [None if e is None else {"action": e["action"], "hits": e["hits"],
+                                                   **({"decoy": e["decoy"]} if "decoy" in e else {})} for e in full]
                 if block["expect"] and block["expect"][-1]["each"] == outcome:
                     block["expect"][-1]["times"] += 1
                     block["expect"][-1]["last"] = full
@@ -367,13 +423,39 @@ def patterns() -> Dict[str, Any]:
         "sensitive_paths": src(sig.SENSITIVE_PATHS),
         "missing_sensitive": src(sig.MISSING_SENSITIVE),
         "recon_paths": src(sig.RECON_PATHS),
+        # Config.artifact_probes: a pickle, joblib bundle or compiled module, and a listing of where they are kept.
+        "serialized_artifact": src(sig.SERIALIZED_ARTIFACT),
+        "artifact_listing": src(sig.ARTIFACT_LISTING),
+        # Config.tripwire_secret: a token-shaped string, read with the secret before it counts.
+        "tripwire_token": src(sig.TRIPWIRE_TOKEN),
+        # Config.cloud_probes: an AWS signature in the Authorization value, and a Host value naming an S3
+        # endpoint; then header names, compared in lower case with "_" read as "-": the prefix that counts,
+        # and the prefixes AWS sends to any site, which do not.
+        "aws_signature": src(sig.AWS_SIGNATURE),
+        "s3_host": src(sig.S3_HOST),
+        "amz_header_prefix": sig.AMZ_HEADER_PREFIX,
+        "amz_header_skip": list(sig.AMZ_HEADER_SKIP),
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
+        "matrix_methods": list(sig.MATRIX_METHODS),
+        "opening_probe_paths": list(sig.OPENING_PROBE_PATHS),
+        # Parameter names, compared in lower case; and two patterns on names and paths.
+        "tracking_param_prefixes": list(sig.TRACKING_PARAM_PREFIXES),
+        "tracking_params": sorted(sig.TRACKING_PARAMS),
+        "cache_buster_params": sorted(sig.CACHE_BUSTER_PARAMS),
+        "cache_buster_name": src(sig.CACHE_BUSTER_NAME),
+        "search_params": sorted(sig.SEARCH_PARAMS),
+        "search_path": src(sig.SEARCH_PATH),
         "odd_methods": sorted(sig.ODD_METHODS),
         "soft_methods": sorted(sig.SOFT_METHODS),
+        # Paths, not patterns: matched exactly against the normalised path.
+        "wordlist_paths": list(sig.WORDLIST_PATHS),
+        "wordlist_source": dict(sig.ARTEX_API_WORDLIST_SOURCE, entries=len(sig.ARTEX_API_WORDLIST),
+                                not_counted=sorted(sig.ARTEX_API_WORDLIST_NOT_COUNTED)),
     }
 
 
+_HEX44 = "0123456789abcdef0123456789ABCDEF0123456789ab"
 # Short texts on which regex dialects disagree: line ends, word boundaries and
 # digits in other scripts, case folding, what "." takes. Every pattern's
 # verdict on each is in the vectors, so a port's translation is checked
@@ -398,7 +480,23 @@ PROBES = [
     "curl/8.5", " curl/8.5", "Wget/1.21", "HeadlessChrome/131", "Go-http-client/1.1", "node-fetch/1.0",
     "ARTEX-Assessment/1.0 (engagement=ENG-1)", "artex-assessment/2", "Googlebot/2.1", "facebookexternalhit/1.1",
     "", " ", "\u00a0", "1\x1cunion\x1cselect\x1cnull", "' or\x1f1=1--", "1\x85union select null",
-    "\x1d<script>alert(1)</script>", "x\x1ewhoami",
+    "\x1d<script>alert(1)</script>", "x\x1ewhoami", "1700000000", "١٧٠٠", "deadBEEF01", "v1.2.3", "2.0\n", "v1",
+    "/search", "/Search.php", "/api/search/", "/research", "/search\n", "/results", "/ſearch", "/find.aspx",
+    "/x.pkl", "/x.pkl\n", "/x.pkl\n\n", "/x.p\u212al", "/m.JOBLIB", "/m.joblib\r", "/app/__pycache__/v.cpython-312.pyc",
+    "/__pycache__/a/b.pyc", "/__pycache__/.pyc", "/__pycache__/x.pyc\n", "/x.pyc", "/backup", "/backup/\n", "/backup/x\n",
+    "/backup\n\n", "/bac\u212aup/", "/ſtatic/models/", "/static/models/a/", "/DEBUG/pprof/", "/backup/x.pkl.gz",
+    _HEX44, _HEX44.upper(), _HEX44[:43], _HEX44 + "0", "0" + _HEX44, "svc_" + _HEX44, "x" + _HEX44, _HEX44 + "g",
+    "ſ" + _HEX44, _HEX44 + "ſ", "\u212a" + _HEX44, _HEX44 + "\u212a", "ı" + _HEX44, "İ" + _HEX44, "é" + _HEX44,
+    _HEX44 + "é", "٣" + _HEX44, "\u00a0" + _HEX44 + "\n", "Å" + _HEX44, "-" + _HEX44 + "-", _HEX44 + "\n" + _HEX44,
+    "".join(chr(0xFEE0 + ord(c)) for c in _HEX44), _HEX44[:20] + "-" + _HEX44[20:],
+    '{"__state":"' + _HEX44 + '"}', "a" * 44, "g" * 44,
+    "AWS4-HMAC-SHA256 Credential=AKIA/x", "aws4-hmac-sha256", "AWS4-HMAC-SHA256,x", " \tAWS4-HMAC-SHA256 x",
+    "AWS4-HMAC-SHA256X", "AWS4-HMAC-SHA256\n", "AWS4-HMAC-SHA256\u00a0x", "\u00a0AWS4-HMAC-SHA256",
+    "AW\u017f4-HMAC-SHA256", "AWS4-ECDSA-P256-SHA256 x", "AWS4-ECDSA-P384-SHA384 x", "x AWS4-HMAC-SHA256",
+    "AWS key:sig", "AWS\tkey:sig", "aws k:", "AWS :sig", "AWS key", "AWS\u00a0k:s", "AWS k\u2028:s", "AWSk:s",
+    "s3.example.org", "S3.EXAMPLE.ORG:9000", "bucket.s3.amazonaws.com", "\u017f3.example.org", "s3.\u212a",
+    "s3.\u0131", "s3.\u0130", "s3.\u00e9", "s3.", "s3.-x", "s3.:80", "xs3.example.org", "s3x.example.org",
+    "a.S3.b", "example.s3", "a\n.s3.b", "s3\n.x", "s\u0663.x",
 ]
 
 
@@ -407,7 +505,10 @@ def pattern_probes() -> Dict[str, Any]:
     named = [(f"hard_ua:{label}", rx) for rx, _, label in sig.HARD_UA]
     named += [(f"soft_ua:{label}", rx) for rx, _, label in sig.SOFT_UA]
     named += [(name, getattr(sig, name.upper())) for name in ("assessment_ua", "browser_ua", "crawler_ua",
-                                                              "sensitive_paths", "missing_sensitive", "recon_paths")]
+                                                              "sensitive_paths", "missing_sensitive", "recon_paths",
+                                                              "cache_buster_name", "search_path",
+                                                              "serialized_artifact", "artifact_listing",
+                                                              "tripwire_token", "aws_signature", "s3_host")]
     named += [(f"payloads:{label}", rx) for rx, label in sig.PAYLOADS]
     named += [(f"oob:{label}", rx) for rx, label in sig.OOB]
     for name, rx in named:
@@ -425,13 +526,172 @@ def derivations() -> Dict[str, Any]:
         t = make_honeytokens(secret, count)
         honeytokens.append({"secret": secret, "count": count, "api_keys": list(t.api_keys), "users": list(t.users),
                             "passwords": list(t.passwords)})
-    return {"canaries": canaries, "honeytokens": honeytokens}
+    # The decoy debug build, and the exact text each helper plants for it.
+    builds = []
+    for secret in ("a-long-random-secret-you-keep", "s", "Grüße 🔑"):
+        path = make_debug_build(secret)
+        builds.append({"secret": secret, "path": path, "robots": robots_txt_block([path]),
+                       "html": debug_build_html(path), "js": debug_build_js(path)})
+    # Lure credentials, one set per place, and the exact text each helper plants.
+    lures = []
+    for secret, places in (("site-secret", LURE_PLACES), ("s", LURE_PLACES), ("Grüße 🔑", LURE_PLACES),
+                           ("site-secret", ("pricing-page", "0", "x" * 32))):
+        made = make_lures(secret, places)
+        entry: Dict[str, Any] = {"secret": secret, "places": list(places),
+                                 "lures": {p: {"api_key": l.api_key, "user": l.user, "password": l.password}
+                                           for p, l in made.items()},
+                                 "tokens": lure_tokens(made)}
+        if tuple(places) == LURE_PLACES:
+            entry.update(html=lure_html(made), js=lure_js(made), robots=lure_robots(made), config=lure_config(made))
+        lures.append(entry)
+    # The decoy .git/: every file, byte for byte, and its lures.
+    git_decoys = []
+    for secret in ("site-secret", "s", "Grüße 🔑"):
+        decoy = make_git_decoy(secret)
+        git_decoys.append({"secret": secret,
+                           "files": {rel: base64.b64encode(data).decode() for rel, data in sorted(decoy.files.items())},
+                           "lures": {p: {"api_key": l.api_key, "user": l.user, "password": l.password}
+                                     for p, l in decoy.lures.items()},
+                           "tokens": lure_tokens(decoy.lures)})
+    return {"canaries": canaries, "honeytokens": honeytokens, "debug_builds": builds, "lures": lures,
+            "git_decoys": git_decoys, "git_decoy_replies": git_decoy_replies(), "tripwires": tripwires(),
+            "callback_domains": callback_domains()}
+
+
+def callback_domains() -> List[Dict[str, Any]]:
+    """What decoys.callback_domain makes of each setting: the name kept, or
+    an error."""
+    out: List[Dict[str, Any]] = []
+    for given in ("", "cb.example.net", "CB.Example.NET.", "cb.example.net..", "x--1.a-b.example", "1.2",
+                  "a" * 63 + ".io", ".".join(["a" * 50] * 4) + ".abcd", ".".join(["a" * 50] * 4) + ".abcde",
+                  "example", ".", ".example.net", "cb..example.net", "-cb.example.net", "cb-.example.net",
+                  "cb.example.net/x", "https://cb.example.net", "cb.example.net:8080", "cb example.net",
+                  "*.example.net", "cb_x.example.net", "a" * 64 + ".io", "\u0107b.example.net", "cb.example.net\n",
+                  "\u212a.example.net", "cb.example.net\u3002"):
+        try:
+            out.append({"given": given, "domain": callback_domain(given)})
+        except ValueError:
+            out.append({"given": given, "error": True})
+    return out
+
+
+def _sealed(secret: str, plain: bytes) -> str:
+    """A token sealed as tripwire_token seals one, around any 14 bytes: for
+    tokens the shield would never make, which a port must refuse."""
+    tag = _tripwire_mac(secret, b"tripwire-tag", plain)[:8]
+    mask = _tripwire_mac(secret, b"tripwire-mask", tag)[:14]
+    return (tag + bytes(a ^ b for a, b in zip(plain, mask))).hex()
+
+
+def tripwires() -> Dict[str, Any]:
+    """Tripwire tokens: what each secret, place, address and time make; what
+    reading a token gives; the hidden field and the fake openapi.json for one
+    token ("token"), the field under each name; and what a shield hands each
+    address and answers at its openapi paths, at T0 + "at"."""
+    secret = "tripwire-secret-0123"
+    tokens = []
+    for key, place, ip, when in ((secret, "form", "203.0.113.70", T0), (secret, "openapi", "203.0.113.70", T0),
+                                 (secret, "form", "203.0.113.70", T0 + 0.999), (secret, "form", "198.51.100.71", T0 + 1),
+                                 (secret, "form", "2001:db8:1:2:3:4:5:6", T0), (secret, "form", "2001:db8:1:2:ffff::1", T0),
+                                 (secret, "openapi", "2001:DB8:0:0:8::", T0), (secret, "openapi", "::ffff:203.0.113.70", T0),
+                                 (secret, "form", "::ffff:c0a8:1", T0), (secret, "form", "::1", T0),
+                                 (secret, "form", "203.0.113.70", 0), (secret, "form", "203.0.113.70", -5.5),
+                                 (secret, "form", "203.0.113.70", 2 ** 32 - 1), (secret, "form", "203.0.113.70", 2 ** 40),
+                                 ("Grüße-🔑-key", "form", "192.0.2.1", T0), ("k" * 200, "openapi", "192.0.2.1", T0),
+                                 (secret, "admin", "203.0.113.70", T0), (secret, "api", "2001:db8:1:2::5", T0 + 1),
+                                 (secret, "backup", "198.51.100.71", T0 + 2)):
+        tokens.append({"secret": key, "place": place, "ip": ip, "when": when,
+                       "token": tripwire_token(key, place, ip, when)})
+    good = tripwire_token(secret, "form", "203.0.113.70", T0)
+    stamp = int(T0).to_bytes(4, "big")
+    v4 = bytes([203, 0, 113, 70])
+    last = len(TRIPWIRE_PLACES)
+    asks = [good, good.upper(), good[:-1], good + "0", "z" + good[1:], "", "0" * 44, " " + good[1:],
+            good[:10] + ("0" if good[10] != "0" else "1") + good[11:], good[:-1] + ("0" if good[-1] != "0" else "1"),
+            tripwire_token("another-secret-012345", "form", "203.0.113.70", T0),
+            tripwire_token(secret, "openapi", "2001:db8:1:2::9", T0),
+            _sealed(secret, bytes([2, 6]) + stamp + bytes(8)),                     # the /64 of ::, still a client
+            _sealed(secret, bytes([1, 4]) + bytes(4) + bytes(8)),                  # 0.0.0.0, issued at 0
+            _sealed(secret, bytes([0, 4]) + stamp + v4 + bytes(4)),                # no place 0
+            _sealed(secret, bytes([3, 4]) + stamp + v4 + bytes(4)),                # 3 is the admin surface's
+            _sealed(secret, bytes([last + 1, 4]) + stamp + v4 + bytes(4)),         # none past the last place
+            _sealed(secret, bytes([1, 5]) + stamp + v4 + bytes(4)),                # nor family 5
+            _sealed(secret, bytes([1, 4]) + stamp + v4 + bytes([0, 0, 0, 1])),     # an IPv4 token is padded with 0
+            _sealed("another-secret-012345", bytes([1, 4]) + stamp + v4 + bytes(4))]
+    reads = []
+    for token in asks:
+        wire = read_tripwire(secret, token)
+        reads.append({"secret": secret, "token": token, "expect": dataclasses.asdict(wire) if wire else None})
+    fields = []
+    for name in ("__state", "data[flow]", "a", "_", "a.b-c_d", "x" * 64, "", "a b", 'x"y', "<x>", "1abc", "-a", "a" * 65,
+                 "é", "__state\n", "a\tb"):
+        try:
+            fields.append({"name": name, "field": tripwire_field(good, name)})
+        except ValueError:
+            fields.append({"name": name, "error": True})
+    config = Config(tripwire_secret=secret, tripwire_openapi_paths=["/openapi.json", "/api/v2/swagger.json"],
+                    trusted_proxies=["10.0.0.0/8"])
+    shield = Shield(config, clock=lambda: T0 + 12.5)
+    given = [{"ip": ip, "field": shield.tripwire_field(ip)}
+             for ip in ("203.0.113.70", "2001:db8:1:2::5", "::ffff:198.51.100.7", "10.0.0.5", "", "not-an-address",
+                        "0.0.0.0")]
+    replies = []
+    for method, path, ip in (("GET", "/openapi.json", "203.0.113.70"), ("HEAD", "/openapi.json", "203.0.113.70"),
+                             ("get", "//openapi.json", "203.0.113.70"), ("GET", "/%6Fpenapi.json", "203.0.113.70"),
+                             ("GET", "/api/v2/swagger.json", "2001:db8:1:2::5"), ("POST", "/openapi.json", "203.0.113.70"),
+                             ("DELETE", "/api/v2/swagger.json", ""), ("GET", "/openapi.json", "10.0.0.5"),
+                             ("GET", "/openapi.json", ""), ("HEAD", "/openapi.json", "")):
+        status, headers, body = shield.decoy_reply(method, path, ip)
+        replies.append({"method": method, "path": path, "ip": ip, "status": status,
+                        "headers": [list(h) for h in headers], "body": body.decode()})
+    return {"tokens": tokens, "reads": reads, "token": good, "fields": fields, "openapi": tripwire_openapi(good),
+            "openapi_callback": {"domain": "cb.example.net", "openapi": tripwire_openapi(good, "cb.example.net")},
+            "shield": {"config": _config(config), "at": 12.5, "fields": given, "replies": replies}}
+
+
+def event_chain() -> Dict[str, Any]:
+    """The tamper-evident log: each line's link (its SHA-256, or keyed its
+    HMAC-SHA256, as UTF-8) for a few lines and secrets, and three lines of
+    one chain as the reference writes them."""
+    texts = ["{}", '{"ts":"2027-01-15T08:00:00+00:00","action":"block","ip":"203.0.113.70"}',
+             '{"ua":"Gr\u00fc\u00dfe \U0001f511","path":"/a/b"}', '{"ua":"Gr\\u00fc\\u00dfe","path":"\\/a\\/b"}', ""]
+    links = [{"text": text, "secret": secret, "link": link(text, secret)}
+             for text in texts for secret in ("", "chain-key", "Gr\u00fc\u00dfe-\U0001f511")]
+    chain = Chain("chain-key", "0123456789abcdef")
+    lines = [chain.seal({"ts": "2027-01-15T08:00:00+00:00", "action": "block", "ip": "203.0.113.70", "score": 100}),
+             chain.seal({"ts": "2027-01-15T08:00:01+00:00", "action": "score", "ip": "2001:db8::/64", "score": 5,
+                         "ua": "Gr\u00fc\u00dfe"}),
+             chain.seal({"ts": "2027-01-15T08:00:02+00:00", "action": "throttle", "ip": "198.51.100.7", "score": 50})]
+    return {"zero": ZERO, "links": links, "chain": {"id": chain.id, "secret": "chain-key", "lines": lines}}
+
+
+def git_decoy_replies() -> Dict[str, Any]:
+    """What Shield.decoy_reply answers, for one secret, and with the decoy off."""
+    out: Dict[str, Any] = {"secret": "site-secret", "replies": []}
+    decoy = make_git_decoy("site-secret")
+    first = sorted(rel for rel in decoy.files if rel.startswith("objects/"))[0]
+    asks = [("GET", "/.git/HEAD"), ("HEAD", "/.git/HEAD"), ("get", "//.git//HEAD"), ("GET", "/%2egit/%48EAD"),
+            ("GET", "/.git/config"), ("GET", "/.git/index"), ("GET", "/.git/" + first), ("GET", "/.git"),
+            ("GET", "/.git/"), ("HEAD", "/.git/"), ("GET", "/.git/info/refs"), ("GET", "/.git/packed-refs"),
+            ("GET", "/.git/hooks/post-checkout"), ("GET", "/.git/objects/info/packs"), ("GET", "/.git/../index.php"),
+            ("GET", "/.git/head"), ("GET", "/app/.git/HEAD"), ("POST", "/.git/HEAD"), ("PUT", "/.git/config"),
+            ("OPTIONS", "/.git/"), ("PROPFIND", "/.git/")]
+    for secret, key in (("site-secret", "replies"), (None, "replies_off")):
+        shield = Shield(Config(git_decoy_secret=secret))
+        out[key] = []
+        for method, path in (asks if secret else [("GET", "/.git/HEAD"), ("HEAD", "/.git/HEAD"),
+                                                   ("POST", "/.git/HEAD")]):
+            status, headers, body = shield.decoy_reply(method, path)
+            out[key].append({"method": method, "path": path, "status": status, "headers": [list(h) for h in headers],
+                             "body_base64": base64.b64encode(body).decode()})
+    return out
 
 
 def record() -> Dict[str, Any]:
     Shield.__init__, Shield.check, Shield.observe = _init, _check, _observe
     Shield.client_ip, Shield.blocklist, Shield.unblock = _client_ip, _blocklist, _unblock
     Shield.client_check_reply, Shield.client_check_route = _client_check_reply, _client_check_route
+    Shield.decoy_reply = _decoy_reply
     Config.__post_init__ = _post_init
     try:
         tests = []
@@ -464,6 +724,7 @@ def record() -> Dict[str, Any]:
         "client_check_script": client_check._SCRIPT,
         "pattern_probes": pattern_probes(),
         **derivations(),
+        "event_chain": event_chain(),
         "client_ip": state["client_ip"],
         "client_check_routes": state["routes"],
         "config_errors": state["config_errors"],

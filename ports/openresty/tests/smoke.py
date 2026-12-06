@@ -3,7 +3,12 @@ four workers in enforce mode in front of an origin that counts what reaches
 it. What the vector harness cannot show: blocks shared by every worker, the
 statuses fed back after the response (in a timer) building a block, internal
 redirects decided on once, bodies read from memory and from a temporary file,
-the client check's endpoints and the admin location.
+the fake config lure, a repository dumper and the decoy .git/, serialized
+artifacts the origin does not have, an S3 client's signed request (stopped
+before the origin; CloudFront's own header never counts, nor a path or host
+name the site takes them at), the hidden-field tripwire (the field the
+site is handed, a client's own dropped in either spelling) and the fake
+openapi.json, the client check's endpoints and the admin location.
 
     python3 ports/openresty/tests/smoke.py [http://127.0.0.1:8499]
 
@@ -11,6 +16,7 @@ Each request goes on a new connection, so the four workers share the work.
 Standard library only; exits 1 on any failure.
 """
 import json
+import re
 import socket
 import sys
 import time
@@ -60,8 +66,9 @@ def raw(request: bytes, host=None, port=None):
 
 
 def fetch(path, ip, headers=BROWSER, method="GET", body=None, target=None):
-    lines = [f"{method} {target or path} HTTP/1.1", "Host: shop.example", f"X-Forwarded-For: {ip}", "Connection: close"]
-    lines += [f"{k}: {v}" for k, v in headers.items()]
+    lines = [f"{method} {target or path} HTTP/1.1", f"Host: {headers.get('Host', 'shop.example')}",
+             f"X-Forwarded-For: {ip}", "Connection: close"]
+    lines += [f"{k}: {v}" for k, v in headers.items() if k != "Host"]
     if body is not None:
         lines.append(f"Content-Length: {len(body)}")
     return raw(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + (body or b""))
@@ -190,6 +197,161 @@ late = b"x" * 70000 + TOKEN.encode()
 status, _, _ = fetch("/upload", "203.0.113.52", form, "POST", late)
 expect(f"past the first 64 KiB it is not looked for, as the reference does ({status})", status == 200)
 expect("blocked bodies never reached the origin", origin_saw("203.0.113.50") + origin_saw("203.0.113.51") == 0)
+
+# ---- the fake config lure, served by the edge, and its credentials ----------------------------------
+status, headers, body = fetch("/config/production.yml", "198.51.100.70")
+found = re.search(rb'password: "([^"]+)"', body)
+expect(f"the fake config is served as plain text ({status})", status == 200 and found is not None
+       and headers.get("content-type") == "text/plain; charset=utf-8" and b"api_key: api_live_" in body, body)
+expect("by the edge, not the origin", origin_saw("198.51.100.70") == 0)
+status = fetch("/config/production.yml", "198.51.100.70", method="POST", body=b"x")[0]
+expect(f"to GET and HEAD only ({status})", status == 405)
+login = urllib.parse.urlencode({"user": "ops", "password": found.group(1).decode() if found else ""}).encode()
+status, _, _ = fetch("/login", "203.0.113.71", form, "POST", login)
+seen = [e for e in events() if e.get("ip") == "203.0.113.71"]
+expect(f"its password, presented, is blocked ({status})", status == 403)
+expect("and the event says where it was harvested", seen and seen[0]["hits"] == ["decoy:honeytoken-body",
+                                                                                    "lure:fake-config"], seen)
+
+# ---- a repository dumper, and the decoy .git/ answered by the edge ---------------------------------
+answers = [fetch(path, "203.0.113.80") for path in ("/.git/HEAD", "/.git/", "/.git/config", "/.git/index")]
+codes = [a[0] for a in answers]
+expect(f"git-dumper's first requests get the decoy .git/, from any worker ({codes})", codes == [200, 404, 200, 200]
+       and answers[0][2] == b"ref: refs/heads/main\n" and answers[1][2] == b"Not found\n"
+       and answers[2][2].startswith(b"[core]\n") and answers[3][2].startswith(b"DIRC"), answers)
+expect("as plain bytes, never cached, with no Retry-After",
+       all(a[1].get("cache-control") == "no-store" and "retry-after" not in a[1] for a in answers)
+       and answers[0][1].get("content-type") == "application/octet-stream", [a[1] for a in answers])
+expect("none of it from the origin", origin_saw("203.0.113.80") == 0)
+status = fetch("/", "203.0.113.80")[0]
+expect(f"the dumper is blocked from the site ({status})", status == 403)
+seen = [e for e in events() if e.get("ip") == "203.0.113.80"]
+expect("and its event names git-dumper", any("behavior:git-dumper" in e["hits"] for e in seen), seen)
+found = re.search(rb"https://[^:/]+:([^@]+)@git\.ops\.internal/", answers[2][2])
+login = urllib.parse.urlencode({"user": "ops", "password": urllib.parse.unquote(found.group(1).decode())
+                                if found else ""}).encode()
+status, _, _ = fetch("/login", "203.0.113.81", form, "POST", login)
+seen = [e for e in events() if e.get("ip") == "203.0.113.81"]
+expect(f"the password in its .git/config, presented, is blocked ({status})", status == 403)
+expect("and the event says where it was harvested", seen and seen[0]["hits"] == ["decoy:honeytoken-body",
+                                                                                    "lure:git-config"], seen)
+
+# ---- serialized artifacts: the origin's 404s, fed back --------------------------------------------
+codes = [fetch(path, "203.0.113.85")[0] for path in ("/missing/models/churn_model.joblib", "/missing/models/encoder.pkl")]
+settle()
+status = fetch("/", "203.0.113.85")[0]
+seen = [e for e in events() if e.get("ip") == "203.0.113.85"]
+expect(f"missing models under /missing/models, opted out, count for nothing ({codes}, then {status})",
+       codes == [404, 404] and status == 200 and seen == [], seen)
+# One at a time. Each file is 60, this config's throttle line, so a request checked the moment the first
+# one's 60 lands would be throttled, not scored. After the settle it has decayed just below the line.
+codes = []
+for path in ("/missing/session_store.pkl", "/missing/app/__pycache__/views.cpython-312.pyc"):
+    codes.append(fetch(path, "203.0.113.86")[0])
+    settle()
+status = fetch("/", "203.0.113.86")[0]
+seen = [e for e in events() if e.get("ip") == "203.0.113.86"]
+expect(f"a missing pickle and compiled module, fed back from any worker, get the client blocked ({codes}, then "
+       f"{status})", codes == [404, 404] and status == 403
+       and sorted(e["path"] for e in seen if "recon:serialized-artifact" in e["hits"])
+       == ["/missing/app/__pycache__/views.cpython-312.pyc", "/missing/session_store.pkl"], seen)
+
+# ---- cloud-credential misuse: an S3 client pointed at the site ------------------------------------
+# What boto3 sends for ListBuckets with an endpoint_url pointed at the site.
+s3 = {"User-Agent": "Boto3/1.35.36 md/Botocore#1.35.36 ua/2.0 os/linux#6.8.0 lang/python#3.12.3 Botocore/1.35.36",
+      "Host": "backups.s3.example.org", "X-Amz-Date": "20261204T101500Z",
+      "X-Amz-Content-SHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Authorization": "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, "
+                       "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=" + "5d" * 32}
+codes = [fetch("/", "203.0.113.87", {**BROWSER, "X-Amz-Cf-Id": "f2Cp9yXwQ-HnvZ8kTq1mL0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2u=="})[0],
+         fetch("/storage/backups/db.sql.gz", "203.0.113.87", s3, "PUT", b"")[0],
+         fetch("/", "203.0.113.87", {**s3, "Host": "files.s3.media.example"})[0]]
+seen = [e for e in events() if e.get("ip") == "203.0.113.87"]
+expect(f"CloudFront's own header, and a path and host name the site takes AWS requests at, count for nothing ({codes})",
+       codes == [200, 200, 200] and seen == [] and origin_saw("203.0.113.87") == 3, seen)
+status, headers, _ = fetch("/", "203.0.113.88", s3)
+seen = [e for e in events() if e.get("ip") == "203.0.113.88"]
+expect(f"an S3 client's signed request is stopped before the origin ({status})",
+       status == 429 and origin_saw("203.0.113.88") == 0
+       and seen and sorted(seen[0]["hits"]) == ["cloud:amz-header", "cloud:aws-signature", "cloud:s3-host"], seen)
+
+# ---- the hidden-field tripwire, and the fake openapi.json answered by the edge ---------------------
+# The client sends a field of its own in both spellings: CGI and FastCGI would read either as the edge's.
+mine = {**BROWSER, "X-Artex-Tripwire-Field": "mine", "X_Artex_Tripwire_Field": "mine-too"}
+status, _, body = fetch("/tripwire-echo", "203.0.113.90", mine)
+handed = json.loads(body) if status == 200 else []
+field = re.fullmatch(r'<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>',
+                     handed[0][1]) if len(handed) == 1 else None
+expect(f"the site is handed the client's own hidden field, and neither of the client's ({status})",
+       field is not None and handed[0][0] == "X-Artex-Tripwire-Field", handed)
+token = field.group(1) if field else ""
+status = fetch("/login", "203.0.113.90", form, "POST", b"user=ops&password=hunter2")[0]
+expect(f"a browser's post of the form, which never carries the disabled field, goes through ({status})",
+       status == 200)
+copied = urllib.parse.urlencode({"user": "ops", "password": "hunter2", "__state": token}).encode()
+status = fetch("/login", "203.0.113.91", form, "POST", copied)[0]
+expect(f"a post that copies every hidden field is blocked, from any address ({status})", status == 403)
+status = fetch("/", "203.0.113.91")[0]
+expect(f"and stays blocked ({status})", status == 403)
+seen = [e for e in events() if e.get("ip") == "203.0.113.91"]
+expect("the event names the form and the client the field was given to", seen and seen[0]["hits"] == [
+    "decoy:tripwire-body", "tripwire:form", "tripwire:issued-to=203.0.113.90"], seen)
+late = b"note=" + b"x" * 1000 + b"&__state=" + token.encode() + b"&rest=" + b"y" * 99000
+status = fetch("/upload", "203.0.113.92", form, "POST", late)[0]
+expect(f"in a 100 KB body nginx kept in a file, too ({status})", status == 403)
+expect("none of them reached the origin", origin_saw("203.0.113.91") + origin_saw("203.0.113.92") == 0)
+status, headers, body = fetch("/openapi.json", "203.0.113.93")
+key = re.search(rb'"api_key":"svc_([0-9a-f]{44})"', body)
+expect(f"the fake openapi.json is JSON, never cached, with a key of the client's own ({status})",
+       status == 200 and key is not None and headers.get("content-type") == "application/json"
+       and headers.get("cache-control") == "no-store" and headers.get("x-content-type-options") == "nosniff",
+       [headers, body[:200]])
+status = fetch("/openapi.json", "203.0.113.93", method="POST", body=b"{}")[0]
+expect(f"to GET and HEAD only ({status})", status == 405)
+expect("from the edge, not the origin", origin_saw("203.0.113.93") == 0)
+api = {**BROWSER, "Accept": "application/json", "X-API-Key": "svc_" + (key.group(1).decode() if key else "")}
+status, headers, body = fetch("/api/internal/users", "203.0.113.94", api)
+expect(f"its key, presented, blocks: on the API it describes, the decoy surface answers ({status})",
+       status == 200 and headers.get("content-type") == "application/json" and b'"api_key":"usr_' in body, body[:200])
+status = fetch("/", "203.0.113.94")[0]
+expect(f"and the site is closed to it ({status})", status == 403)
+seen = [e for e in events() if e.get("ip") in ("203.0.113.93", "203.0.113.94")]
+expect("the event says it came from the openapi.json given to another client", [e["hits"] for e in seen] == [
+    ["decoy:tripwire-header", "tripwire:openapi", "tripwire:issued-to=203.0.113.93", "surface:api"]], seen)
+
+# ---- the decoy surfaces, for a client every worker is stopping -----------------------------------------------
+status = fetch("/admin/", "198.51.100.100")[0]
+expect(f"a visitor the edge is not stopping gets the site's /admin/ ({status})",
+       status == 200 and origin_saw("198.51.100.100") == 1)
+status = fetch("/", "203.0.113.100", {"User-Agent": "sqlmap/1.8.4#stable"})[0]
+expect(f"a scanner is blocked ({status})", status == 403)
+answers, workers = set(), set()
+for _ in range(12):
+    status, headers, listing = fetch("/backup/", "203.0.113.100")
+    answers.add((status, b'<a href="app.env.bak">app.env.bak</a>' in listing))
+    workers.add(headers.get("x-worker"))
+expect(f"then every worker answers /backup/ with the fake listing ({sorted(answers)}, {len(workers)} of 4)",
+       answers == {(200, True)} and len(workers) >= 3)
+status, _, saved = fetch("/backup/app.env.bak", "203.0.113.100")
+password = re.search(rb"BREAKGLASS_PASSWORD=([0-9a-f]{44})", saved)
+expect(f"a backup in it holds a password made for the client ({status})", status == 200 and password is not None, saved)
+login = urllib.parse.urlencode({"username": "ops-breakglass", "password": password.group(1).decode() if password else ""})
+status, headers, _ = fetch("/admin/login", "203.0.113.100", form, "POST", login.encode())
+session = re.fullmatch(r"(ops_session=[0-9a-f]{44}); Path=/admin; HttpOnly; SameSite=Lax", headers.get("set-cookie", ""))
+expect(f"which signs in to the fake console ({status})", status == 303 and headers.get("location") == "/admin/"
+       and session is not None, headers)
+inside = {**form, "Cookie": session.group(1) if session else ""}
+status, headers, page = fetch("/admin/", "203.0.113.100", inside)
+expect(f"the console, from any worker, with the cookie it set ({status})", status == 200
+       and b"Signed in as ops-breakglass." in page and headers.get("content-security-policy")
+       == "default-src 'none'; form-action 'self'; frame-ancestors 'none'", headers)
+status = fetch("/admin/users", "203.0.113.100", inside, "POST", b"username=zq7user&role=admin")[0]
+expect(f"an action is taken ({status})", status == 303)
+expect("the origin saw none of it", origin_saw("203.0.113.100") == 0)
+seen = [e for e in events() if e.get("ip") == "203.0.113.100" and e["action"] == "decoy"]
+expect("each request there is a decoy event, and what it did in the console is kept",
+       len(seen) == 16 and seen[-1]["path"] == "/admin/users" and seen[-1]["body"] == "username=zq7user&role=admin"
+       and "surface:admin" in seen[-1]["hits"], seen[-3:])
 
 # ---- the client check, answered by the edge ---------------------------------------------------------
 status, headers, body = fetch("/_artex/check.js", "198.51.100.60")

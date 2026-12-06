@@ -21,6 +21,12 @@ final class Decision
         public readonly int $retryAfter = 0,
         public readonly bool $friendly = false,
         public readonly bool $induced = false,
+        // The method, as observe() wants it: '' for a CORS preflight and for
+        // methods outside the method matrix. Pass it on to observe().
+        public readonly string $method = '',
+        // "git": answer with Shield::decoyReply(), not the site and not 403/429,
+        // and do not call observe().
+        public readonly string $decoy = '',
     ) {
     }
 

@@ -75,8 +75,10 @@ final class FileStore implements Store
         }
         // Keys share 64 lock files. flock() is per open file, so a second
         // lock on a stripe this process already holds would wait for itself:
-        // count holders per stripe instead.
-        $stripe = hexdec(substr(md5($key), 0, 2)) % 64;
+        // count holders per stripe instead. The event chain's lock is taken
+        // while others are held, and never waits for another, so it has a
+        // file of its own: it cannot close a cycle of waits.
+        $stripe = $key === 'chain' ? 64 : hexdec(substr(md5($key), 0, 2)) % 64;
         if (!isset($this->stripes[$stripe])) {
             $handle = @fopen($this->dir . "/lock-$stripe", 'c');
             if ($handle === false) {

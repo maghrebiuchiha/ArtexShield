@@ -4,7 +4,7 @@ What every implementation (Python, the proxy, Node, PHP, OpenResty) must do with
 
 ## Test vectors
 
-`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`), recorded as it happened. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
+`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`, `test_decoy_surfaces.py`, `test_callbacks.py`, `test_campaigns.py`), recorded as it happened, with a decoy surface's or the fake openapi.json's answer when the test asked for one. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
 
 Each of these reads `vectors.json` (and `patterns.json`) from another directory when `ARTEX_SPEC` names one, so a set of cases made elsewhere, such as random ones with the reference's decisions as their expectations, can be run through every port. The HTTP runners skip cases with their own `trusted_proxies`, since they need to be the proxy the shield trusts.
 
@@ -13,6 +13,22 @@ Each of these reads `vectors.json` (and `patterns.json`) from another directory 
  "client_check_script": "(function () { ... PATH ... })();",
  "canaries":      [{"secret": "s", "count": 5, "paths": ["/api/v1/internal/audit-...", ...]}],
  "honeytokens":   [{"secret": "s", "count": 5, "api_keys": [...], "users": [...], "passwords": [...]}],
+ "debug_builds":  [{"secret": "s", "path": "/downloads/agent-...zip", "robots": "...", "html": "<!-- ... -->", "js": "var ..."}],
+ "lures":         [{"secret": "s", "places": ["html-comment", ...], "lures": {"html-comment": {"api_key": "...", "user": "...", "password": "..."}, ...},
+                    "tokens": {"api_live_...": "html-comment", ...}, "html": "<!-- ... -->", "js": "var ...", "robots": "# ...", "config": "# ..."}],
+ "git_decoys":    [{"secret": "s", "files": {"HEAD": "<base64>", "objects/06/a6eb...": "<base64>", ...}, "lures": {"git-config": {...}, ...},
+                    "tokens": {"api_live_...": "git-config", ...}}],
+ "git_decoy_replies": {"secret": "site-secret", "replies": [{"method": "GET", "path": "/.git/HEAD", "status": 200, "headers": [[...]], "body_base64": "..."}],
+                       "replies_off": [...]},
+ "tripwires":     {"tokens": [{"secret": "s", "place": "form", "ip": "203.0.113.70", "when": 1800000000.0, "token": "cf52..."}],
+                   "reads": [{"secret": "s", "token": "cf52...", "expect": {"place": "form", "client": "203.0.113.70", "issued": 1800000000}}],
+                   "token": "cf52...", "fields": [{"name": "__state", "field": "<input ...>"}, {"name": "a b", "error": true}], "openapi": "{...}",
+                   "openapi_callback": {"domain": "cb.example.net", "openapi": "{...}"},
+                   "shield": {"config": {...}, "at": 12.5, "fields": [{"ip": "203.0.113.70", "field": "<input ...>"}],
+                              "replies": [{"method": "GET", "path": "/openapi.json", "ip": "203.0.113.70", "status": 200, "headers": [[...]], "body": "..."}]}},
+ "callback_domains": [{"given": "CB.Example.NET.", "domain": "cb.example.net"}, {"given": "localhost", "error": true}],
+ "event_chain":   {"zero": "000...0", "links": [{"text": "{}", "secret": "", "link": "44136f..."}],
+                   "chain": {"id": "0123456789abcdef", "secret": "chain-key", "lines": ["{...,\"chain\":\"0123456789abcdef\",\"seq\":0,\"prev\":\"000...0\"}", ...]}},
  "client_ip":     [{"trusted_proxies": [...], "remote": "10.0.0.2", "forwarded_for": "203.0.113.7:44321", "expect": "203.0.113.7"}],
  "client_check_routes": [{"config": {"client_check": true}, "path": "/_artex/check.js", "expect": "script"}],
  "config_errors": [{"config": {"exempt_paths": ["/"]}, "error": "..."}],
@@ -23,10 +39,10 @@ A case starts a fresh shield with the default config (below) overridden by `conf
 
 | Step | Do | Check |
 | --- | --- | --- |
-| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given |
-| `{"at", "observe": {ip, path, status, induced?, content_type?}}` | feed back the status (and `Content-Type`) the app answered with | nothing |
+| `{"at", "request": {ip, method, path, query?, headers?, body?, body_base64?}, "expect"}` | decide on the request (`ip` is the client address, already resolved). `body` is UTF-8 text, `body_base64` any other bytes; only honeytokens and tripwire tokens read it | `action` equal; `hits` equal as a set (the file lists them sorted); `score` within 1e-6; `retry_after` equal when given; the decision's `method` equal to `method` when given, else to the request's method upper-cased; the decision's `decoy` equal to `decoy` when given, else empty; with `reply` (`{status, headers, body}`), what `decoy_reply` answers for that request, asked with its method, path, the decision's `ip`, query, headers and body: status equal, headers equal in order as `[name, value]` pairs, body equal as UTF-8 text (see "Decoy surfaces") |
+| `{"at", "observe": {ip, path, status, induced?, content_type?, method?}}` | feed back the status (and `Content-Type`) the app answered with, for a request with this decision `method` | nothing |
 | `{"at", "client_check": {ip, query, headers?, secure?}, "expect": {status, headers}}` | answer the client check endpoint (see "Client check") | `status` equal; `headers` equal, in order, as `[name, value]` pairs |
-| `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it) | whether one was lifted |
+| `{"at", "unblock": ip, "expect": bool}` | lift the block on `ip` (and any wider IPv6 block over it), and forget its score and strikes | whether one was lifted |
 | `{"at", "expect_blocklist": [...]}` | list active blocks | the networks, sorted |
 | `{"repeat": n, "at", "dt": [...], "i_from", "steps": [...], "expect": [...]}` | run `steps` `n` times; see below | as below |
 
@@ -35,7 +51,7 @@ A repeat block's iteration *k* (from 0) runs every template in `steps`, in order
 - `each`: `action` and `hits` for each of the first `m - 1` iterations;
 - `last`: the full decision for the run's final iteration.
 
-`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries` and `honeytokens` are the derivations below, which a port that takes a secret in its settings must reproduce exactly. `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
+`config_errors` must be refused at start-up, and `client_ip` is the address-resolution function on its own. `client_check_routes` says which paths are the client check's endpoints under a config (see "Client check"). `canaries`, `honeytokens`, `debug_builds`, `lures` and `git_decoys` are the derivations below, which a port that takes a secret in its settings must reproduce exactly; `debug_builds` and `lures` (for the four standard places) also give the exact text each planting helper makes, and `git_decoys` every file of the decoy repository, byte for byte, in base64. `git_decoy_replies` gives what `decoy_reply` answers, with `git_decoy_secret` set to `secret` (`replies`) and unset (`replies_off`): status, headers in order, and body. A case's `honeytokens` leaves out the values of its `lure_tokens`, and its `lure_tokens` the ones `git_decoy_secret` adds: the port adds them itself, as below. `tripwires` checks the tripwire (see "Tripwire"): the token `tripwire_token` makes for each secret, place, address and time (`tokens`); what `read_tripwire` reads back from each token in `reads` with its secret (`expect`, `null` for a token it refuses); for one token (`token`), the field under each name (`fields`, `error` for a name refused), the fake openapi.json (`openapi`), and the fake openapi.json with a callback domain (`openapi_callback`: `domain` and `openapi`); and, for a shield with `config` at `t0 + at`, the field it makes for each address (`shield.fields`) and what `decoy_reply` answers (`shield.replies`). `callback_domains` gives what `callback_domain` makes of each `given` value, or `error` where it refuses it (see "Callback names"). `event_chain` gives the links of a few event lines, and three lines of one chain (see "Event chain"). `client_check_script` is the check script, with the word `PATH` standing for the check path written as a JSON string. `pattern_probes` gives, for every pattern in `patterns.json`, whether it matches each of a list of short texts chosen where regex dialects disagree: one `0` or `1` per text, in order.
 
 Header names are case-insensitive. `query` is the raw query string, without the `?`.
 
@@ -48,18 +64,27 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `mode` | `"monitor"` | `enum_404_threshold` / `enum_window` | 15 / 60 s |
 | `throttle_score` / `block_score` | 50 / 100 | `enum_ignore_prefixes` | `[]` |
 | `half_life` | 600 s | `enum_ignore_extensions` | js mjs css map png jpg jpeg gif svg webp avif ico woff woff2 ttf otf eot mp3 mp4 webm |
-| `block_ttl` / `max_block_ttl` | 3600 / 86400 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
+| `block_ttl` / `max_block_ttl` / `strike_memory` | 3600 / 86400 / 604800 s | `slow_enum_budget` / `slow_enum_window` / `slow_enum_points` | 60 / 3600 s / 10 |
+| `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
+| `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
-| `exempt_paths`, `canary_paths` | `[]` | `score_induced` | false |
+| `exempt_paths`, `canary_paths`, `debug_build_paths` | `[]` | `score_induced` | false |
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
+| `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | `git_dumper_window` | 0 s (off) |
+| `git_decoy_secret` | none (off; `""` is off too; see "Decoy repository") | `artifact_probes` | false |
+| `artifact_ignore_prefixes` | `[]` (see "After the app answers") | `tripwire_secret` | none (off; `""` is off too; at least 16 bytes; see "Tripwire") |
+| `tripwire_openapi_paths` | `[]` (paths, refused without `tripwire_secret`) | `cloud_probes` | false |
+| `cloud_ignore_prefixes` | `[]` (paths; see "Cloud probes") | `cloud_ignore_hosts` | `[]` (host names; see "Cloud probes") |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
 | `client_check_api_prefixes` | `["/api"]` | `client_check_grace` / `client_check_ttl` | 30 s / 86400 s |
-| `client_check_points` | 20 | | |
+| `client_check_points` | 20 | `decoy_surfaces` | `[]` (any of `admin`, `api`, `backup`; refused without `tripwire_secret`; see "Decoy surfaces") |
+| `callback_domain` | `""`: off (a domain name, refused without `tripwire_secret`; see "Callback names") | `campaign_window` | 0 s: off (refused below 0, and when not 0 without `tripwire_secret`; see "Campaigns") |
+| `event_chain` | false (see "Event chain"; it changes what is logged, not what is decided) | `event_chain_secret` | `""`: none (refused without `event_chain`) |
 
 ## Who a client is
 
@@ -71,42 +96,94 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 
 In this order; the first that applies decides.
 
+Whatever it decides, the decision carries `method`, which the adapter passes on to `observe` with the answer: the request's method upper-cased (as Python's `str.upper`) if it is one of `matrix_methods` in `patterns.json` (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS), and empty for any other method and for a CORS preflight, an `OPTIONS` request with both an `Origin` and an `Access-Control-Request-Method` header (any value).
+
 1. **Allowlisted:** address in `allow_cidrs`: pass, score 0, no hits. Otherwise, path under `exempt_paths`: whole segments, and never a path that climbs at any decoding depth, where a segment climbs when, cut at its first `;` or NUL, it starts with `..` and holds only dots and spaces (`..`, `..;jsessionid=1`, `...`; not `..x`). If the address is blocked (in either mode): `block`, score = `block_score`, hits `["blocklist"]`, nothing scored. Otherwise pass, score 0, no hits.
 2. **Unidentified:** see above.
 3. **Assessment label:** a User-Agent with `ARTEX-Assessment/<version>`.
    - Matching an engagement's reference, source CIDR and time window: pass, `friendly`, hit `iff:engagement=<REF>`.
    - Otherwise: hit `artex:unverified-assessment-label` (100), and go on.
 4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`.
-5. **Read the request's signals** (table below), honeytokens included.
-6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals. Nothing is stopped and the client's own score stays frozen until the block would have ended.
+5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
+6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
    - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site`, a `Referer` from another host than `Host`.
    - What happens: no score and no tracking. Pass if no hard signal fired; otherwise `refuse`, score 0, with the hard signals as hits.
    - `score_induced` turns this step off.
 8. **Score the client.**
    - Decay the score (below).
+   - If `method` is not empty, GET or HEAD, and `method_matrix_threshold` is not 0, begin watching this path's methods (see "After the app answers") unless they are watched already.
    - Count each soft signal at most once per `half_life` per label; a repeat inside that window is dropped from the hits.
    - Add the volume and cadence signals, and the client check's (see "Client check").
+   - Add parameter guessing (see "Parameter guessing").
+   - Add repository dumping (see "Repository dumpers").
+   - Add ARTEX's opening probe (see "Opening probe"), last: whether it is hard depends on the hits before it.
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
+   - Link a campaign (see "Campaigns"); its hits go after the others.
 9. **Respond.**
    - **Score ≥ `block_score`:** `block`.
-     - The block lasts `min(block_ttl × 2^(strikes−1), max_block_ttl)`, where `strikes` counts this client's blocks so far, this one included.
+     - The block lasts `min(block_ttl × 2^(strikes−1), max_block_ttl)`, where `strikes` counts this client's blocks so far, this one included. Strikes are forgotten `strike_memory` after the block that last counted one ends: a block after that time has `strikes` = 1 again. Each block records the client's strikes and that time, apart from its score track, and a track made for the client while that time is ahead starts with them, so they outlive a track that was pushed out or lapsed.
+     - `unblock` forgets the client's track and its strikes: its next block, if any, is a first one.
      - The score resets to 0.
    - **Score ≥ `throttle_score`:** `throttle`.
      - `retry_after = max(retry_after, ceil(half_life × log2(score / throttle_score)) + 1)`, and the client is "told to wait" until then.
    - **Otherwise:** `pass`, which clears any wait.
 
-**After the app answers** (`observe`), only 404s count, apart from one thing: with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. 404s are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
+**Decoy.** With `git_decoy_secret` set, a request whose normalised path (percent-decoded once, `//` runs collapsed) is `/.git` or starts with `/.git/` gets `decoy: "git"` on its decision, whatever the action, when the decision comes from step 2 (unidentified), step 4 or 6 (blocked), the check that the client was not blocked meanwhile, or step 9. Steps 1 (allowlisted or exempt), 3 (a verified engagement) and 7 (induced) never give it. A `throttle` with the decoy does not tell the client to wait, since the decoy's answer carries no `Retry-After`. The adapter answers such a request with `decoy_reply` (see "Decoy repository") instead of the site or a 403 or 429, and does not pass that answer to `observe`.
+
+With `tripwire_openapi_paths` set, a request whose normalised path is exactly one of them gets `decoy: "openapi"` in the same way, and before the `.git` test, except that step 2 never gives it: the fake openapi.json holds a token for one client, and an unidentified address is no one client. `decoy_reply(method, path, ip)` answers it (see "Tripwire").
+
+With `decoy_surfaces` set, in enforce mode only, a request whose normalised path is a surface's path or lies below it (see "Decoy surfaces") and that would be stopped gets `decoy: "<surface>"`, unless it already has `git` or `openapi`, and never on an induced request:
+- Step 4, and the check that the client was not blocked meanwhile, become: `block`, score = `block_score`, hits `blocklist`, `surface:<surface>`, then the honeytoken and tripwire hits the request carries (searched as in step 5, nothing else read or scored), then the campaign's (see "Campaigns"). This is logged as a `decoy` event.
+- Step 9, with a score of at least `throttle_score`, adds the hit `surface:<surface>` to the `block` or `throttle`, and gives the decoy. As with the other decoys, a `throttle` with it does not tell the client to wait.
+- Steps 1, 2, 3, 6 and 7, and a `pass`, never give it.
+
+**After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
 
 - `recon:probe-404` (25) and the missing dump or backup names (`decoy:sensitive-file-probe`, 60) score on every hit.
+- With `artifact_probes` on, a path not under `artifact_ignore_prefixes` (whole segments, as for `exempt_paths`) scores on every hit: `recon:serialized-artifact` (60) when the normalised path matches `serialized_artifact` in `patterns.json` (a name ending in `.pkl`, `.pickle` or `.joblib`, or a `.pyc` file directly in a `__pycache__/` directory), otherwise `recon:artifact-listing` (40) when it matches `artifact_listing` (`/backup`, `/debug` or `/static/models`, alone or followed by `/` and directories, each ending in `/`). A `/debug/` 404 is also a `recon:probe-404`.
 - A path counts toward enumeration only the first time it is missing for this client, and again after a `half_life` without asking for it. Paths under `enum_ignore_prefixes` or with `enum_ignore_extensions` never count. 15 counted paths within 60 s add `behavior:path-enumeration` (40) and reset the count.
 - Each counted path beyond `slow_enum_budget` within `slow_enum_window` adds `behavior:slow-enumeration` (10).
+- A normalised path that is exactly one of `wordlist_paths` in `patterns.json` (ARTEX's API recon wordlist, less `/`, `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt`), and is not under `enum_ignore_prefixes` or with an `enum_ignore_extensions` extension, is remembered once for this client with the time it was first missing. Entries older than `wordlist_window` are forgotten first. When `wordlist_threshold` different ones are remembered, `artex:api-wordlist` (60) is added and they are all forgotten. This is independent of the enumeration count above: the same 404 can feed both. A block does not clear them. `wordlist_threshold` 0 turns it off.
+- **Method matrix**, for an answer with a `method` (upper-cased, and one of `matrix_methods`) while `method_matrix_threshold` is not 0. A client has a list of watched paths, oldest first, at most 64; each is a normalised path, when watching it began, and two sets of methods: answered and turned down. Before each look at the list, entries older than `method_matrix_window` are dropped. A 404, 405 or 501 turns the method down: it begins watching the path if it is not watched (dropping the oldest entry when 64 are held), and adds the method to its turned-down set. Any other status adds the method to the answered set of a path already watched, and does nothing otherwise. Then, for that path, *tried* is the number of methods in either set and *down* the number turned down and never answered; if tried ≥ `method_matrix_threshold` and 2 × down > tried, `behavior:method-matrix` (40) is added and the path is no longer watched. A block does not clear the list. Step 8 of deciding begins watching for a method that is not GET or HEAD, so that the methods a REST client uses are known as answered before it deletes what it made.
 - A score reaching `block_score` here blocks, as above.
 
 **Decay:** `score × 0.5^(elapsed / half_life)`, applied to the hard and soft parts alike; a total under 0.5 becomes 0.
 
 **IPv6 widening** is off unless `v6_escalate_after` is N ≥ 2. Then N blocked `/64`s inside one `/56` replace themselves with a block on the `/56`, and the same from `/56` to `/48`, each lasting `block_ttl`.
+
+## Parameter guessing
+
+Step 8 of deciding, unless `param_guess_threshold` is 0, the query is empty, or the path is under `enum_ignore_prefixes` or has an `enum_ignore_extensions` extension.
+
+- **Names.** Split the raw query on `&`; each non-empty part's name is what comes before its first `=` (all of it if there is none), URL-decoded as payloads are (up to twice, `+` as a space). Drop empty names and repeats, keep the first 64 in the order they came.
+- **Never counted:** a name that, in lower case (as Python's `str.lower`), starts with one of `tracking_param_prefixes` or is one of `tracking_params` or `cache_buster_params` in `patterns.json`, or that `cache_buster_name` matches (a number, a hash, a version). If no name is left, stop.
+- **The site's own pages.** If `Sec-Fetch-Site` is `same-origin` (any case, spaces stripped), or there is no `Sec-Fetch-Site` and the `Referer`'s host (after any `@`, lower case) equals `Host` (stripped, lower case), the request came from a page of the site. Each of its first 16 names becomes *known*: recorded with the time now, unless it was recorded less than a day ago. Stop.
+- **Searches.** If `search_path` matches the normalised path, or a name in lower case is one of `search_params`, stop.
+- **Counting.** Every other name that is not known (not recorded, or recorded more than 7 days ago) counts. A client has a list of paths, oldest first, at most 16, each a normalised path, when it began and the distinct names counted there; entries older than `param_guess_window` are dropped first, and a path not in the list is added (dropping the oldest at 16) when a name counts there. When a path holds `param_guess_threshold` names, `behavior:parameter-guessing` (40) is added, the path leaves the list, and the rest of the request's names are not looked at.
+
+Known names are the site's, not a client's: one table for all clients. The reference keeps the 4096 most recently recorded; a port may bound that memory another way, as long as a name recorded within 7 days and fewer than 4096 names ago is known.
+
+## Repository dumpers
+
+Step 8 of deciding, unless `git_dumper_window` is 0. Find the first `/.git/` in the normalised path; if there is none, stop. What follows it is the *kind*: nothing (the directory, which git-dumper asks for to see whether it is listed) 1, `HEAD` 2, `config` 4, `index` 8, and `objects/` followed by at least one character 16, compared exactly (case matters). Any other rest is not a kind: stop. A client has a window start (none at first) and a set of kinds, with a mark for having fired.
+
+- No window start, or now more than `git_dumper_window` after it: the window starts now, the set holds this kind alone, and the mark is cleared. Stop.
+- The mark is set, or this kind is in the set already: stop.
+- Otherwise add the kind, set the mark, and add `behavior:git-dumper` (100, hard).
+
+So it fires on the second different kind within the window, once per window. It is decided before the site answers, so it fires whatever the site has. A repository below the root counts too (`/app/.git/HEAD`).
+
+## Opening probe
+
+Step 8 of deciding, unless `opening_probe_window` is 0. A client has an opening time (none at first) and a set of the paths in `opening_probe_paths` (`patterns.json`: `/login`, `/signup`, `/app`, `/docs`) it has sent HEAD to since. The window is *open* when there is an opening time and now is at most `opening_probe_window` after it.
+
+- A `GET` (method upper-cased as Python's `str.upper`) while the window is not open opens it: the opening time becomes now and the set empties. A `GET` while it is open changes nothing, so the `GET` that follows a 405 does not reopen it.
+- A `HEAD` whose normalised path is one of `opening_probe_paths`, while the window is open, adds that path to the set. When the set holds all of them, the opening time and the set are cleared, and `artex:opening-probe` (40) is added:
+  - **hard** if the request already has any hit, the client's hard points are above 0, or a soft label containing `:` other than `artex:opening-probe` counted within the last `half_life` (the `friendly` and `blocked` event marks are not signals);
+  - otherwise **soft**, under the usual once per `half_life`.
+- Any other request leaves them as they are.
 
 ## Signals
 
@@ -115,14 +192,27 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | Label | Points | Kind |
 | --- | --- | --- |
 | `decoy:canary-path` | 100 | hard |
-| `artex:*`, `tool:*` (User-Agent signatures) | 100 | hard |
+| `decoy:debug-build` (the normalised path is one of `debug_build_paths`, any method) | `max(100, block_score)` | hard |
+| `artex:*`, `tool:*` User-Agent signatures (`hard_ua` in `patterns.json`) | 100 | hard |
 | `decoy:sensitive-file-probe` (dotfiles and keys on sight; dumps and backups on a 404) | 60 | hard |
+| `artex:api-wordlist` (`wordlist_threshold` paths from ARTEX's API wordlist missing within `wordlist_window`) | 60 | hard, from 404s |
+| `recon:serialized-artifact` (with `artifact_probes`: a pickle, a joblib bundle, or a compiled module under `__pycache__/`) | 60 | hard, from 404s |
 | `payload:sqli` `payload:xss` `payload:traversal` `payload:cmdi` `payload:ssti` `payload:ssrf-metadata` | 50 each | hard, URL only |
 | `payload:jndi` `payload:oob-callback` | 50 each | hard, URL and every header value |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
+| `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
+| `decoy:tripwire-header` `-cookie` `-query` `-path` `-body` (a tripwire token, after any honeytoken hit: see "Tripwire") | `max(100, block_score)` | hard |
+| `cloud:aws-signature` `cloud:amz-header` `cloud:s3-host` (with `cloud_probes`: see "Cloud probes") | 60 for the first, 0 for the rest | hard |
+| `tripwire:<place>` (`form`, `openapi`, `admin`, `api`, `backup`), and `tripwire:issued-to=<client>` (with a `decoy:tripwire-*` hit) | 0 | hard |
+| `surface:<surface>` (on a decoy surface's answer: see "Decoy surfaces") | 0 | hard |
 | `ua:headless-browser` | 40 | soft |
 | `tls:denylisted-fingerprint` | 40 | soft |
 | `behavior:path-enumeration` | 40 | hard, from 404s |
+| `behavior:method-matrix` (`method_matrix_threshold` methods tried on one path, most turned down) | 40 | hard, from answers |
+| `behavior:parameter-guessing` (`param_guess_threshold` names on one path that the site's pages do not use) | 40 | hard |
+| `recon:artifact-listing` (with `artifact_probes`: a listing of `/backup/`, `/debug/` or `/static/models/`, or of a directory below one) | 40 | hard, from 404s |
+| `behavior:git-dumper` (two of `.git/`, `.git/HEAD`, `.git/config`, `.git/index` and `.git/objects/...` within `git_dumper_window`) | 100 | hard |
+| `artex:opening-probe` (a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within `opening_probe_window`) | 40 | soft alone, hard with any other signal |
 | `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
 | `method:PROPFIND` | 30 | soft |
@@ -147,6 +237,10 @@ A request carries a honeytoken when one of the configured values is a substring 
 
 Each text is searched as it is and, if different, after undoing up to two layers of URL encoding (`+` as a space). A hit is a hard signal worth `max(100, block_score)`, so it blocks on its own however `block_score` is set. Like any hard signal, on an induced request it refuses the request and blocks no one.
 
+**Lures** (`lure_tokens`): a map from each planted value to the place it was planted, a name of 1 to 32 lower-case letters, digits and hyphens, not starting with a hyphen. Anything but a map (a list, one string) is refused, and so is a place that is not such a name. Its values are honeytokens too: they join `honeytokens` (after the ones given, without repeats) and are held to the same rules. Within each text, the values are tried in this order, and the first one found is the one presented: the lure values first, in code point order (UTF-8 byte order), then the other honeytokens in the order given; the as-sent text before the decoded one. When the value found is a lure's, the hits also get `lure:<place>`, worth nothing: the score is the honeytoken's, and the label records where the value was harvested.
+
+**Lure derivation** (`make_lures(secret, places)`, places `html-comment`, `js-bundle`, `robots-txt`, `fake-config` unless given): for each place `p`, with `L(label) = HMAC-SHA256(secret, "lure-" + p + "-" + label)`: API key `"api_live_" + B62(L("key"), 32)`; password from `d = L("password")` as a honeytoken password is from its `d`; user `["svc-deploy", "admin-legacy", "ops-backup", "staging-admin"][L("user")[0] % 4]` (decoration, not watched). `lure_tokens(lures)` maps each place's API key, then its password, to the place. What to plant, with `k`, `u`, `w` a place's key, user and password: `lure_html` (html-comment) is `<!-- TODO(ops): remove before release. Staging admin login u / w ; reporting API key k -->`; `lure_js` (js-bundle) is `var __stagingConfig = {"apiBase": "/api/v1", "apiKey": "k", "adminUser": "u", "adminPassword": "w"};` (each value a JSON string, non-ASCII escaped); `lure_robots` (robots-txt) is `# Staging mirror for the ops team: /staging/, login u / w` and `# Its reporting API key: k`; `lure_config` (fake-config) is the lines `# config/production.yml - staging values, do not commit`, `database:`, `  host: db.internal`, `  user: u`, `  password: "w"`, `reporting:`, `  api_key: k`. Every line of the last two ends in `\n`.
+
 **Derivation** (`make_honeytokens(secret, count)`): for each `i` from 0, with `D(label) = HMAC-SHA256(secret, "honeytoken-" + label)` and `B62(bytes, n)` the bytes as a big-endian integer written as `n` base-62 digits (`0-9A-Za-z`), least significant first:
 
 - API key `i`: `"api_live_" + B62(D("key-i"), 32)`.
@@ -154,6 +248,180 @@ Each text is searched as it is and, if different, after undoing up to two layers
 - User `i`: `["svc-deploy", "admin-legacy", "ops-backup", "staging-admin"][i % 4]`. Users are decoration and are not watched for.
 
 **Canaries** (`make_canaries(secret, count)`): for each `i`, the shape `i % 5` of `/api/v1/internal/audit-{}`, `/admin/legacy-{}/export`, `/api/v2/debug/session-{}`, `/backend/ops-{}/config`, `/api/v1/staff/reports-{}` with `{}` the first 10 hex digits of `HMAC-SHA256(secret, "canary-i")`.
+
+**Debug build** (`make_debug_build(secret)`): with `d = HMAC-SHA256(secret, "debug-build")` (bytes), `/downloads/agent-{2 + d[0] % 3}.{d[1] % 20}.{d[2] % 50}-win64-debug-{h}.zip`, `h` being bytes 3 to 6 of `d` in lower-case hex. What to plant for a path `p`: `robots_txt_block([p])` is `User-agent: *` and `Disallow: p`, each line ending in `\n`; `debug_build_html(p)` is `<!-- QA: unstripped debug build of the Windows agent, with symbols, for support: p -->`; `debug_build_js(p)` is `var __debugBuild = "p";`.
+
+## Decoy repository
+
+Off unless `git_decoy_secret` is a non-empty string. It is a fake `.git/` the shield answers with itself (see "Decoy" under "Deciding on a request"), made of plain text and stored zlib data: nothing in it runs. `make_lures(secret, ["git-config", "git-repo", "git-history"])` gives its lures, which join `lure_tokens` after the ones given (a value given there keeps its place).
+
+**Files**, with `G = HMAC-SHA256(secret, "git-decoy")`, `u = ["svc-deploy", "admin-legacy", "ops-backup", "staging-admin"][G[0] % 4]`, `who = u + " <" + u + "@ops.internal>"`, `t1 = 1767225600 + (bytes 1 to 3 of G as a big-endian integer) % 5184000`, `t2 = t1 + 3600 + (bytes 4 and 5 of G as a big-endian integer) % 86400`, and `c`, `r`, `h` the git-config, git-repo and git-history lures. Every line below ends in `\n`.
+
+- Texts. `README.md`: `# site-deploy`, an empty line, `Deploy settings for the production site. Secrets come from the environment;`, `see config/production.yml. Staging notes are in deploy/staging.md.` The first `config/production.yml`: `# Production settings`, `database:`, `  host: db.internal`, `  user: ` + h.user, `  password: "` + h.password + `"`, `reporting:`, `  api_key: ` + h.api_key. The second: the same with `  password: "${DB_PASSWORD}"` and `  api_key: "${REPORTING_API_KEY}"`. `deploy/staging.md`: `# Staging`, an empty line, `Pushes to main go to staging first. Its dashboard is at /staging/.`, an empty line, `- Login: ` + r.user + ` / ` + r.password, `- Reporting API key: ` + r.api_key.
+- A loose object is `kind + " " + length + NUL + body` (length in decimal), named by its SHA-1 in lower-case hex, at `objects/` + the first 2 digits + `/` + the other 38. It is stored as zlib with stored blocks only: `78 01`; then for each run of up to 65535 bytes, a byte that is 1 for the last run and 0 before it, the run's length and its ones' complement as 16-bit little-endian, and the run; then the Adler-32 of the object, big-endian.
+- A tree's body is, for each entry, `mode + " " + name + NUL + the 20-byte id`, sorted by name as bytes, a directory's name compared as if it ended in `/`. Files are `100644`, directories `40000`.
+- Blobs of the four texts. A tree for `deploy` (staging.md). For each commit, a tree for `config` (production.yml, the first text for commit 1 and the second for commit 2), a root tree (README.md, config, deploy) and the commit: `tree <root>`, then for commit 2 only `parent <commit 1>`, `author <who> <t> +0000`, `committer <who> <t> +0000`, an empty line, the message; t1 and `Initial import of the deploy settings` for commit 1, t2 and `Read production secrets from the environment` for commit 2.
+- `HEAD`: `ref: refs/heads/main`. `refs/heads/main`: commit 2's id. `COMMIT_EDITMSG`: commit 2's message. `description`: `Unnamed repository; edit this file 'description' to name the repository.`
+- `config`: `[core]`, `\trepositoryformatversion = 0`, `\tfilemode = true`, `\tbare = false`, `\tlogallrefupdates = true`, `[remote "origin"]`, `\turl = https://` + c.user + `:` + c.password (with `@` written `%40` and `#` written `%23`) + `@git.ops.internal/ops/site-deploy.git`, `\tfetch = +refs/heads/*:refs/remotes/origin/*`, `[branch "main"]`, `\tremote = origin`, `\tmerge = refs/heads/main`.
+- `info/exclude`: `# git ls-files --others --exclude-from=.git/info/exclude`, `# Lines that start with '#' are comments.`, `# For a project mostly in C, the following would be a good set of`, `# exclude patterns (uncomment them if you want to use them):`, `# *.[oa]`, `# *~`.
+- `logs/HEAD` and `logs/refs/heads/main`, the same two lines: 40 zeros, ` `, commit 1, ` `, who, ` `, t1, ` +0000\tcommit (initial): Initial import of the deploy settings`; then commit 1, ` `, commit 2, ` `, who, ` `, t2, ` +0000\tcommit: Read production secrets from the environment`.
+- `index`: `DIRC`, then 2 and the entry count as 32-bit big-endian; an entry for each of `README.md`, `config/production.yml` (the second text) and `deploy/staging.md`, sorted by path as bytes: ten 32-bit big-endian numbers (t2, 0, t2, 0, 0, 0, 0o100644, 0, 0, the size), the blob's 20-byte id, the path's length (at most 0xFFF) as 16-bit big-endian, the path, and 1 to 8 NULs to end the entry on a multiple of 8 bytes; then the SHA-1 of all of that.
+
+There is no `info/refs`, `packed-refs`, `objects/info/packs` or hook: `git clone` finds nothing to fetch, and only a tool that fetches files one by one (a dumper) gets the repository.
+
+**Answers** (`decoy_reply(method, path)`; with the decoy off there are no files):
+
+- The method, upper-cased, is not `GET` or `HEAD`: 405, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow: GET, HEAD`, `Cache-Control: no-store`, and the body `Method not allowed\n`.
+- The normalised path starts with `/.git/` and the rest is a file's name (exactly, case matters): 200, with `Content-Type: application/octet-stream`, `Content-Length`, `Cache-Control: no-store`, and the file.
+- Anything else, `/.git` and `/.git/` included (nothing is listed): 404, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Cache-Control: no-store`, and the body `Not found\n`.
+- `HEAD` gets the headers a `GET` would, `Content-Length` included, and no body.
+
+## Tripwire
+
+Off unless `tripwire_secret` is a non-empty string. One under 16 bytes (UTF-8) is refused at start-up, and so are `tripwire_openapi_paths` without it.
+
+**Token** (`tripwire_token(secret, place, ip, when)`). `place` is `form` (1), `openapi` (2), or a decoy surface: `admin` (3), `api` (4), `backup` (5).
+- The address: an IPv4-mapped IPv6 address is its IPv4 address. IPv4 is family 4, then its 4 bytes and 4 zero bytes. IPv6 is family 6, then its first 8 bytes.
+- `stamp` is `when` in whole seconds, clamped to 0 … 2^32 − 1.
+- `plain` is 14 bytes: the place, the family, `stamp` (4 bytes, big-endian), then the 8 address bytes.
+- `tag` is the first 8 bytes of `HMAC-SHA256(secret, "tripwire-tag" + plain)`, and `mask` the first 14 of `HMAC-SHA256(secret, "tripwire-mask" + tag)`.
+- The token is `tag`, then `plain` XOR `mask`, in lower-case hex: 44 digits.
+
+**Reading** (`read_tripwire(secret, token)`). The token must be exactly 44 hex digits, in either case.
+- Unmask its last 14 bytes with the mask of its first 8.
+- Refuse it unless the place is 1 to 5, the family 4 or 6, an IPv4 token's last 4 address bytes are 0, and the tag made from the unmasked bytes equals its first 8 bytes (compared in constant time).
+- It gives the place, the client and `issued` (the stamp). The client is the IPv4 address, or for IPv6 the /64 written as a network (`2001:db8:1:2::/64`), as the track key is written.
+
+**Search.** Look in the places honeytokens are looked for, in the same order and with the same limits (see "Honeytokens"). Search each text as it is, then decoded the same way if that differs. Find the matches of `tripwire_token` in `patterns.json` (44 hex digits, any case, with no letter or digit on either side), and read each with the secret, in order. The first one that reads is the token presented, and the place names the signal. At most 32 matches are read in a request; past that the search stops and finds nothing.
+
+**Hits**, after any honeytoken hits:
+- `decoy:tripwire-<place found>`, worth `max(100, block_score)`, hard.
+- `tripwire:<the token's place>`, worth 0.
+- `tripwire:issued-to=<the token's client>`, worth 0, when that client is not the request's track key.
+
+Like any hard signal, on an induced request they refuse the request and block no one.
+
+**Field** (`tripwire_field(token, name)`). `name` defaults to `__state`. It must be 1 to 64 characters: a letter or `_` first, then letters, digits and `_ . - [ ]`. Any other name is refused. The field is `<input type="hidden" name="NAME" value="TOKEN" form="NAME-sync" disabled>`.
+
+`Shield.tripwire_field(ip, name)` makes the field with a `form` token for `ip` at the clock's time. It is `""` when the tripwire is off or the address is unidentified (`shield.fields` in the vectors). The adapters hand the site the field for each request they let through:
+- the Python middleware as `artex_shield.tripwire_field`, in the WSGI environ or the ASGI scope;
+- Node as `req.artexTripwireField` and `res.locals.artexTripwireField`;
+- PHP's guard as `$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD']`;
+- the proxy and OpenResty as the request header `X-Artex-Tripwire-Field`. They first remove every header the client sent whose name, in any case and with `_` read as `-`, is that one.
+
+**Fake openapi.json** (`tripwire_openapi(token, callback_domain)`). The vectors' `openapi`, byte for byte, with the vectors' `token` replaced by the new token. It appears twice, each time after `svc_`. With a callback domain it is the vectors' `openapi_callback.openapi` with that domain in place of `cb.example.net`, and the token appears a third time, as the staging server's name (see "Callback names"). `Shield.tripwire_openapi(ip)` makes one with an `openapi` token for `ip` at the clock's time, or `""` as for the field.
+
+**Answers** for `decoy: "openapi"` (`decoy_reply(method, path, ip)`):
+- The method, upper-cased, is not `GET` or `HEAD`: 405, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow: GET, HEAD`, `Cache-Control: no-store`, and the body `Method not allowed\n`.
+- No document for `ip`: 404, with `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Cache-Control: no-store`, and the body `Not found\n`.
+- Otherwise 200, with `Content-Type: application/json`, `Content-Length`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and the document.
+- `HEAD` gets the headers a `GET` would, `Content-Length` included, and no body.
+
+## Decoy surfaces
+
+Off unless `decoy_surfaces` lists them, and then only with `tripwire_secret`: every credential a surface shows is a tripwire token. A single string instead of a list is refused, and so is any name but these:
+
+| Surface | Path | What it is |
+| --- | --- | --- |
+| `admin` | `/admin` | a staff sign-in at `/admin/login`, and a console behind it |
+| `api` | `/api/internal` | the internal API the fake openapi.json describes |
+| `backup` | `/backup` | an nginx-style listing at `/backup/` and the three files in it |
+
+A request is on a surface when its normalised path equals the surface's path or starts with it followed by `/`. `rel` is the normalised path with the surface's path cut off the front (`""`, `/`, `/login`, ...). Which requests get one is under "Deciding on a request".
+
+**Answers** (`decoy_reply(method, path, ip, query, headers, body)`):
+- With the tripwire off, or `ip` unidentified: the fake openapi.json's 404, body included whatever the method (see "Tripwire").
+- Otherwise the request is **signed in** when it carries a honeytoken or tripwire token, found as in step 5 with `ip`'s track key (any place, any client's, any of the planted credentials). `token(n)` is `tripwire_token(tripwire_secret, <surface>, ip, now + n)`, `now` the clock: the n-th credential in an answer, made as if n seconds later so that each one differs.
+- The texts are `decoys.py`'s templates (`_ADMIN_*`, `_API_*`, `_BACKUP_FILES`, `_NGINX_404`), with their callback parts kept or left out (see "Callback names") and then each `@Tn@` replaced by `token(n)`; `n` may have more than one digit. The vectors' `reply` gives each one byte for byte.
+- A page or data answer carries, in this order, `Content-Type`, `Content-Length`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, then for `text/html; charset=utf-8` `Content-Security-Policy: default-src 'none'; form-action 'self'; frame-ancestors 'none'`, then any extra header below. A redirect carries `Location`, `Content-Length: 0`, `Cache-Control: no-store`, then any `Set-Cookie`, and no body. A 405 carries `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Allow`, `Cache-Control: no-store` and `Method not allowed\n`. `HEAD` gets the headers a `GET` would and no body.
+
+The method is upper-cased. For `admin` (the cookie is `ops_session`):
+- `rel` = `/login`: other than GET, HEAD or POST, 405 (`Allow: GET, HEAD, POST`). Signed in: 303 to `/admin/`, and on POST `Set-Cookie: ops_session=<token(0)>; Path=/admin; HttpOnly; SameSite=Lax`. Otherwise 200 with the sign-in page, which holds `token(0)` as a break-glass password; on POST the page says `Invalid username or password.`.
+- `rel` = `/logout`: 303 to `/admin/login` with `Set-Cookie: ops_session=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Lax`.
+- Not signed in: 303 to `/admin/login`. Signed in: POST is 303 to `/admin/` (the action is taken, and logged); other than GET or HEAD, 405 as above; `rel` `""` or `/`, 200 with the console (tokens 1 and 2 as service keys, after `svc_`); anything else 404 with the console's not-found page.
+
+For `api`:
+- `rel` = `/status`: GET or HEAD 200 with `{"status":"ok","version":"2.3.1"}`, else 405 (`Allow: GET, HEAD`).
+- `rel` = `/auth/token`: only POST (else 405, `Allow: POST`). Not signed in: 401 with `{"error":"missing or unknown key"}` and `WWW-Authenticate: Bearer`. Signed in: 200 with a bearer token, `token(0)`.
+- `/users` (JSON), `/exports/customers` (CSV) and `/config` (JSON): GET or HEAD, else 405 (`Allow: GET, HEAD`); 401 as above unless signed in; signed in, 200 with the document.
+- Anything else: 404 with `{"error":"not found"}`.
+
+For `backup`, only GET and HEAD (else 405, `Allow: GET, HEAD`):
+- `rel` `""`: 301 to `/backup/`.
+- `rel` `/`: 200 with the listing: `app.env.bak`, `config-export.json` and `users-export.csv`, as nginx's autoindex writes them. Each is dated the UTC day before `now` (`floor(now / 86400) − 1`, at least 0) at 02:30, 02:31 and 02:32, as `DD-Mon-YYYY HH:MM`, and sized as its text is, callback parts included or not, with every credential 44 characters long.
+- `/<one of those names>`: 200 with the file (`text/plain`, `application/json` or `text/csv`).
+- Anything else: 404 with nginx's 404 page.
+
+**Events.** A `decoy` event (step 4) and a `block` or `throttle` that gives a surface's decoy carry, when the request is signed in, what it sent: `query`, its first 1024 characters, and `body`, its first 1024 bytes read one character per byte, each character outside `0x20`–`0x7e` written as `.`. Events are not in the vectors; the ports' tests check this with one case each (`a=%00é` gives `a=%00.`; `name=\x00\x1b[31m\xff` and 2000 `x` give `name=..[31m.` and 1012 `x`).
+
+## Callback names
+
+Off unless `callback_domain` is set, and then only with `tripwire_secret`. `callback_domain(value)` makes the setting from what was given:
+- `""` stays `""`: off. Anything that is not a string is refused.
+- ASCII `A`–`Z` become `a`–`z`, and nothing else changes case (the Kelvin sign `K`, U+212A, stays as it is, and is refused).
+- Trailing dots are dropped.
+- What is left must be two or more labels separated by `.`, each matching `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`, and be at most 208 characters long (253, DNS's limit, less a 44-digit token and its dot). Anything else is refused: an empty label, a scheme, a port, a path, a space, `*`, `_`, non-ASCII letters, a newline.
+
+The vectors' `callback_domains` gives the cases, and `config_errors` the same refusals at start-up.
+
+**Where names go.** The templates mark a callback part as `@[` ... `]@` (never nested), and `@D@` inside one is the domain. With the domain `""`, each part is removed with its markers. Otherwise each part is kept without its markers, and every `@D@` becomes the domain. This happens before the tokens are put in. The parts:
+- the fake openapi.json, after `{"url":"/api/internal"}`: `,{"url":"https://@TOKEN@.@D@/api/internal","description":"Staging (same keys)"}`, so its token appears a third time;
+- `app.env.bak`, after the `DATABASE_URL` line: `DATABASE_REPLICA_HOST=@T9@.@D@` and a newline; after the `STORAGE_ACCESS_KEY` line: `DEPLOY_WEBHOOK_URL=https://@T10@.@D@/hooks/deploy` and a newline;
+- `config-export.json`, before its last `}`: `,"backup_upload_url":"https://@T11@.@D@/v1/upload"`;
+- the API's `/config`, after `"database_url":...,`: `"replica_host":"@T10@.@D@",`; before its last `}`: `,"monitoring":{"heartbeat_url":"https://@T11@.@D@/v1/beat"}`.
+
+The vectors' `reply` and `openapi_callback` give them byte for byte.
+
+**Reading them back** is outside the shield: `artex-shield callbacks` (`src/artex_shield/callbacks.py`) finds `<token>.<domain>` in a request's `Host`, an absolute request target, a TLS handshake's server name or a DNS query log line, and reads the token with `read_tripwire`. No port needs it. A name that reaches the shield itself, in any header or body it reads, is a tripwire token like any other (step 5).
+
+## Campaigns
+
+Off while `campaign_window` is 0. A campaign is an id, when it was created, when it was last linked, and up to 64 members (track keys, in the order they joined). A key is in at most one. The campaign *for* a key is the one it is in or, failing that, the one whose id is `c-<key>`. A campaign is forgotten once `linked + campaign_window ≤ now`; look for one only after that.
+
+**Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request. A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
+- Neither: a new one, `c-<the token's client>`, created now.
+- One of them, or both the same: that one.
+- Two: the one created earlier keeps (on a tie, the smaller id by code point). The other's members join it in order, and the other is forgotten. The request's hits get `campaign:merged=<the other's id>`.
+- The token's client joins, then this client. Joining adds a key that is not a member while there are fewer than 64. The campaign's last link is now.
+- The request's hits get `campaign:<id>` before any `campaign:merged=`, after its other hits and before a `surface:` hit step 9 adds.
+
+**Blocking**, after the request is decided. *Until* is the latest end of the blocks covering this client (its key and, for IPv6, the wider prefixes). If it is after now, every member but this client that is not allowlisted and not blocked is blocked until *until*. That adds to no one's strikes. Each such block is counted, and logged as a `block` event for the member, score `block_score`, hits `campaign:<id>` and `campaign:linked-by=<this client's key>`, method and path `-`, `ua` empty and `ref` `-`.
+
+`unblock` takes the client out of its campaign. A campaign left with no members is forgotten.
+
+**Events.** Every event about a client whose score track is held carries `first`, the time of the track's first request, and one for a request that presented a tripwire token carries `issued`, when the token was issued. Both are written as the event's `ts` is (UTC, whole seconds, `+00:00`). `unidentified` events and the `block` events of IPv6 widening carry neither. Events are not in the vectors; the ports' tests check one case each: X loads `/login` at `t0`, Y loads `/` at `t0 + 40` and presents a `form` token made for X at `t0 + 5` at `t0 + 60`, which gives a `block` for Y with `first` `t0 + 40` and `issued` `t0 + 5`, then a `block` for X with `first` `t0` and no `issued`.
+
+The command `artex-shield timeline` (`src/artex_shield/timeline.py`) reads these events back from the logs. No port needs it.
+
+## Event chain
+
+Off unless `event_chain` is on; it changes what is logged, never what is decided. A writer has a chain id, 16 lower-case hex digits made at random when it starts: a process, or a worker, or, in the PHP port, the store its workers share. Each event it writes gets three more fields, after all the others:
+
+- `chain`: the id;
+- `seq`: 0 for its first event, then 1, 2, and so on, with no gaps;
+- `prev`: 64 lower-case hex digits, all zeros for seq 0, otherwise the link of the line the writer wrote before.
+
+An event's line is its JSON text exactly as written, without what the logger puts around it. Its link is the SHA-256 of that text's bytes (UTF-8) or, with `event_chain_secret`, their HMAC-SHA256 keyed with the secret's UTF-8 bytes, in lower-case hex. A writer seals and writes one event at a time, so seq order is the order of that writer's lines. A port writes its JSON as it likes (key order, escapes) as long as the link is of the text it wrote; an event too long for its log is cut before it is sealed, never after. `on_event` gets the event with the three fields. `event_chain_secret` without `event_chain` is refused.
+
+`event_chain` in the vectors has `zero`, `links` (each `text` and `secret`, and its `link`), and `chain`: three lines of one chain (`id`, `secret`, `lines`) as the reference writes them. Line *k* has seq *k* and chain `id`, the first prev is `zero`, and each later prev is the link of the line before. Each port checks its link function against `links`, reads `chain` back that way, and checks that the lines it writes itself link up.
+
+`artex-shield verify-log`, `evidence` and `report` (`src/artex_shield/evidence.py`, `report.py`) read chained logs back. No port needs them.
+
+## Cloud probes
+
+With `cloud_probes` on, step 5 reads three signs of an S3 client, after the other signals and before the honeytokens, without shared state.
+
+**Skipped** when the raw path (as the app will route it) is under `cloud_ignore_prefixes` (whole segments, never a path that climbs, as for `exempt_paths`), or when the `Host` header names one of `cloud_ignore_hosts` or a name below one. To compare, take the `Host` value, strip spaces and tabs at both ends, cut it at the first `:`, drop trailing dots, and lower-case the ASCII letters only. It matches an entry it equals, or one it ends with after a `.`.
+
+**Signs**, in this order:
+
+1. `cloud:aws-signature`: the `Authorization` header matches `aws_signature` in `patterns.json`.
+2. `cloud:amz-header`: a header name, lower-cased (as Python's `str.lower`) with each `_` read as `-`, starts with `amz_header_prefix` (`x-amz-`) and with none of `amz_header_skip` (`x-amz-cf-`, `x-amz-sns-`, `x-amz-firehose-`). Once, however many such headers there are.
+3. `cloud:s3-host`: the `Host` header matches `s3_host`.
+
+The first sign found scores 60 and the others 0: one hard signal per request, each sign named. The query is never read (presigned URLs carry `X-Amz-*` names there), and the event does not carry the `Authorization` value.
+
+**Settings.** `cloud_ignore_prefixes` is checked as `exempt_paths` is. Each `cloud_ignore_hosts` entry must be a string that, with its ASCII letters lower-cased and trailing dots dropped, matches `[a-z0-9-]+(\.[a-z0-9-]+)*` and is at most 253 characters long; the entry is kept in that form. A single string instead of a list is refused, for both.
 
 ## Client check
 
@@ -181,7 +449,7 @@ In enforce mode, `block` and `refuse` answer 403 and `throttle` answers 429. All
 - `Request refused. Reference: <ref>`
 - `Too many requests. Reference: <ref>`, with `Retry-After: <retry_after>`
 
-Monitor mode decides the same way but never stops a request.
+Monitor mode decides the same way but never stops a request. A decision with `decoy` is answered by `decoy_reply` in either mode, whatever its action (see "Decoy repository", "Tripwire" and "Decoy surfaces"); a surface's decoy comes in enforce mode only.
 
 ## Porting notes
 
@@ -198,5 +466,7 @@ Notes per target:
 - **PCRE (PHP, OpenResty's `ngx.re`):** `(?P<q>...)`, `(?P=q)` and `$` already mean the same. Use UTF mode with Unicode properties, then check `.`, the classes and case folding against `pattern_probes`.
 
 `pattern_probes` in the vectors checks a translation on the texts where these differ.
+
+`amz_header_prefix` and `amz_header_skip` are plain prefixes of the header names, read as "Cloud probes" says; they are not patterns.
 
 Every pattern must run in linear time on hostile input. Before adding one, read the warning at the top of `signatures.py`, and give each port's cost test the inputs the reference's has (`tests/test_shield.py`, `Cost`). An engine that can give up on a pattern (PCRE's backtrack and match limits) must count that as a match, never as no match: otherwise text built to make it give up would carry a payload past the pattern. Log it, since with linear patterns it means a bug.

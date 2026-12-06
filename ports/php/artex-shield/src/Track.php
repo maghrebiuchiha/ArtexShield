@@ -10,6 +10,7 @@ namespace ArtexShield;
  */
 final class Track
 {
+    public ?float $first;                  // its first request, as far as the store remembers (null: not known)
     public float $hard = 0.0;              // points from signals that repeat on every hit
     public float $softPoints = 0.0;        // once-per-half-life points, capped at soft_cap
     public float $updated;
@@ -17,8 +18,22 @@ final class Track
     public array $notFound = [];           // when each newly missing path was first asked for
     public array $slow = [];               // the same, for the hourly allowance
     public array $missing = [];            // missing path -> when last asked for (128 kept)
+    public array $wordlistIds = [];        // ARTEX wordlist paths answered 404 (places in wordlist_paths),
+    public array $wordlistAt = [];         // and when each was first, oldest first
+    public array $matrixKeys = [];         // paths whose methods are watched (digests), oldest first,
+    public array $matrixAt = [];           // when each began,
+    public array $matrixOk = [];           // the methods answered there (bits in matrix_methods' order),
+    public array $matrixNo = [];           // and those turned down
+    public array $paramKeys = [];          // paths whose parameter names are counted (digests), oldest first,
+    public array $paramAt = [];            // when each began,
+    public array $paramNames = [];         // and the names not the site's sent there (digests)
+    public float $probeAt = 0.0;           // the page fetch that may open ARTEX's opening probe (0: none),
+    public int $probeSeen = 0;             // and the probe paths sent HEAD since (bits in opening_probe_paths' order)
+    public float $gitAt = 0.0;             // when the first .git/ file a dumper asks for came (0: none),
+    public int $gitKinds = 0;              // and which kinds since (Shield::GIT_KINDS, 16 for objects/, Shield::GIT_FIRED)
     public array $soft = [];               // soft label -> when it last counted
-    public int $strikes = 0;
+    public int $strikes = 0;               // blocks so far, each doubling the next one's length,
+    public float $strikesUntil = 0.0;      // counted until then: strike_memory after the last block ends
     public float $throttledUntil = 0.0;
     public ?float $pageAt = null;          // first HTML page served (client check)
     public ?float $checkedAt = null;       // last completed client check
@@ -27,6 +42,7 @@ final class Track
     public function __construct(float $now)
     {
         $this->updated = $now;
+        $this->first = $now;
     }
 
     public function score(): float
@@ -52,8 +68,13 @@ final class Track
         for ($i = 0; $i < $keep && $now - $times[$i] > $rateWindow; $i++) {
         }
         return ['h' => $this->hard, 's' => $this->softPoints, 'u' => $this->updated, 't' => array_slice($times, $i),
-            'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'f' => $this->soft, 'k' => $this->strikes,
-            'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt];
+            'n' => $this->notFound, 'w' => $this->slow, 'm' => $this->missing, 'l' => $this->wordlistIds,
+            'la' => $this->wordlistAt, 'xk' => $this->matrixKeys, 'xa' => $this->matrixAt, 'xo' => $this->matrixOk,
+            'xn' => $this->matrixNo, 'pk' => $this->paramKeys, 'pa' => $this->paramAt, 'pn' => $this->paramNames,
+            'oa' => $this->probeAt, 'os' => $this->probeSeen, 'ga' => $this->gitAt, 'gk' => $this->gitKinds,
+            'f' => $this->soft, 'k' => $this->strikes, 'ku' => $this->strikesUntil,
+            'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
+            'fs' => $this->first];
     }
 
     public static function fromArray(array $a): self
@@ -65,12 +86,28 @@ final class Track
         $t->notFound = array_map('floatval', $a['n']);
         $t->slow = array_map('floatval', $a['w']);
         $t->missing = array_map('floatval', $a['m']);
+        $t->wordlistIds = array_map('intval', $a['l'] ?? []);       // absent from tracks saved before it
+        $t->wordlistAt = array_map('floatval', $a['la'] ?? []);
+        $t->matrixKeys = array_map('strval', $a['xk'] ?? []);       // absent from tracks saved before it
+        $t->matrixAt = array_map('floatval', $a['xa'] ?? []);
+        $t->matrixOk = array_map('intval', $a['xo'] ?? []);
+        $t->matrixNo = array_map('intval', $a['xn'] ?? []);
+        $t->paramKeys = array_map('strval', $a['pk'] ?? []);        // absent from tracks saved before it
+        $t->paramAt = array_map('floatval', $a['pa'] ?? []);
+        $t->paramNames = array_map(static fn (array $n): array => array_map('strval', $n), $a['pn'] ?? []);
+        $t->probeAt = (float) ($a['oa'] ?? 0.0);                   // absent from tracks saved before it
+        $t->probeSeen = (int) ($a['os'] ?? 0);
+        $t->gitAt = (float) ($a['ga'] ?? 0.0);                     // absent from tracks saved before it
+        $t->gitKinds = (int) ($a['gk'] ?? 0);
         $t->soft = array_map('floatval', $a['f']);
         $t->strikes = (int) $a['k'];
+        // saved before strike_memory: kept as they were until the next block
+        $t->strikesUntil = isset($a['ku']) ? (float) $a['ku'] : PHP_FLOAT_MAX;
         $t->throttledUntil = (float) $a['r'];
         $t->pageAt = $a['p'] === null ? null : (float) $a['p'];
         $t->checkedAt = $a['c'] === null ? null : (float) $a['c'];
         $t->automationAt = $a['a'] === null ? null : (float) $a['a'];
+        $t->first = isset($a['fs']) ? (float) $a['fs'] : null;      // absent from tracks saved before it
         return $t;
     }
 }

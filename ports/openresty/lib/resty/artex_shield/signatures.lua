@@ -5,7 +5,9 @@
 local py = require "resty.artex_shield.py"
 
 local byte, sub, find, concat = string.byte, string.sub, string.find, table.concat
-local re_find, re_match = ngx.re.find, ngx.re.match
+local re_find, re_match, re_gmatch = ngx.re.find, ngx.re.match, ngx.re.gmatch
+
+local bit = require "bit"
 
 local _M = {}
 
@@ -204,6 +206,35 @@ function _M.capture(rx, text)
     return m[1] or ""
 end
 
+-- The first limit matches of rx in text, in order. A failure ends the
+-- search and is logged: what was found so far is returned (see search() for
+-- when one can happen). text must be valid UTF-8.
+function _M.all(rx, text, limit)
+    local function run(options)
+        local out = {}
+        local it, err = re_gmatch(text, rx, options)
+        if not it then
+            return out, err
+        end
+        while #out < limit do
+            local m, e = it()
+            if e or not m then
+                return out, e
+            end
+            out[#out + 1] = m[0]
+        end
+        return out
+    end
+    local out, err = run(OPTIONS)
+    if err and not is_pcre1() then
+        out, err = run(NO_JIT)
+    end
+    if err then
+        failed(err, rx)
+    end
+    return out
+end
+
 local compiled
 
 -- Every table, compiled: hard_ua and soft_ua as {rx, points, label}, payloads
@@ -227,14 +258,34 @@ function _M.get()
         end
     end
     for _, name in ipairs({"assessment_ua", "browser_ua", "crawler_ua", "sensitive_paths", "missing_sensitive",
-                           "recon_paths"}) do
+                           "recon_paths", "cache_buster_name", "search_path", "serialized_artifact",
+                           "artifact_listing", "tripwire_token", "aws_signature", "s3_host"}) do
         c[name] = _M.compile(p[name])
     end
+    c.amz_header_prefix = p.amz_header_prefix       -- header names, and AWS's own that never count
+    c.amz_header_skip = p.amz_header_skip
     for _, name in ipairs({"odd_methods", "soft_methods"}) do
         c[name] = {}
         for _, m in ipairs(p[name]) do
             c[name][m] = true
         end
+    end
+    c.matrix_methods = p.matrix_methods
+    c.opening_probe_paths = {}           -- path -> its bit
+    for k, path in ipairs(p.opening_probe_paths) do
+        c.opening_probe_paths[path] = bit.lshift(1, k - 1)
+    end
+    c.opening_probe_all = bit.lshift(1, #p.opening_probe_paths) - 1
+    c.tracking_param_prefixes = p.tracking_param_prefixes
+    for _, name in ipairs({"tracking_params", "cache_buster_params", "search_params"}) do
+        c[name] = {}
+        for _, n in ipairs(p[name]) do
+            c[name][n] = true
+        end
+    end
+    c.wordlist_paths = {}                -- path -> place in the list
+    for k, path in ipairs(p.wordlist_paths) do
+        c.wordlist_paths[path] = k
     end
     compiled = c
     return c

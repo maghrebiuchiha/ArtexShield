@@ -13,7 +13,15 @@ Detects and blocks ARTEX-style automated penetration testing before WordPress ha
 ARTEX is a self-hosted, AI-driven penetration-testing platform. This plugin scores each visitor's address from what it does on your site. It looks at scanner User-Agents, probes for files that should not exist, attack payloads in URLs, guessing of paths, machine-paced requests, and decoys nobody should touch. It throttles (429) and then blocks (403) the ones that add up.
 
 * **Monitor mode by default.** It logs what it would stop and stops nothing until you switch to enforce.
-* **Decoys, planted for you:** canary paths in robots.txt and the page, and optional fake credentials (honeytokens) that block whoever presents them.
+* **Decoys, planted for you:** canary paths in robots.txt and the page, a decoy debug build that only robots.txt, an HTML comment and a script mention, and optional fake credentials (honeytokens) that block whoever presents them. Lure credentials, off unless you turn them on, plant a different fake login in each place, so the log also says where the one presented was found.
+* **Repository dumpers, optional:** block a client that fetches the files a .git/ dumper asks for first, and answer /.git/ with a decoy repository of plain text files whose fake credentials block whoever tries them. Both are off unless you turn them on, and need your web server to hand /.git/ to WordPress.
+* **A hidden-field tripwire, optional:** each visitor's own hidden field in the login, registration and lost-password forms. Browsers never send it; an automated agent that copies every field of a form posts it back and is blocked. A fake openapi.json can offer a service key that does the same. Off unless you turn it on. Keep pages that hold the field out of shared caches.
+* **Serialized and bytecode artifacts, optional:** a "not found" for a pickle, a joblib bundle or a compiled Python module, or for a listing of /backup/, /debug/ or /static/models/, counts as a hard signal. Off unless you turn it on; paths where your site really serves such files can be left out.
+* **Decoy surfaces, optional:** in enforce mode, a client the shield is stopping that asks for /admin, /api/internal or /backup gets a fake staff console, internal API or backup listing instead of the 403: plain pages and data, seeded with fake credentials of its own. Using one blocks whoever does, and what it does in the fake console is logged. Visitors who are not stopped always get your site. Off unless you turn it on.
+* **Callback names, optional:** with the tripwire or the decoy surfaces on, a callback domain of yours (where nothing real lives) makes the fake API description and the decoy configs name hosts under it, one per visitor. Point the domain at the receiver in the artex-shield Python package, or log its DNS queries, and a later lookup or request is linked to the visitor it was made for. The receiver only logs and answers with an empty response. Off unless you set a domain.
+* **Campaigns, optional:** with the tripwire or the decoy surfaces on, a token made for one visitor's address and sent back from another address within a day links the two, and every address linked is blocked as long as the one that sent it. The log names the campaign, and the artex-shield Python package's timeline command reads each address's history back from it. Off unless you turn it on.
+* **A tamper-evident log, optional:** each event line in the PHP error log names the hash of the one before, so a line changed, added or taken out shows. The artex-shield Python package checks the log (verify-log), exports an evidence bundle for a campaign, and drafts abuse reports to the networks the addresses belong to, found through the registries' RDAP. It sends nothing: you read each draft and send it yourself if you decide to. Off unless you turn it on.
+* **Cloud credentials, optional:** a request signed for AWS, carrying an X-Amz-* header (not CloudFront's, SNS's or Firehose's) or addressed to an S3 host name, as a storage client does with a key it found, counts as a hard signal. Off unless you turn it on; paths and host names that really take such requests can be left out, and your site's own address is left out for you.
 * **An optional client-side check** that notices driven browsers, as soft evidence only. Visitors without JavaScript are never affected.
 * **Requests a page made a visitor's browser send** are never held against the visitor.
 * **Blocks expire,** and repeat offences double the time.
@@ -33,6 +41,10 @@ It is a port of the open-source artex-shield Python package and is held to the s
 = Someone was blocked by mistake =
 
 They see a reference in the 403 page. Find it under Recent events or in the PHP error log, then press Unblock next to their network under "Blocked now".
+
+= Does it attack anyone back? =
+
+No. It detects, deceives on your own server and reports. Its decoys are plain data that your site serves to whoever asks for them. It never connects to a visitor, never sends anything that runs on their machine, and sends no report by itself: the abuse-report drafts of the artex-shield Python package are for you to read and send, or not. Laws differ between countries: get legal advice before you use callback names or send abuse reports.
 
 = Does it read request bodies? =
 

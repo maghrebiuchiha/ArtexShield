@@ -23,6 +23,7 @@ final class Config
         'exempt_paths' => [],
         'engagements' => [],
         'canary_paths' => [],
+        'debug_build_paths' => [],
         'enum_404_threshold' => 15,
         'enum_window' => 60.0,
         'rate_limit' => 240,
@@ -40,10 +41,19 @@ final class Config
             'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp3', 'mp4', 'webm'],
         'score_induced' => false,
         'max_blocks' => 100000,
+        'strike_memory' => 604800.0,
+        'max_strike_memory' => 100000,
         'v6_escalate_after' => 0,
         'slow_enum_budget' => 60,
         'slow_enum_window' => 3600.0,
         'slow_enum_points' => 10.0,
+        'wordlist_threshold' => 8,
+        'wordlist_window' => 600.0,
+        'method_matrix_threshold' => 4,
+        'method_matrix_window' => 300.0,
+        'param_guess_threshold' => 12,
+        'param_guess_window' => 600.0,
+        'opening_probe_window' => 10.0,
         'client_check' => false,
         'client_check_secret' => null,
         'client_check_path' => '/_artex/check',
@@ -54,15 +64,109 @@ final class Config
         'client_check_points' => 20.0,
         'honeytokens' => [],
         'honeytoken_body_limit' => 65536,
+        // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
+        // each planted value => the place it was planted. They are honeytokens
+        // too; a request presenting one also gets `lure:<place>` among its hits.
+        'lure_tokens' => [],
+        // Serialized and bytecode artifact probes, off unless true. A 404 for a
+        // pickle, a joblib bundle or a compiled module under __pycache__/ (*.pkl,
+        // *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for a listing
+        // of /backup/, /debug/ or /static/models/ (or of a directory below one)
+        // scores 40, both hard. A site that really serves such files lists where in
+        // artifact_ignore_prefixes: 404s there never count.
+        'artifact_probes' => false,
+        'artifact_ignore_prefixes' => [],
+        // git-dumper and the like: two of /.git/ (git-dumper's listing check),
+        // /.git/HEAD, /.git/config, /.git/index and anything under /.git/objects/
+        // within this many seconds score 100, a hard signal, on the second request.
+        // 0 is off; 3600 is a reasonable setting.
+        'git_dumper_window' => 0.0,
+        // An inert decoy .git/ (Decoys::gitDecoy), off unless set: requests for /.git
+        // and under it are answered from a fake repository derived from this secret,
+        // whatever the decision (Decision::$decoy, Shield::decoyReply). Its lures join
+        // lure_tokens as git-config, git-repo and git-history.
+        'git_decoy_secret' => null,
+        // The hidden-field tripwire (Shield::tripwireField), off unless set: a
+        // secret of 16 bytes or more. Each client is given tokens of its own,
+        // plain text sealed with it, in a hidden form field a browser never
+        // sends and in a fake openapi.json. A request carrying one anywhere (a
+        // header, a cookie, the query, the path or the body) is blocked on the
+        // spot, and its event says where the token was planted (tripwire:form
+        // or tripwire:openapi) and, when it was given to another client, which
+        // one (tripwire:issued-to=<address>). Bodies are read up to
+        // honeytoken_body_limit bytes.
+        'tripwire_secret' => null,
+        // Paths where the shield answers with the fake openapi.json itself,
+        // never the site: ones the site does not serve, such as /openapi.json.
+        // Needs tripwire_secret.
+        'tripwire_openapi_paths' => [],
+        // Cloud-credential misuse, off unless true: for a site that is no cloud
+        // service. A request whose Authorization holds an AWS signature
+        // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+        // id>:<signature>"), that carries an X-Amz-* header, or whose Host names
+        // an S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+        // signal, once however many of these it shows. The headers AWS sends to
+        // ordinary sites never count: CloudFront's X-Amz-Cf-*, SNS's X-Amz-Sns-*
+        // and Firehose's X-Amz-Firehose-*. A site that does take such requests
+        // says where: cloud_ignore_prefixes (paths, and what is under them) and
+        // cloud_ignore_hosts (host names, and the names under them).
+        'cloud_probes' => false,
+        'cloud_ignore_prefixes' => [],
+        'cloud_ignore_hosts' => [],
+        // Decoy surfaces (Shield::decoyReply), off unless listed: "admin" (a
+        // staff sign-in at /admin/login and a console behind it), "api" (the
+        // internal API at /api/internal that the fake openapi.json describes)
+        // and "backup" (a listing at /backup/ and the files in it). Only
+        // clients the shield is stopping see them, and only in enforce mode: a
+        // request there that would be answered 403 or 429 gets the surface's
+        // answer instead. They hold plain HTML, JSON, CSV and text, seeded with
+        // tripwire tokens made for that client; a credential the shield
+        // planted signs in, and what a signed-in client sends is logged. Needs
+        // tripwire_secret.
+        'decoy_surfaces' => [],
+        // Callback names, off unless set: a domain of yours where nothing real
+        // lives, such as cb.example.com. The fake openapi.json and the configs
+        // among the decoy surfaces then name hosts under it, <token>.<domain>,
+        // each a tripwire token of the client they were made for. A client that
+        // later looks one up or connects to it is seen by the domain's DNS query
+        // log or by the receiver (artex-shield callbacks, in the Python package),
+        // which links it back to that client. Letters are lower-cased and
+        // trailing dots dropped. Needs tripwire_secret.
+        'callback_domain' => '',
+        // Campaign linking, off unless set: a number of seconds. A tripwire
+        // token given to one client that comes back from another address
+        // within this long of being given puts both in one campaign, and every
+        // address in it is blocked, as long as the one that presented it.
+        // Campaigns merge when an address in one presents a token of an address
+        // in another; the older one keeps its name, c-<the address whose token
+        // first linked it>. Up to 64 addresses a campaign; one is kept until
+        // this long after its last link. Allowlisted addresses are never
+        // linked, nor is a request a page induced. Needs tripwire_secret; 86400
+        // is a reasonable setting.
+        'campaign_window' => 0.0,
+        // A tamper-evident event log, off unless set: each event also carries
+        // chain (16 hex digits), seq (its place in it) and prev (the SHA-256 of
+        // the event line before it, all zeros for the first), so changing,
+        // adding or taking out a line breaks the chain from there.
+        // `artex-shield verify-log` (the Python package) checks it. With
+        // event_chain_secret, prev is an HMAC-SHA256 under that secret instead,
+        // which only its holder can make or check. One chain for every PHP
+        // worker sharing the store; on_event is then called with the event and
+        // its line, which it must write as it is.
+        'event_chain' => false,
+        'event_chain_secret' => '',
         // Wiring, not behaviour: called with each event array.
         'on_event' => null,
     ];
 
     private const FLOATS = ['throttle_score', 'block_score', 'half_life', 'block_ttl', 'max_block_ttl', 'ignored_throttle_points',
         'enum_window', 'rate_window', 'cadence_min_mean', 'cadence_max_mean', 'cadence_max_cv', 'slow_enum_window',
-        'slow_enum_points', 'client_check_grace', 'client_check_ttl', 'client_check_points'];
+        'slow_enum_points', 'wordlist_window', 'method_matrix_window',
+        'param_guess_window', 'opening_probe_window', 'client_check_grace', 'client_check_ttl', 'client_check_points',
+        'strike_memory', 'git_dumper_window', 'campaign_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
-        'v6_escalate_after', 'slow_enum_budget', 'honeytoken_body_limit'];
+        'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
+        'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -88,7 +192,9 @@ final class Config
             throw new \InvalidArgumentException("mode must be 'monitor' or 'enforce'");
         }
         foreach (['rate_limit' => 1, 'cadence_samples' => 2, 'enum_404_threshold' => 1, 'max_tracks' => 1, 'max_blocks' => 1,
-                     'v6_escalate_after' => 0, 'slow_enum_budget' => 0] as $name => $least) {
+                     'max_strike_memory' => 1,
+                     'v6_escalate_after' => 0, 'slow_enum_budget' => 0, 'wordlist_threshold' => 0,
+                     'method_matrix_threshold' => 0, 'param_guess_threshold' => 0] as $name => $least) {
             if ($c[$name] < $least) {
                 throw new \InvalidArgumentException("$name must be at least $least");
             }
@@ -96,20 +202,91 @@ final class Config
         if ($c['v6_escalate_after'] === 1) {
             throw new \InvalidArgumentException('v6_escalate_after must be 0 (off) or at least 2');
         }
-        foreach (['half_life', 'rate_window', 'enum_window', 'slow_enum_window', 'block_ttl'] as $name) {
+        if ($c['method_matrix_threshold'] === 1) {
+            throw new \InvalidArgumentException('method_matrix_threshold must be 0 (off) or at least 2');
+        }
+        if ($c['param_guess_threshold'] === 1 || $c['param_guess_threshold'] > 64) {
+            throw new \InvalidArgumentException('param_guess_threshold must be 0 (off) or from 2 to 64');
+        }
+        if (!($c['opening_probe_window'] >= 0)) {
+            throw new \InvalidArgumentException('opening_probe_window must be 0 (off) or positive');
+        }
+        if (!($c['git_dumper_window'] >= 0)) {
+            throw new \InvalidArgumentException('git_dumper_window must be 0 (off) or positive');
+        }
+        if (!($c['campaign_window'] >= 0)) {
+            throw new \InvalidArgumentException('campaign_window must be 0 (off) or positive');
+        }
+        if (!($c['strike_memory'] >= 0)) {
+            throw new \InvalidArgumentException('strike_memory must be 0 or more');
+        }
+        foreach (['half_life', 'rate_window', 'enum_window', 'slow_enum_window', 'block_ttl', 'wordlist_window',
+                     'method_matrix_window', 'param_guess_window'] as $name) {
             if (!($c[$name] > 0)) {
                 throw new \InvalidArgumentException("$name must be positive");
             }
         }
         $c['exempt_paths'] = Util::prefixes($c['exempt_paths'], 'exempt_paths');
         $c['enum_ignore_prefixes'] = Util::prefixes($c['enum_ignore_prefixes'], 'enum_ignore_prefixes');
+        $c['artifact_ignore_prefixes'] = Util::prefixes($c['artifact_ignore_prefixes'], 'artifact_ignore_prefixes');
+        $c['cloud_ignore_prefixes'] = Util::prefixes($c['cloud_ignore_prefixes'], 'cloud_ignore_prefixes');
+        $c['cloud_ignore_hosts'] = Util::hosts($c['cloud_ignore_hosts'], 'cloud_ignore_hosts');
         if (is_string($c['honeytokens'])) {
             throw new \InvalidArgumentException('honeytokens must be a list of values, not one string');
         }
         if (isset($c['honeytokens']['api_keys'])) {
             $c['honeytokens'] = Decoys::watched($c['honeytokens']);   // straight from Decoys::honeytokens()
         }
-        $c['honeytokens'] = array_values(array_unique(array_map('strval', (array) $c['honeytokens'])));
+        $c['lure_tokens'] = self::lures($c['lure_tokens']);
+        $git = $c['git_decoy_secret'];
+        if ($git !== null && !is_string($git)) {
+            throw new \InvalidArgumentException('git_decoy_secret must be a string');
+        }
+        if ($git !== null && $git !== '') {         // the decoy repository's lures, unless the same value is given
+            $c['lure_tokens'] += Decoys::lureTokens(Decoys::lures($git, Decoys::GIT_DECOY_PLACES));
+        }
+        $tripwire = $c['tripwire_secret'];
+        if ($tripwire !== null && !is_string($tripwire)) {
+            throw new \InvalidArgumentException('tripwire_secret must be a string');
+        }
+        if ($tripwire !== null && $tripwire !== '' && strlen($tripwire) < 16) {
+            throw new \InvalidArgumentException('tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged');
+        }
+        $c['tripwire_openapi_paths'] = Util::prefixes($c['tripwire_openapi_paths'], 'tripwire_openapi_paths');
+        if ($c['tripwire_openapi_paths'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('tripwire_openapi_paths needs tripwire_secret');
+        }
+        if (is_string($c['decoy_surfaces'])) {
+            throw new \InvalidArgumentException('decoy_surfaces must be a list of names (admin, api, backup), not one string');
+        }
+        $c['decoy_surfaces'] = array_values((array) $c['decoy_surfaces']);
+        foreach ($c['decoy_surfaces'] as $name) {
+            if (!in_array($name, Decoys::SURFACES, true)) {
+                throw new \InvalidArgumentException('decoy_surfaces: ' . var_export($name, true) . ' is not one of '
+                    . implode(', ', Decoys::SURFACES));
+            }
+        }
+        if ($c['decoy_surfaces'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens');
+        }
+        if (!is_string($c['callback_domain'])) {
+            throw new \InvalidArgumentException('callback_domain must be a domain name, such as cb.example.com');
+        }
+        $c['callback_domain'] = Decoys::callbackDomain($c['callback_domain']);
+        if ($c['callback_domain'] !== '' && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('callback_domain needs tripwire_secret: the names it makes hold tripwire tokens');
+        }
+        if ($c['campaign_window'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens');
+        }
+        if (!is_bool($c['event_chain']) || !is_string($c['event_chain_secret'])) {
+            throw new \InvalidArgumentException('event_chain must be true or false, and event_chain_secret a string');
+        }
+        if ($c['event_chain_secret'] !== '' && !$c['event_chain']) {
+            throw new \InvalidArgumentException('event_chain_secret needs event_chain');
+        }
+        $c['honeytokens'] = array_values(array_unique(array_map('strval',
+            array_merge((array) $c['honeytokens'], array_keys($c['lure_tokens'])))));
         foreach ($c['honeytokens'] as $token) {
             if (Py::length($token) < 12 || Py::hasSpace($token)) {
                 throw new \InvalidArgumentException('honeytoken ' . Py::slice($token, 4) . '... must be at least 12 characters '
@@ -139,7 +316,8 @@ final class Config
         if (!($c['soft_cap'] >= 0 && $c['soft_cap'] < $c['throttle_score'])) {
             throw new \InvalidArgumentException('need 0 <= soft_cap < throttle_score');
         }
-        foreach (['trusted_proxies', 'allow_cidrs', 'canary_paths', 'tls_denylist', 'enum_ignore_extensions'] as $name) {
+        foreach (['trusted_proxies', 'allow_cidrs', 'canary_paths', 'debug_build_paths', 'tls_denylist',
+                     'enum_ignore_extensions'] as $name) {
             if (is_string($c[$name])) {
                 throw new \InvalidArgumentException("$name must be a list, not one string");
             }
@@ -171,5 +349,22 @@ final class Config
             }
         }
         throw new \InvalidArgumentException('engagement times must be Unix seconds, a DateTime, or an ISO time with a timezone');
+    }
+
+    /** lure_tokens as token => place: a map, not a list or one string, with every place a lure name. */
+    private static function lures(mixed $value): array
+    {
+        if (!is_array($value) || ($value && array_is_list($value))) {
+            throw new \InvalidArgumentException('lure_tokens must map each planted value to its place (Decoys::lureTokens(...))');
+        }
+        $out = [];
+        foreach ($value as $token => $place) {
+            if (!is_string($place) || !preg_match(Decoys::LURE_NAME, $place)) {
+                throw new \InvalidArgumentException('lure place ' . json_encode($place)
+                    . ': lower-case letters, digits and hyphens, up to 32');
+            }
+            $out[(string) $token] = $place;
+        }
+        return $out;
     }
 }

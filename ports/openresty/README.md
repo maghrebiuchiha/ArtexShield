@@ -40,19 +40,25 @@ http {
 - **Mode.** `configure()` starts in monitor mode: it logs what it would stop and stops nothing. Leave it there until a week of events shows no visitor you would have stopped, then set `mode = "enforce"`.
 - **Bad settings.** Anything the reference would refuse stops nginx from starting, with the reason in the error log.
 - **Which locations are covered.** Every location in the server inherits the two phase handlers. A location with its own `access_by_lua` must call `require("resty.artex_shield").access()` first, or the shield does not run there.
-- **Answers from the edge.** In enforce mode, a stopped request gets a 403, or a 429 with `Retry-After`. The plain-text body names a reference that is also logged. The client check's script and endpoint (`/_artex/check.js`, `/_artex/check`) are answered here too, never by the site.
+- **Answers from the edge.** In enforce mode, a stopped request gets a 403, or a 429 with `Retry-After`. The plain-text body names a reference that is also logged. The client check's script and endpoint (`/_artex/check.js`, `/_artex/check`) are answered here too, never by the site. So is `/.git/` when `git_decoy_secret` is set: the decoy repository answers it, in either mode and even for a blocked client (see "Repository dumpers" in the main README). The paths in `tripwire_openapi_paths` get the fake openapi.json the same way. With `decoy_surfaces` set, a client `access()` is stopping that asks for `/admin`, `/api/internal` or `/backup` gets the decoy surface instead of the 403 or 429, static site or not (see "Decoy surfaces" in the main README). nginx's `allow` and `deny` run before the access handler, so a `deny` for dot-paths in that location answers first.
+- **Campaigns.** With `campaign_window` set (seconds, `86400`; and `tripwire_secret`), a tripwire token made for one address and sent back from another links the two into one campaign, and every address in it is blocked as long as the one that sent it. Campaigns are kept in the tracks dict (`cg:<id>` and `cm:<address>` entries), so every worker sees them, and each lapses `campaign_window` after its last link. `artex-shield timeline` (in the Python package) reads the events back from the error log. See "Campaigns" in the main README.
+- **The hidden-field tripwire.** With `tripwire_secret` set, each request `access()` lets through carries the client's own hidden field to the site in `X-Artex-Tripwire-Field`. It is HTML for the site to print inside its forms: `$_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD']` in PHP, through `proxy_pass` or `fastcgi_pass` alike. Any header of that name the client sent is removed first, in any case and spelling. That includes `X_Artex_Tripwire_Field`, which nginx drops by itself unless `underscores_in_headers` is on. Trust the header only if the site cannot be reached except through OpenResty. See "A hidden-field tripwire" in the main README.
+- Where each lure comes from, and the line none of them crosses (they detect, deceive on your own server and report, and never reach or run anything on a client's machine), is in "Lure intelligence and deception" in the main README.
 
 **Settings.** The settings are the reference's, under the same snake_case names (`throttle_score`, `exempt_paths`, `client_check`, ...; see `spec/SPEC.md`). These are added, as for `artex-shield-proxy`:
 
 | Setting | What it does |
 | --- | --- |
-| `canary_secret`, `canary_count` (3) | derive `canary_paths` from a secret |
+| `canary_secret`, `canary_count` (3) | derive `canary_paths`, and the decoy debug build in `debug_build_paths`, from a secret |
 | `honeytoken_secret`, `honeytoken_count` (2) | add fake credentials derived from a secret to `honeytokens` |
+| `lure_secret` | off unless set: add lure credentials derived from a secret to `lure_tokens`, a different set for each place planted; `lure_config()` serves the fake config file |
 | `tracks_dict`, `blocks_dict` | name other shared dicts than `artex_shield` and `artex_shield_blocks` |
 | `admin_token` | 16 characters or more: the admin location then answers 401 to a request without `Authorization: Bearer <admin_token>` |
-| `on_event` | a function called with each event, instead of logging it |
+| `on_event` | a function called with each event and its JSON line (with `event_chain`, the sealed line: write it as it is, in order), instead of logging it |
 
 **Events.** Each block, throttle and score is logged to nginx's error log at `warn`, one JSON line per event. nginx's default level is `error`, which hides them, so set `error_log ... warn` as above.
+
+With `event_chain = true` (`ARTEX_SHIELD_EVENT_CHAIN=1` in `artex_settings.lua`), each line also carries `chain` (one per nginx worker), `seq` and `prev`, the SHA-256 of the line before, or with `event_chain_secret` (`ARTEX_SHIELD_EVENT_CHAIN_SECRET`) its HMAC-SHA256. `examples/nginx.conf` passes both variables on with `env` lines. nginx cuts error-log lines at 4,095 bytes, so an event longer than 3,800 bytes (chain fields included) is shortened before it is sealed (its body, query, path and User-Agent, in that order) and marked `"cut": true`. `artex-shield verify-log` (in the Python package) checks the log, read straight from the file or from `docker logs ... 2>&1 | artex-shield verify-log -`; `artex-shield evidence` and `report` export a bundle and draft abuse reports from it, and send nothing. See "Evidence and abuse reports" in the main README.
 
 ### What to plant
 
@@ -70,7 +76,20 @@ It prints:
 - the lines to add to `robots.txt`;
 - a hidden link for your page template and a dead JS constant;
 - fake credentials for a JS bundle and an HTML comment;
+- with `lure_secret`, the lures: an HTML comment, a JS object, `robots.txt` comment lines and the fake config file;
+- with `git_decoy_secret`, a note that the decoy `.git/` needs nothing planted, and the places its lures are logged under;
+- with `tripwire_secret`, how the site gets each client's hidden field, and where the fake openapi.json is answered;
+- with `decoy_surfaces`, where the decoy surfaces are answered (nothing to plant);
+- with `callback_domain`, where to point that domain to see who reaches the names the decoys hand out (see "Callback names" in the main README);
 - the client check's `<script>` tag, when the check is on.
+
+To serve the fake config file, add a location; the access phase checks the request first, as for any other:
+
+```nginx
+location = /config/production.yml {
+    content_by_lua_block { require("resty.artex_shield").lure_config() }
+}
+```
 
 ### Blocks, by hand
 
@@ -117,7 +136,7 @@ docker compose -f ports/openresty/examples/wordpress/docker-compose.yml run --rm
 - **The request as sent.** The path comes from the request line the client sent, percent-decoded once, as the reference's servers decode it. nginx's own `$uri` has already resolved `..`, which would hide a traversal. The query is passed on as sent.
 - **Headers.** Header bytes are read as Latin-1, and repeated headers are joined: Cookie with `; `, the rest with `, `. On HTTP/1 the order is the order they came in. nginx keeps no order for HTTP/2 and HTTP/3, so there they are read in sorted order; the order only decides which name a honeytoken found in two headers is reported under.
 - **Bodies.** With honeytokens set, the first `honeytoken_body_limit` bytes of a request body are read before the request is decided on. nginx reads the whole body first (into memory, or a temporary file when it is larger than `client_body_buffer_size`), as it does anyway to pass it upstream with request buffering on.
-- **Feedback from the site.** After the response, the status and `Content-Type` go back to the shield, as the reference's adapters do. That is how 404s count as guessing. Only a 404, or with the client check on a 2xx answer, can change anything, so nothing else is passed on. It runs in a zero-delay timer, because the log phase cannot wait for a lock.
+- **Feedback from the site.** After the response, the status, `Content-Type` and method go back to the shield, as the reference's adapters do. That is how 404s count as guessing and turned-down methods as a method matrix. Only a 404, a 405 or 501, any answer on a path whose methods are being watched (`check()` says so), or with the client check on a 2xx answer, can change anything, so nothing else is passed on. It runs in a zero-delay timer, because the log phase cannot wait for a lock.
 - **Internal redirects.** `try_files`, `error_page` and the like run the access phase again. The shield decides on a request once, and feeds back its final status under the path the client asked for.
 - **Long texts.** `configure()` raises PCRE's JIT stack from 32 KB to 1 MB (`ngx.re.opt`, which works only in `init_by_lua`). With that, every pattern gets through the 30 KB hostile inputs of `tests/cost.lua`, which nginx's own header buffers keep requests well under. A text too long even for that is matched again without the JIT on builds with PCRE2, such as the official 1.27 images. Builds with PCRE1 (1.21) log the pattern as failed and count it as a match instead, because PCRE1 without the JIT backtracks on the worker's C stack and can crash it. Any other failure, such as PCRE's match limit, also counts as a match, so text built to exhaust PCRE cannot carry a payload past a pattern.
 - **Requests nginx refuses itself.** Requests that are malformed or not allowed (`TRACE`, a lower-case method, a path that climbs above `/`) are answered by nginx with 400 or 405 before any phase runs. The shield does not see them, and neither does the site.
@@ -126,7 +145,7 @@ docker compose -f ports/openresty/examples/wordpress/docker-compose.yml run --rm
 
 | Dict | Holds | When it is full |
 | --- | --- | --- |
-| `artex_shield` | one track per client (an IPv4 address or an IPv6 /64): 256 bytes after one request, 512 after ten, up to about 4.5 KB for a client with a full request history. 64 MB holds 120,000 to 250,000 | nginx drops the least recently seen; this is the reference's `max_tracks`, done by size |
+| `artex_shield` | one track per client (an IPv4 address or an IPv6 /64): 256 bytes after one request, 512 after ten, up to about 4.5 KB for a client with a full request history. 64 MB holds 120,000 to 250,000. Also each blocked address's strikes (under 100 bytes), kept `strike_memory` past its block, and the parameter names the site's pages send | nginx drops the least recently seen; this is the reference's `max_tracks` and `max_strike_memory`, done by size |
 | `artex_shield_blocks` | one entry per blocked network (128 bytes, about 8,000 per MB), and the locks. 16 MB holds the reference's `max_blocks`, 100,000 | never evicted. `max_blocks` prunes it as the reference does, and a dict too small for that drops the blocks nearest their end to make room, with a warning |
 
 - **Locks.** A request holds its client's lock while it reads and writes that client's track. When two workers decide on one client at once, the second waits for the first, so neither undoes the other's update. A change to the block table takes the table's lock.
@@ -170,13 +189,16 @@ python build.py --check                                 # patterns.lua and unico
 
 Two more suites run against real nginx, started with `openresty -c tests/nginx/<conf>`:
 
-- **`tests/edge.py`, with `harness.conf`.** It sends every request in `spec/vectors.json` through OpenResty over HTTP. It checks what the shield was asked (address, method, path, query, headers, body), what it decided, the status the client got, and what was fed back afterwards. It also sends requests the vectors cannot carry: repeated headers, raw bytes, absolute-form targets, the client check's Secure flag.
+- **`tests/edge.py`, with `harness.conf`.** It sends every request in `spec/vectors.json` through OpenResty over HTTP. It checks what the shield was asked (address, method, path, query, headers, body), what it decided, the status the client got, what was fed back afterwards, and the tripwire field the site was handed. It also sends requests the vectors cannot carry: repeated headers, raw bytes, absolute-form targets, the client check's Secure flag.
 - **`tests/smoke.py`, with `smoke.conf`.** It runs four workers in enforce mode in front of an origin that counts what reaches it:
   - a block every worker holds;
   - 40 requests from one client at once, of which only the first passes, so no update is lost;
   - 404s fed back to a block;
   - internal redirects decided on once;
   - bodies read from memory and from a temporary file;
+  - an S3 client's signed request stopped before the origin, while CloudFront's own header and the path and host name the site takes AWS requests at count for nothing;
+  - the tripwire field the site is handed, with a client's own dropped in either spelling; the field posted back, and the fake openapi.json's key, blocked;
+  - the decoy surfaces across workers: a blocked client lists `/backup/`, signs in with the password it took, acts in the console, and the origin sees none of it; another address using that password is blocked;
   - the client check and the admin location;
   - hostile header text read in linear time;
   - every pattern on the 30 KB hostile inputs, inside nginx with the JIT stack `configure()` sets.

@@ -301,6 +301,27 @@ function _M.in_nets(ip, nets)
     return false
 end
 
+-- Whether track key key is in nets: an IPv4 address that is, or an IPv6 /64
+-- that holds any address that is.
+function _M.key_in_nets(key, nets)
+    if not find(key, "/", 1, true) then
+        return _M.in_nets(key, nets)
+    end
+    local n = _M.network(key)
+    if not n then
+        return false
+    end
+    for _, m in ipairs(nets) do
+        if m.version == 6 then
+            local prefix = math.min(m.prefix, n.prefix)
+            if same_net(masked(m, prefix), masked(n, prefix)) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- An address that can stand for one client: parseable and not unspecified.
 function _M.usable(ip)
     local parsed = _M.parse(ip)
@@ -361,6 +382,36 @@ function _M.children(parent)
         out[k + 1] = _M.format_network({version = 6, v6 = groups, prefix = below})
     end
     return out
+end
+
+-- An address as a tripwire token holds it: 4 and its 4 bytes then 4 zero
+-- bytes, or 6 and the first 8 bytes (its /64), IPv4-mapped IPv6 as IPv4; nil
+-- if s is no address.
+function _M.packed(s)
+    local parsed = _M.parse(s)
+    if not parsed then
+        return nil
+    end
+    local a = unmapped(parsed)
+    if a.version == 4 then
+        local v = a.v4
+        return 4, string.char(floor(v / 16777216), floor(v / 65536) % 256, floor(v / 256) % 256, v % 256, 0, 0, 0, 0)
+    end
+    local out = {}
+    for k = 1, 4 do
+        out[k] = string.char(floor(a.v6[k] / 256), a.v6[k] % 256)
+    end
+    return 6, concat(out)
+end
+
+-- The client packed() bytes name: an IPv4 address, or an IPv6 /64.
+function _M.from_packed(family, bytes)
+    local b = {string.byte(bytes, 1, 8)}
+    if family == 4 then
+        return format_v4(((b[1] * 256 + b[2]) * 256 + b[3]) * 256 + b[4])
+    end
+    return _M.format_network({version = 6, v6 = {b[1] * 256 + b[2], b[3] * 256 + b[4], b[5] * 256 + b[6],
+        b[7] * 256 + b[8], 0, 0, 0, 0}, prefix = 64})
 end
 
 -- The address in one X-Forwarded-For entry, or nil. Ports are dropped.

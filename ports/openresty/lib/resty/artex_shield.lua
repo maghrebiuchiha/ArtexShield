@@ -29,11 +29,15 @@ local find, sub, lower, gsub, concat, sort = string.find, string.sub, string.low
 
 local _M = {_VERSION = "1.0.0"}
 
-local shield, honeytoken_set, admin_token
+local shield, honeytoken_set, lure_set, admin_token
+
+-- The hidden tripwire field access() hands the site with each request it lets
+-- through; one a client sends itself is dropped, as artex-shield-proxy does.
+local TRIPWIRE_HEADER = "X-Artex-Tripwire-Field"
 
 -- Settings the edge adds to the shield's own, as artex-shield-proxy does.
 local EDGE = {tracks_dict = true, blocks_dict = true, clock = true, canary_secret = true, canary_count = true,
-    honeytoken_secret = true, honeytoken_count = true, admin_token = true}
+    honeytoken_secret = true, honeytoken_count = true, lure_secret = true, admin_token = true}
 
 -- PCRE's JIT keeps its backtracking on a stack that is 32 KB unless told
 -- otherwise, and several patterns need more on a long header or URL: 1 MB
@@ -56,6 +60,13 @@ end
 -- settings: the shield's (spec/SPEC.md, "Configuration"), plus
 --   canary_secret, canary_count (3)          derive canary_paths from a secret you keep
 --   honeytoken_secret, honeytoken_count (2)  derive honeytokens from a secret you keep
+--   lure_secret                              derive lure credentials, one set per place (off unless set);
+--                                            lure_config() serves the fake config file
+-- (git_dumper_window and git_decoy_secret are the shield's own: the decoy
+-- .git/ is answered by access(), at /.git/ on every server it runs in. So are
+-- tripwire_secret and tripwire_openapi_paths: access() answers the fake
+-- openapi.json, and hands the site each client's hidden field in
+-- X-Artex-Tripwire-Field.)
 --   tracks_dict, blocks_dict                 lua_shared_dict names (artex_shield, artex_shield_blocks)
 --   admin_token                              admin() then wants "Authorization: Bearer <admin_token>"
 function _M.configure(settings)
@@ -72,6 +83,9 @@ function _M.configure(settings)
     if edge.canary_secret and options.canary_paths == nil then
         options.canary_paths = decoys.canaries(tostring(edge.canary_secret), edge.canary_count or 3)
     end
+    if edge.canary_secret and options.debug_build_paths == nil then
+        options.debug_build_paths = {decoys.debug_build(tostring(edge.canary_secret))}
+    end
     honeytoken_set = nil
     if edge.honeytoken_secret then
         honeytoken_set = decoys.honeytokens(tostring(edge.honeytoken_secret), edge.honeytoken_count or 2)
@@ -83,6 +97,18 @@ function _M.configure(settings)
             list[#list + 1] = v
         end
         options.honeytokens = list
+    end
+    lure_set = nil
+    if edge.lure_secret then
+        lure_set = decoys.lures(tostring(edge.lure_secret))
+        local given = options.lure_tokens
+        if given == nil or type(given) == "table" then
+            local map = decoys.lure_tokens(lure_set)
+            for token, place in pairs(given or {}) do
+                map[token] = place
+            end
+            options.lure_tokens = map
+        end
     end
     admin_token = nil
     if edge.admin_token ~= nil then
@@ -194,7 +220,7 @@ local function target()
     return py.unquote(py.latin1(path)), py.latin1(query)
 end
 
--- The first limit bytes of the body, for the honeytokens. nginx keeps the
+-- The first limit bytes of the body, for honeytokens and tripwire tokens. nginx keeps the
 -- body it read for the upstream; one too big for memory is read back from
 -- its temporary file.
 local function read_body(limit)
@@ -250,8 +276,11 @@ local function respond(r)
 end
 
 -- ---- the phases ---------------------------------------------------------------------------
--- access_by_lua: decide, and answer the request here when it is stopped or is
--- the client check's own.
+-- access_by_lua: decide, and answer the request here when it is stopped, is
+-- for a decoy (the decoy .git/, the fake openapi.json, a decoy surface) or is
+-- the client check's own. A request that goes on to the site carries the
+-- client's hidden tripwire field in X-Artex-Tripwire-Field when the tripwire
+-- is on, and never one the client sent.
 function _M.access()
     local s = _M.shield()
     if ngx.req.is_internal() then
@@ -263,13 +292,16 @@ function _M.access()
     local method = ngx.req.get_method()
     local path, query = target()
     local body
-    local limit = s.cfg.honeytoken_body_limit
-    if s.cfg.honeytokens[1] and limit > 0 then
-        body = read_body(limit)
+    if s:reads_body() then
+        body = read_body(s.cfg.honeytoken_body_limit)
     end
     local d = s:check(addr, method, path, query, headers, body)
-    local ctx = {ip = addr, path = path, induced = d.induced}
+    local ctx = {ip = addr, path = path, induced = d.induced, method = d.method, watch = d.watch}
     ngx.ctx.artex_shield = ctx
+    if d.decoy ~= "" then                              -- a decoy answers, whatever the decision; not observed
+        ctx.answered = true
+        return respond(s:decoy_reply(method, path, addr, query, headers, body))
+    end
     if d.stop then
         ctx.answered = true
         return respond(_M.reply(d))
@@ -283,16 +315,27 @@ function _M.access()
         local secure = ngx.var.https == "on" or (first_token(h["x-forwarded-proto"]) == "https" and s:trusted_peer(peer))
         return respond(s:client_check_reply(addr, query, headers, secure))
     end
+    -- A field the client sent itself never reaches the site, however it is
+    -- spelled: CGI and FastCGI read X_Artex_Tripwire_Field as the same name.
+    for _, pair in ipairs(headers) do
+        if find(pair[1], "tripwire", 1, true) and gsub(pair[1], "_", "-") == "x-artex-tripwire-field" then
+            ngx.req.clear_header(pair[1])
+        end
+    end
+    local field = s.tripwire and s:tripwire_field(addr) or ""
+    if field ~= "" then
+        ngx.req.set_header(TRIPWIRE_HEADER, field)
+    end
 end
 
 -- Hand a status to the shield after the response has gone. The log phase
 -- cannot wait for a lock, so this runs in a timer straight after it.
-function _M.observe_later(addr, path, status, induced, content_type)
+function _M.observe_later(addr, path, status, induced, content_type, method)
     local ok, err = ngx.timer.at(0, function(premature)
         if premature then
             return
         end
-        local fine, why = pcall(shield.observe, shield, addr, path, status, induced, content_type)
+        local fine, why = pcall(shield.observe, shield, addr, path, status, induced, content_type, method)
         if not fine then
             ngx.log(ngx.ERR, "artex-shield: observe failed: ", why)
         end
@@ -302,16 +345,22 @@ function _M.observe_later(addr, path, status, induced, content_type)
     end
 end
 
--- log_by_lua: feed back what the site answered. Only a 404, or with the
--- client check on a 2xx page, can matter, so nothing else is passed on.
+-- log_by_lua: feed back what the site answered. Only a 404, a 405 or 501
+-- (a method turned down), any answer on a path whose methods are being
+-- watched, or with the client check on a 2xx page, can matter, so nothing
+-- else is passed on.
 function _M.log()
     local s = _M.shield()
     local status = ngx.status
-    if status ~= 404 and not (s.cfg.client_check and status >= 200 and status < 300) then
-        return
-    end
     local ctx = ngx.ctx.artex_shield
     if ctx and ctx.answered then
+        return
+    end
+    local wanted = status == 404 or (s.cfg.client_check and status >= 200 and status < 300)
+    if not wanted and s.cfg.method_matrix_threshold > 0 then
+        wanted = (not ctx or ctx.method ~= "") and (status == 405 or status == 501 or (ctx and ctx.watch))
+    end
+    if not wanted then
         return
     end
     if not ctx then
@@ -319,9 +368,10 @@ function _M.log()
         local _, h = _M.read_headers(false)
         local path = target()
         ctx = {ip = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"]), path = path,
-            induced = not s.cfg.score_induced and util.induced(h)}
+            induced = not s.cfg.score_induced and util.induced(h), method = s:observe_method(ngx.req.get_method(), h)}
     end
-    _M.observe_later(ctx.ip, ctx.path, status, ctx.induced, py.latin1(ngx.var.sent_http_content_type or ""))
+    _M.observe_later(ctx.ip, ctx.path, status, ctx.induced, py.latin1(ngx.var.sent_http_content_type or ""),
+        ctx.method)
 end
 
 -- ---- for the site owner ------------------------------------------------------------------------
@@ -329,15 +379,32 @@ end
 -- artex-shield-proxy --print-decoys prints it.
 function _M.decoys()
     local cfg, out = _M.shield().cfg, {}
-    local canaries = cfg.canary_paths
-    if canaries[1] then
+    local canaries, builds = cfg.canary_paths, cfg.debug_build_paths
+    if canaries[1] or builds[1] then
+        local all = {}
+        for _, p in ipairs(canaries) do
+            all[#all + 1] = p
+        end
+        for _, p in ipairs(builds) do
+            all[#all + 1] = p
+        end
         out[#out + 1] = "# robots.txt: add these lines"
-        out[#out + 1] = decoys.robots_txt_block(canaries)
+        out[#out + 1] = decoys.robots_txt_block(all)
+    end
+    if canaries[1] then
         out[#out + 1] = "# HTML: a link no visitor sees, for your page template"
         out[#out + 1] = decoys.html_trap(canaries[1])
         out[#out + 1] = ""
         out[#out + 1] = "# JavaScript: a dead constant, for your bundle"
         out[#out + 1] = decoys.js_trap(canaries[#canaries])
+        out[#out + 1] = ""
+    end
+    if builds[1] then
+        out[#out + 1] = "# HTML: a comment pointing at the decoy debug build, for your page template"
+        out[#out + 1] = decoys.debug_build_html(builds[1])
+        out[#out + 1] = ""
+        out[#out + 1] = "# JavaScript: the same, as a dead constant for your bundle"
+        out[#out + 1] = decoys.debug_build_js(builds[1])
         out[#out + 1] = ""
     end
     if honeytoken_set then
@@ -348,15 +415,93 @@ function _M.decoys()
         out[#out + 1] = decoys.honeytoken_html(honeytoken_set, 1)
         out[#out + 1] = ""
     end
+    if lure_set then
+        out[#out + 1] = "# Lures: fake credentials of their own for each place, so the log says where one was harvested"
+        out[#out + 1] = "# HTML: a comment, for your page template (lure:html-comment)"
+        out[#out + 1] = decoys.lure_html(lure_set)
+        out[#out + 1] = ""
+        out[#out + 1] = "# JavaScript: a dead config object, for your bundle (lure:js-bundle)"
+        out[#out + 1] = decoys.lure_js(lure_set)
+        out[#out + 1] = ""
+        out[#out + 1] = "# robots.txt: add these comment lines (lure:robots-txt)"
+        out[#out + 1] = decoys.lure_robots(lure_set)
+        out[#out + 1] = "# The fake config file (lure:fake-config): serve it with lure_config(), for instance"
+        out[#out + 1] = "#   location = /config/production.yml {"
+        out[#out + 1] = "#       content_by_lua_block { require(\"resty.artex_shield\").lure_config() }"
+        out[#out + 1] = "#   }"
+        out[#out + 1] = decoys.lure_config(lure_set)
+    end
     if cfg.client_check then
         out[#out + 1] = "# HTML: the client check, on every page"
         out[#out + 1] = shield:client_check_tag()
         out[#out + 1] = ""
     end
+    if cfg.git_decoy_secret and cfg.git_decoy_secret ~= "" then
+        out[#out + 1] = "# The decoy .git/ (git_decoy_secret) is answered by access() at /.git/: nothing to plant. Its lures"
+        out[#out + 1] = "# are named lure:git-config, lure:git-repo and lure:git-history in the log."
+        out[#out + 1] = ""
+    end
+    if cfg.tripwire_secret and cfg.tripwire_secret ~= "" then
+        out[#out + 1] = "# The hidden-field tripwire (tripwire_secret): each request access() lets through carries the"
+        out[#out + 1] = "# client's own hidden field, as HTML, in X-Artex-Tripwire-Field; one a client sends itself is"
+        out[#out + 1] = "# dropped. Print it as it is inside each form whose posts an agent would copy, such as a login"
+        out[#out + 1] = "# form, and keep pages that hold it out of shared caches. Only nginx can set it while your site"
+        out[#out + 1] = "# is reachable through nginx alone. In PHP behind fastcgi_pass or proxy_pass, for instance:"
+        out[#out + 1] = "#   <?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>"
+        out[#out + 1] = ""
+    end
+    if cfg.tripwire_openapi_paths[1] then
+        out[#out + 1] = "# The fake openapi.json is answered by access() at " .. concat(cfg.tripwire_openapi_paths, ", ")
+            .. ": nothing to plant."
+        out[#out + 1] = ""
+    end
+    local surfaces = _M.shield().surfaces
+    if surfaces[1] then
+        local paths = {}
+        for i, on in ipairs(surfaces) do
+            paths[i] = on[2]
+        end
+        out[#out + 1] = "# The decoy surfaces (decoy_surfaces) are answered by access() at " .. concat(paths, ", ")
+            .. ", to clients"
+        out[#out + 1] = "# it is stopping, in enforce mode: nothing to plant."
+        out[#out + 1] = ""
+    end
+    if cfg.callback_domain ~= "" and (surfaces[1] or cfg.tripwire_openapi_paths[1]) then
+        out[#out + 1] = "# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
+            .. cfg.callback_domain .. ","
+        out[#out + 1] = "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS"
+        out[#out + 1] = "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one."
+        out[#out + 1] = ""
+    end
     if not out[1] then
-        return "# Nothing to plant. Set canary_secret, honeytoken_secret or client_check."
+        return "# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, tripwire_secret"
+            .. " or client_check."
     end
     return (gsub(concat(out, "\n"), "%s+$", ""))
+end
+
+-- content_by_lua for the fake config file lure: its text, plain, to GET and
+-- HEAD (the access phase has already checked the request); 404 without
+-- lure_secret, 405 to other methods. Serve it where a leaked config would sit,
+-- not under a dot-directory (those requests are blocked before they get here).
+function _M.lure_config()
+    if not lure_set then
+        return ngx.exit(404)
+    end
+    local method = ngx.req.get_method()
+    if method ~= "GET" and method ~= "HEAD" then
+        ngx.header["Allow"] = "GET, HEAD"
+        return ngx.exit(405)
+    end
+    local text = decoys.lure_config(lure_set)
+    ngx.header["Content-Type"] = "text/plain; charset=utf-8"
+    ngx.header["Content-Length"] = #text
+    ngx.header["Cache-Control"] = "no-store"
+    ngx.header["X-Robots-Tag"] = "noindex"
+    if method == "GET" then
+        ngx.print(text)
+    end
+    return ngx.exit(200)
 end
 
 -- content_by_lua for an admin location: GET lists the active blocks as JSON;

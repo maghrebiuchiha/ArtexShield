@@ -1,0 +1,53 @@
+#!/usr/sbin/nft -f
+# artex-shield: log and drop crafted SYN scans on the TCP ports this server does
+# not use. Optional: nothing loads it for you. See docs/port-scans.md.
+#
+#   load:    nft -f artex-scan.nft        (loading it again replaces it)
+#   counts:  nft list table inet artex_scan
+#   remove:  nft delete table inet artex_scan
+#
+# It only drops, and only SYNs to ports outside SITE_PORTS. Every other packet
+# goes on to your own firewall rules as before.
+
+# Every TCP port this host answers on from outside: SSH, the web server, mail,
+# ports Docker publishes. List them all (`ss -Htln` shows what listens): a
+# client whose SYNs carry no TCP timestamp, as Windows' do not, cannot reach a
+# port missing here.
+define SITE_PORTS = { 22, 80, 443 }
+
+table inet artex_scan
+delete table inet artex_scan
+
+table inet artex_scan {
+	# Never filtered: your own scanner and monitoring, by address or range.
+	# List them here: `nft add element` adds them only until the next load.
+	set trusted_v4 {
+		type ipv4_addr
+		flags interval
+		# elements = { 192.0.2.10, 198.51.100.0/24 }
+	}
+	set trusted_v6 {
+		type ipv6_addr
+		flags interval
+		# elements = { 2001:db8::10 }
+	}
+
+	chain input {
+		type filter hook input priority 0; policy accept;
+		iif lo return
+		tcp flags & (fin | syn | rst | ack) != syn return
+		tcp dport $SITE_PORTS return
+		ip saddr @trusted_v4 return
+		ip6 saddr @trusted_v6 return
+		# A raw-packet scanner (nmap -sS, masscan, zmap) builds its own SYN,
+		# with no timestamp option or a small window; a real TCP stack's SYN
+		# has a timestamp (Linux, macOS, iOS, Android) and a window over 4096.
+		tcp option timestamp missing goto crafted
+		tcp window <= 4096 goto crafted
+	}
+
+	chain crafted {
+		limit rate 10/second burst 20 packets log prefix "artex-scan: " level info flags tcp options
+		counter drop
+	}
+}

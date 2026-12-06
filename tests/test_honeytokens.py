@@ -10,8 +10,9 @@ import unittest
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
-from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI, honeytoken_html, honeytoken_js,
-                          make_canaries, make_honeytokens)
+from artex_shield import (LURE_PLACES, Config, Engagement, Shield, ShieldASGI, ShieldWSGI, honeytoken_html,
+                          honeytoken_js, lure_config, lure_html, lure_js, lure_robots, lure_tokens, make_canaries,
+                          make_debug_build, make_honeytokens, make_lures)
 
 T0 = 1_800_000_000.0
 logging.getLogger("artex_shield").disabled = True
@@ -20,6 +21,7 @@ CHROME = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, 
 BROWSER = {"User-Agent": CHROME, "Accept": "text/html", "Accept-Language": "en-US"}
 TOKENS = make_honeytokens("site-secret")
 KEY, PASSWORD, USER = TOKENS.api_keys[0], TOKENS.passwords[1], TOKENS.users[1]
+LURES = make_lures("site-secret")
 
 
 class Clock:
@@ -323,6 +325,141 @@ class Adapters(unittest.TestCase):
         call, got = self.asgi(s)
         status, pulls = call([KEY.encode()])
         self.assertEqual((status, pulls, got[0][0]), (200, 1, KEY.encode()))
+
+
+class Lures(unittest.TestCase):
+    """Lure credentials with provenance: each place planted has its own, and a
+    request presenting one is blocked with the place in its event."""
+
+    def lure_shield(self, **kw):
+        kw.setdefault("honeytokens", ())
+        kw.setdefault("lure_tokens", lure_tokens(LURES))
+        return shield(**kw)
+
+    def test_each_place_has_credentials_of_its_own(self):
+        self.assertEqual(tuple(LURES), LURE_PLACES)
+        self.assertEqual(make_lures("site-secret"), LURES)
+        values = [v for lure in LURES.values() for v in (lure.api_key, lure.password)]
+        self.assertEqual(len(values), len(set(values)))
+        other = make_lures("another-secret")
+        self.assertFalse(set(values) & {v for l in other.values() for v in (l.api_key, l.password)})
+        self.assertFalse(set(values) & (set(TOKENS) | set(make_canaries("site-secret", 5))))
+        self.assertNotIn(make_debug_build("site-secret"), values)
+        for place, lure in LURES.items():
+            self.assertEqual(lure.place, place)
+            self.assertRegex(lure.api_key, r"^api_live_[0-9A-Za-z]{32}$")
+            self.assertRegex(lure.password, r"^[0-9A-Za-z!@#$*]{16}$")
+            self.assertIn(lure.user, ("svc-deploy", "admin-legacy", "ops-backup", "staging-admin"))
+        tokens = lure_tokens(LURES)
+        self.assertEqual(tokens, {v: p for p, l in LURES.items() for v in (l.api_key, l.password)})
+        self.assertNotIn(LURES["robots-txt"].user, tokens)      # usernames are not watched
+        own = make_lures("site-secret", ["pricing-page", "x"])
+        self.assertEqual(own["pricing-page"].place, "pricing-page")
+        self.assertNotEqual(own["pricing-page"].api_key, own["x"].api_key)
+        for bad in ("Robots", "", "-x", "a b", "a_b", "x" * 33, "robots.txt"):
+            with self.assertRaises(ValueError, msg=bad):
+                make_lures("site-secret", [bad])
+
+    def test_each_snippet_holds_its_own_place_and_no_other(self):
+        snippets = {"html-comment": lure_html(LURES), "js-bundle": lure_js(LURES), "robots-txt": lure_robots(LURES),
+                    "fake-config": lure_config(LURES)}
+        for place, text in snippets.items():
+            for other, lure in LURES.items():
+                for value in (lure.api_key, lure.password):
+                    self.assertEqual(value in text, other == place, (place, other))
+        html = snippets["html-comment"]
+        self.assertTrue(html.startswith("<!--") and html.endswith("-->"))
+        self.assertNotIn("--", html[4:-3])
+        self.assertNotIn(">", html[4:-3])
+        config = json.loads(re.fullmatch(r"var __stagingConfig = (\{.*\});", snippets["js-bundle"]).group(1))
+        lure = LURES["js-bundle"]
+        self.assertEqual(config, {"apiBase": "/api/v1", "apiKey": lure.api_key, "adminUser": lure.user,
+                                  "adminPassword": lure.password})
+        self.assertTrue(lure_js(LURES, "cfg").startswith("var cfg = {"))
+        robots = snippets["robots-txt"]
+        self.assertTrue(robots.endswith("\n"))
+        self.assertTrue(all(line.startswith("# ") for line in robots.splitlines()))  # comments: no rule changes
+        yml = snippets["fake-config"]
+        self.assertIn(f'  password: "{LURES["fake-config"].password}"\n', yml)
+        self.assertIn(f"  api_key: {LURES['fake-config'].api_key}\n", yml)
+        for text in snippets.values():                  # plain text: nothing to decode, nothing to run
+            self.assertTrue(text.replace("\n", "").isprintable())
+            self.assertNotRegex(text, r"(?i)<script|base64|eval\(|import |require\(|\\x[0-9a-f]{2}")
+        with self.assertRaises(KeyError):               # a place left out has no snippet
+            lure_html(make_lures("site-secret", ["js-bundle"]))
+
+    def test_presenting_one_blocks_and_names_the_place(self):
+        for place, lure in LURES.items():
+            for where, kw in (
+                    ("header", {"extra": {"Authorization": f"Bearer {lure.api_key}"}}),
+                    ("header", {"extra": {"Authorization": basic(lure.user, lure.password)}}),
+                    ("cookie", {"extra": {"Cookie": f"sid=1; key={lure.api_key}"}}),
+                    ("query", {"query": "password=" + urllib.parse.quote(lure.password)}),
+                    ("path", {"path": f"/api/keys/{lure.api_key}"}),
+                    ("body", {"method": "POST", "path": "/login",
+                              "body": urllib.parse.urlencode({"user": lure.user, "password": lure.password}).encode()})):
+                events = []
+                s, c = self.lure_shield(on_event=events.append)
+                d = s.check("203.0.113.70", kw.get("method", "GET"), kw.get("path", "/api/items"), kw.get("query", ""),
+                            dict(BROWSER, **kw.get("extra", {})), kw.get("body"))
+                self.assertEqual((d.action, d.stop), ("block", True), (place, where, d.hits))
+                self.assertEqual(d.hits, [f"decoy:honeytoken-{where}", f"lure:{place}"], (place, where))
+                self.assertEqual(events[-1]["hits"], d.hits)
+                self.assertEqual(events[-1]["action"], "block")
+                c.t += 5
+                self.assertEqual(s.check("203.0.113.70", "GET", "/", "", BROWSER).action, "block")
+
+    def test_a_plain_honeytoken_names_no_place(self):
+        s, _ = self.lure_shield(honeytokens=TOKENS)
+        d = s.check("203.0.113.71", "GET", "/", f"k={KEY}", BROWSER)
+        self.assertEqual((d.action, d.hits), ("block", ["decoy:honeytoken-query"]))
+
+    def test_two_at_once_name_one_place_the_same_in_every_port(self):
+        # Lure values are looked for before plain honeytokens, in sorted order,
+        # so the place named never depends on how a port orders its settings.
+        robots, config = LURES["robots-txt"], LURES["fake-config"]
+        first = min(robots.api_key, config.password)
+        s, _ = self.lure_shield(honeytokens=TOKENS)
+        d = s.check("203.0.113.72", "GET", "/", f"a={config.password}&b={robots.api_key}&c={KEY}", BROWSER)
+        self.assertEqual(d.hits, ["decoy:honeytoken-query", f"lure:{lure_tokens(LURES)[first]}"])
+        d = s.check("203.0.113.73", "GET", "/", f"c={KEY}&b={robots.api_key}", BROWSER)
+        self.assertEqual(d.hits, ["decoy:honeytoken-query", "lure:robots-txt"])
+
+    def test_a_page_that_makes_the_browser_send_one_is_refused_with_its_place(self):
+        forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
+                                  "Sec-Fetch-Dest": "image"})
+        s, _ = self.lure_shield()
+        d = s.check("192.0.2.70", "GET", "/api/items", f"api_key={LURES['js-bundle'].api_key}", forced)
+        self.assertEqual((d.action, d.hits), ("refuse", ["decoy:honeytoken-query", "lure:js-bundle"]))
+        self.assertEqual(s.blocklist(), {})
+
+    def test_monitor_mode_reports_the_place_and_stops_nothing(self):
+        events = []
+        s, _ = self.lure_shield(mode="monitor", on_event=events.append)
+        d = s.check("203.0.113.74", "GET", "/", "", dict(BROWSER, Authorization=f"Bearer {LURES['html-comment'].api_key}"))
+        self.assertEqual((d.action, d.stop), ("block", False))
+        self.assertEqual(events[0]["hits"], ["decoy:honeytoken-header", "lure:html-comment"])
+
+    def test_config(self):
+        self.assertEqual(Config().lure_tokens, {})
+        tokens = lure_tokens(LURES)
+        cfg = Config(honeytokens=TOKENS, lure_tokens=tokens)
+        self.assertEqual(cfg.honeytokens, tuple(TOKENS) + tuple(tokens))  # one list for every adapter's body read
+        self.assertEqual(Config(honeytokens=[KEY], lure_tokens={KEY: "robots-txt"}).honeytokens, (KEY,))
+        self.assertEqual(Config(lure_tokens=tokens).lure_tokens, tokens)
+        for bad in ([KEY], KEY, (("a", "b"),), {"short": "robots-txt"}, {KEY: "Robots"}, {KEY: ""},
+                    {KEY: "x" * 33}, {"has a space in it": "x"}):
+            with self.assertRaises(ValueError, msg=bad):
+                Config(lure_tokens=bad)
+
+    def test_the_adapters_read_the_body_for_lures_alone(self):
+        s, _ = self.lure_shield()
+        call, received = Adapters().wsgi(s)
+        body = json.dumps({"password": LURES["fake-config"].password}).encode()
+        self.assertEqual(call(body, ip="203.0.113.75"), "403 Forbidden")
+        self.assertEqual(received, [])
+        self.assertEqual(call(b"q=1"), "200 OK")
+        self.assertEqual(received, [b"q=1"])
 
 
 if __name__ == "__main__":

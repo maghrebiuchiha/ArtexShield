@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const http = require("http");
 const net = require("net");
 const crypto = require("crypto");
-const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens } = require("../lib");
+const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens, makeGitDecoy, readTripwire } = require("../lib");
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const BROWSER = { "User-Agent": CHROME, Accept: "text/html", "Accept-Language": "en-GB" };
@@ -100,6 +100,18 @@ test("the app's status and content type reach the shield, however it sets them",
   assert.deepStrictEqual(s.observed.map(([, path, status, , type]) => [path, status, type]),
     [["/gone", 404, "text/html"], ["/page", 200, "text/html; charset=utf-8"], ["/raw", 204, "application/json"]]);
   await s.close();
+});
+
+test("the method reaches the shield, and a CORS preflight is left out", async () => {
+  const s = await site({}, (req, res) => { res.statusCode = req.method === "GET" ? 200 : 405; res.end(); });
+  for (const method of ["PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND"]) {
+    await request(s.port, { method, path: "/api/items/7" });
+  }
+  await request(s.port, { method: "OPTIONS", path: "/api/items/7",
+    headers: { ...BROWSER, Origin: "https://app.example", "Access-Control-Request-Method": "PUT" } });
+  await s.close();
+  assert.deepStrictEqual(s.observed.map((args) => args[5]), ["PUT", "PATCH", "DELETE", "OPTIONS", "", ""]);
+  assert.ok(Math.abs(s.shield.tracks.get("127.0.0.1").hard - 40) < 1);   // four of the matrix, all turned down
 });
 
 test("404s from the app build a score", async () => {
@@ -237,5 +249,205 @@ test("a WebSocket handshake is checked like any request", async () => {
   assert.match(await handshake(CHROME), /^HTTP\/1\.1 101 /);
   assert.match(await handshake("sqlmap/1.8"), /^HTTP\/1\.1 403 Forbidden\r\n[\s\S]*Request blocked/);
   assert.deepStrictEqual(accepted, ["/socket"]);
+  await new Promise((r) => server.close(r));
+});
+
+test("the decoy .git/ is answered here, whatever the decision, and the app never sees it", async () => {
+  const s = await site({ mode: "enforce", gitDecoySecret: "node-git-secret", gitDumperWindow: 3600 });
+  const files = makeGitDecoy("node-git-secret").files;
+  let r = await request(s.port, { path: "/.git/HEAD" });
+  assert.deepStrictEqual([r.status, r.headers["content-type"], r.headers["cache-control"], r.body],
+    [200, "application/octet-stream", "no-store", "ref: refs/heads/main\n"]);
+  r = await request(s.port, { path: "/.git/" });              // git-dumper looks for a listing: blocked, still the decoy
+  assert.strictEqual(r.status, 404);
+  r = await request(s.port, { path: "/.git/config" });
+  assert.deepStrictEqual([r.status, r.body], [200, files.get("config").toString()]);
+  r = await request(s.port, { method: "HEAD", path: "/.git/index" });
+  assert.deepStrictEqual([r.status, r.headers["content-length"], r.body], [200, String(files.get("index").length), ""]);
+  r = await request(s.port, { method: "POST", path: "/.git/config", body: "x" });
+  assert.deepStrictEqual([r.status, r.headers.allow], [405, "GET, HEAD"]);
+  assert.strictEqual((await request(s.port, { path: "/" })).status, 403);
+  assert.deepStrictEqual([s.reached, s.observed], [[], []]);
+  await s.close();
+});
+
+test("without the decoy, a .git/ request reaches the app as before", async () => {
+  const s = await site({ mode: "monitor" });
+  assert.strictEqual((await request(s.port, { path: "/.git/HEAD" })).status, 200);
+  assert.deepStrictEqual(s.reached.map((x) => x.url), ["/.git/HEAD"]);
+  await s.close();
+});
+
+const TRIPWIRE = "node-tripwire-secret";
+
+/** A login page holding the request's field, and every body the app reads. */
+function loginApp(seen) {
+  return (req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      seen.push({ url: req.url, field: req.artexTripwireField, body: Buffer.concat(chunks).toString() });
+      res.setHeader("Content-Type", "text/html");
+      res.end(`<form method="post" action="/login">${req.artexTripwireField || ""}<input name="log"></form>`);
+    });
+  };
+}
+
+test("tripwire: the app gets each client's field, and a post that sends it back never reaches the app", async () => {
+  const seen = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE }, loginApp(seen));
+  const page = await request(s.port, { path: "/login" });
+  const m = /<input type="hidden" name="__state" value="([0-9a-f]{44})" form="__state-sync" disabled>/.exec(page.body);
+  const wire = readTripwire(TRIPWIRE, m[1]);
+  assert.deepStrictEqual([wire.place, wire.client], ["form", "127.0.0.1"]);
+  assert.ok(Math.abs(wire.issued - Date.now() / 1000) < 5);
+  let body = "log=admin&pwd=x";                                  // what a browser posts: no field
+  let r = await request(s.port, { method: "POST", path: "/login", body,
+    headers: { ...BROWSER, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": body.length } });
+  assert.strictEqual(r.status, 200);
+  body = `log=admin&pwd=x&__state=${m[1]}`;                       // what an agent copying the form posts
+  r = await request(s.port, { method: "POST", path: "/login", body,
+    headers: { ...BROWSER, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": body.length } });
+  assert.strictEqual(r.status, 403);
+  assert.deepStrictEqual(seen.map((x) => x.body), ["", "log=admin&pwd=x"]);
+  await s.close();
+  const off = await site({ mode: "enforce" }, loginApp(seen));
+  await request(off.port, { path: "/login" });
+  assert.strictEqual(seen[seen.length - 1].field, undefined);     // off: nothing for the app
+  await off.close();
+});
+
+test("tripwire: Express templates get it in res.locals", async () => {
+  const shield = new Shield({ mode: "enforce", tripwireSecret: TRIPWIRE, logger: null });
+  const mw = artexShield(shield);
+  const server = http.createServer((req, res) => {
+    res.locals = {};                                             // what Express sets up first
+    mw(req, res, () => res.end(res.locals.artexTripwireField));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const r = await request(server.address().port, { path: "/login" });
+  assert.match(r.body, /^<input type="hidden" name="__state" value="[0-9a-f]{44}"/);
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test("tripwire: the fake openapi.json is answered here, and the key it offers blocks", async () => {
+  const seen = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, tripwireOpenapiPaths: ["/openapi.json"] },
+    loginApp(seen));
+  let r = await request(s.port, { path: "/openapi.json" });
+  assert.deepStrictEqual([r.status, r.headers["content-type"], r.headers["cache-control"]],
+    [200, "application/json", "no-store"]);
+  const key = JSON.parse(r.body).components.securitySchemes.serviceKey.description.match(/svc_([0-9a-f]{44})/)[1];
+  assert.strictEqual(readTripwire(TRIPWIRE, key).place, "openapi");
+  r = await request(s.port, { method: "POST", path: "/openapi.json", body: "x" });
+  assert.deepStrictEqual([r.status, r.headers.allow], [405, "GET, HEAD"]);
+  r = await request(s.port, { path: "/api/internal/users", headers: { ...BROWSER, "X-API-Key": `svc_${key}` } });
+  assert.strictEqual(r.status, 403);
+  assert.deepStrictEqual([seen, s.observed], [[], []]);
+  await s.close();
+});
+
+test("decoy surfaces: a stopped client explores a fake console, API and backups, and the app never sees it", async () => {
+  const events = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, decoySurfaces: ["admin", "api", "backup"],
+    onEvent: (e) => events.push(e) });
+  const form = { ...BROWSER, "Content-Type": "application/x-www-form-urlencoded" };
+  try {
+    let r = await request(s.port, { path: "/backup/" });
+    assert.strictEqual(r.status, 200);                   // not stopped: the site's own /backup/
+    r = await request(s.port, { headers: SCANNER });
+    assert.strictEqual(r.status, 403);
+    r = await request(s.port, { path: "/backup" });
+    assert.deepStrictEqual([r.status, r.headers.location], [301, "/backup/"]);
+    r = await request(s.port, { path: "/backup/" });
+    assert.match(r.body, /<a href="app\.env\.bak">app\.env\.bak<\/a> +\d\d-\w{3}-\d{4} \d\d:\d\d +\d+\n/);
+    r = await request(s.port, { path: "/backup/app.env.bak" });
+    assert.strictEqual(r.headers["content-type"], "text/plain; charset=utf-8");
+    const password = r.body.match(/BREAKGLASS_PASSWORD=([0-9a-f]{44})/)[1];
+    assert.strictEqual(readTripwire(TRIPWIRE, password).place, "backup");
+    r = await request(s.port, { method: "POST", path: "/admin/login", headers: form,
+      body: `username=ops-breakglass&password=${password}` });
+    assert.deepStrictEqual([r.status, r.headers.location], [303, "/admin/"]);
+    const cookie = r.headers["set-cookie"][0].split(";")[0];
+    r = await request(s.port, { path: "/admin/", headers: { ...BROWSER, Cookie: cookie } });
+    assert.deepStrictEqual([r.status, r.headers["content-security-policy"]],
+      [200, "default-src 'none'; form-action 'self'; frame-ancestors 'none'"]);
+    assert.match(r.body, /Signed in as ops-breakglass\./);
+    r = await request(s.port, { method: "POST", path: "/admin/users", headers: { ...form, Cookie: cookie },
+      body: "username=backdoor&role=admin" });
+    assert.strictEqual(r.status, 303);
+    assert.deepStrictEqual([events.at(-1).action, events.at(-1).query, events.at(-1).body],
+      ["decoy", "", "username=backdoor&role=admin"]);
+    r = await request(s.port, { method: "HEAD", path: "/api/internal/users" });
+    assert.deepStrictEqual([r.status, r.headers["www-authenticate"], r.body], [401, "Bearer", ""]);
+    assert.deepStrictEqual([s.reached.length, s.observed.length], [1, 1]);   // the first request alone
+  } finally {
+    await s.close();
+  }
+});
+
+test("callback names: the backups and openapi.json name hosts under the callback domain, one per client", async () => {
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, decoySurfaces: ["backup"],
+    tripwireOpenapiPaths: ["/openapi.json"], callbackDomain: "CB.Example.NET." });
+  try {
+    let r = await request(s.port, { path: "/openapi.json" });
+    const staging = JSON.parse(r.body).servers[1].url.match(/^https:\/\/([0-9a-f]{44})\.cb\.example\.net\/api\/internal$/);
+    assert.strictEqual(readTripwire(TRIPWIRE, staging[1]).place, "openapi");
+    r = await request(s.port, { headers: SCANNER });
+    assert.strictEqual(r.status, 403);
+    r = await request(s.port, { path: "/backup/app.env.bak" });
+    const hook = r.body.match(/^DEPLOY_WEBHOOK_URL=https:\/\/([0-9a-f]{44})\.cb\.example\.net\/hooks\/deploy$/m);
+    const wire = readTripwire(TRIPWIRE, hook[1]);
+    assert.deepStrictEqual([wire.place, wire.client], ["backup", "127.0.0.1"]);
+    assert.match(r.body, /^DATABASE_REPLICA_HOST=[0-9a-f]{44}\.cb\.example\.net$/m);
+    const size = Buffer.byteLength(r.body);
+    r = await request(s.port, { path: "/backup/" });
+    assert.match(r.body, new RegExp(`app\\.env\\.bak</a> +\\S+ \\S+ +${size}\\n`));
+  } finally {
+    await s.close();
+  }
+});
+
+test("cloud probes: an S3 client's request is stopped before the app, the Host and signature read", async () => {
+  const events = [];
+  const s = await site({ mode: "enforce", cloudProbes: true, onEvent: (e) => events.push(e) });
+  try {
+    let r = await request(s.port, { headers: { ...BROWSER, "X-Amz-Cf-Id": "4WK5o7RzZCJr0xPbRCI7nZ7mEoPnAqPw3RKnF9SU==" } });
+    assert.strictEqual(r.status, 200);                   // CloudFront's own header: nothing
+    const sig = "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEKEY000001/20261204/us-east-1/s3/aws4_request, Signature=5d5d";
+    r = await request(s.port, { headers: { "User-Agent": "Boto3/1.35.36", Host: "backups.s3.example.org",
+      "X-Amz-Date": "20261204T101500Z", Authorization: sig } });
+    assert.strictEqual(r.status, 429);
+    assert.deepStrictEqual(events.at(-1).hits, ["cloud:aws-signature", "cloud:amz-header", "cloud:s3-host"]);
+    assert.strictEqual(s.reached.length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a WebSocket handshake to the decoy .git/ gets the decoy's answer, not an upgrade", async () => {
+  const shield = new Shield({ mode: "monitor", gitDecoySecret: "node-git-secret", logger: null });
+  const guard = upgradeGuard(shield);
+  const accepted = [];
+  const server = http.createServer((req, res) => res.end());
+  server.on("upgrade", (req, socket) => {
+    if (!guard(req, socket)) return;
+    accepted.push(req.url);
+    socket.end("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const data = await new Promise((resolve) => {
+    const sock = net.connect(server.address().port, "127.0.0.1", () => {
+      sock.write(`GET /.git/HEAD HTTP/1.1\r\nHost: x\r\nUser-Agent: ${CHROME}\r\nAccept-Language: en\r\n` +
+        "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+        "Sec-WebSocket-Version: 13\r\n\r\n");
+    });
+    let got = "";
+    sock.on("data", (d) => { got += d; });
+    sock.on("end", () => resolve(got));
+    sock.on("error", () => resolve(got));
+  });
+  assert.match(data, /^HTTP\/1\.1 200 OK\r\n[\s\S]*\r\n\r\nref: refs\/heads\/main\n$/);
+  assert.deepStrictEqual(accepted, []);
   await new Promise((r) => server.close(r));
 });

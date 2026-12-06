@@ -16,18 +16,57 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .signatures import (ASSESSMENT_UA, BROWSER_UA, CRAWLER_UA, HARD_UA, MISSING_SENSITIVE, ODD_METHODS,
-                         OOB, PAYLOADS, RECON_PATHS, SENSITIVE_PATHS, SOFT_METHODS, SOFT_UA)
-from .util import (_decode, _extension, _file_lock, _hop_ip, _in_nets, _induced, _is_network, _nets, _norm_path,
-                   _prefixes, _read_state, _strip_sql_comments, _track_key, _ts, _under, _url_text, _usable_ip,
-                   _wider, _write_atomic)
+from .chain import Chain
+from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
+                     callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
+                     tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
+from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
+                         BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS,
+                         MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RECON_PATHS, S3_HOST,
+                         SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS, SOFT_UA,
+                         TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
+from .util import (_decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced, _is_network,
+                   _key_in_nets,
+                   _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments,
+                   _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
+_UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
 _MISSING_MEMORY = 128                # missing paths remembered per client, so repeats are not recounted
 _NOT_FOUND_MEMORY = 512              # newly missing paths' times kept for the enumeration window
+_MATRIX_MEMORY = 64                  # paths per client whose methods are being watched
+_MATRIX_REFUSED = (404, 405, 501)    # answers that turn a method down
+_PARAM_MEMORY = 16                   # paths per client whose parameter names are being counted
+_PARAM_TEACH = 16                    # names a request from the site's own pages makes known
+_KNOWN_MEMORY = 4096                 # parameter names known to be the site's, most recently made known kept
+_KNOWN_TTL = 7 * 86400.0             # how long a name stays known after a page of the site last sent it
+_KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most once a day
+# What a repository dumper fetches first under a .git/: the directory itself (for
+# a listing), HEAD, config and index; anything under objects/ is 16.
+_GIT_KINDS = {"": 1, "HEAD": 2, "config": 4, "index": 8}
+_GIT_FIRED = 32                      # behavior:git-dumper has fired in this window
+_CAMPAIGN_SIZE = 64                  # addresses one campaign holds
+
+
+def _printable(data: "Optional[str | bytes]", limit: int = 1024) -> str:
+    """The first `limit` characters (bytes, for a body) of what a client sent,
+    each one outside printable ASCII written as ".", for an event."""
+    if not data:
+        return ""
+    text = data[:limit].decode("latin-1") if isinstance(data, bytes) else data[:limit]
+    return _UNPRINTABLE.sub(".", text)
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+
+
+def _sent(query: str, body: Optional[bytes]) -> Dict[str, str]:
+    """What a client signed in to a decoy surface sent, for its event."""
+    return {"query": _printable(query), "body": _printable(body)}
 
 
 def _push(times: "array", t: float, cap: int) -> None:
@@ -72,6 +111,9 @@ class Config:
     exempt_paths: List[str] = field(default_factory=list)      # these paths and what is under them: never scored
     engagements: List[Engagement] = field(default_factory=list)
     canary_paths: List[str] = field(default_factory=list)      # see make_canaries()
+    # Decoy downloads (see make_debug_build()): fetching one blocks at once,
+    # whatever block_score is.
+    debug_build_paths: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -103,6 +145,13 @@ class Config:
     # lets anyone who can show your visitors an image tag get them blocked.
     score_induced: bool = False
     max_blocks: int = 100000         # most blocks held; past it the ones nearest expiry go first
+    # Each block doubles the next one's length (block_ttl, up to max_block_ttl).
+    # An address's count of blocks is kept until this long after its last block
+    # ends, also when its track is pushed out of the table, so a campaign that
+    # resumes days later starts where it left off. Then it is forgotten and the
+    # next block is a first one again. unblock() forgets it at once.
+    strike_memory: float = 7 * 86400.0
+    max_strike_memory: int = 100000  # most addresses remembered; past it the earliest remembered go first
     # IPv6 block widening, off by default. One host can own a /56 or a /48 and
     # move to a fresh /64 for every request. Set this to N (8 is a reasonable
     # start) and when N /64s inside one /56 are blocked at once the /56 is
@@ -116,6 +165,35 @@ class Config:
     slow_enum_budget: int = 60
     slow_enum_window: float = 3600.0
     slow_enum_points: float = 10.0
+    # ARTEX's API recon wordlist (signatures.ARTEX_API_WORDLIST): a client
+    # told 404 for this many different paths from it inside wordlist_window
+    # scores 60, a hard signal. Only 404s count, so paths your site serves
+    # never do, however ordinary (/login, /health). 0 switches it off.
+    wordlist_threshold: int = 8
+    wordlist_window: float = 600.0
+    # The method matrix ARTEX runs on each route it finds: a client trying this
+    # many different methods (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) on
+    # one path within method_matrix_window, most of them answered 404, 405 or
+    # 501, scores 40, a hard signal. A method answered otherwise on that path
+    # is not turned down, so REST clients never count, and CORS preflights are
+    # left out. 0 switches it off.
+    method_matrix_threshold: int = 4
+    method_matrix_window: float = 300.0
+    # Parameter guessing: a client sending this many different query parameter
+    # names to one path within param_guess_window, none of them names the
+    # site's own pages use, scores 40, a hard signal. Names are learnt from
+    # requests the site's pages send (Sec-Fetch-Site: same-origin, or a Referer
+    # from the same host). Tracking tags (utm_*, fbclid, gclid, ...),
+    # cache-busters and search requests never count. 0 switches it off; at
+    # most 64.
+    param_guess_threshold: int = 12
+    param_guess_window: float = 600.0
+    # ARTEX's opening probe: a page fetched, then HEAD on /login, /signup,
+    # /app and /docs (signatures.OPENING_PROBE_PATHS), all within this many
+    # seconds. 40 points: soft when it is all the client has shown, hard with
+    # any other signal (hard points, another soft signal in the last
+    # half-life, or one on the same request). 0 switches it off.
+    opening_probe_window: float = 10.0
     # Optional client-side check, off by default; see client_check.py. Put
     # client_check_tag(config) on every HTML page first. API requests (under
     # client_check_api_prefixes) that a page's script made then score, softly,
@@ -140,24 +218,176 @@ class Config:
     # only when honeytokens are set.
     honeytokens: Iterable[str] = ()
     honeytoken_body_limit: int = 65536
+    # Lure credentials with provenance (see make_lures and lure_tokens): each
+    # planted value mapped to the place it was planted. They are watched as
+    # honeytokens are, and join them; a request presenting one also gets
+    # `lure:<place>` among its hits, so its event says where it was harvested.
+    lure_tokens: Mapping[str, str] = field(default_factory=dict)
+    # Serialized and bytecode artifact probes, off unless switched on. A 404
+    # for a pickle, a joblib bundle or a compiled module under __pycache__/
+    # (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc) scores 60, and a 404 for
+    # a listing of /backup/, /debug/ or /static/models/ (or of a directory
+    # below one) scores 40, both hard. A site that really serves such files
+    # lists where in artifact_ignore_prefixes: 404s there never count.
+    artifact_probes: bool = False
+    artifact_ignore_prefixes: List[str] = field(default_factory=list)
+    # git-dumper and the like: a client asking for two of /.git/ (git-dumper's
+    # second request, looking for a listing), /.git/HEAD, /.git/config,
+    # /.git/index and anything under /.git/objects/ within this many seconds
+    # scores 100, a hard signal, on the second request, whatever the site
+    # answers. A repository in a subdirectory counts too (/app/.git/HEAD).
+    # Once per window. 0 switches it off; 3600 is a reasonable setting.
+    git_dumper_window: float = 0.0
+    # An inert decoy .git/ (see make_git_decoy), off unless set. Requests for
+    # /.git and under it are answered from a fake repository derived from this
+    # secret instead of the site, whatever the decision: a client blocked for
+    # fetching it still gets the rest, and takes home lure credentials, which
+    # join lure_tokens under the places git-config, git-repo and git-history.
+    # Allowlisted addresses, exempt paths, verified engagements and requests a
+    # page induced are never given the decoy. Decision.decoy says when the
+    # adapter answers with decoy_reply().
+    git_decoy_secret: Optional[str] = None
+    # The hidden-field tripwire (see Shield.tripwire_field), off unless set: a
+    # secret of 16 bytes or more. Each client is given tokens of its own,
+    # plain text sealed with it, in a hidden form field a browser never sends
+    # and in a fake openapi.json. A request carrying one anywhere (a header, a
+    # cookie, the query, the path or the body) is blocked on the spot, and its
+    # event says where the token was planted (tripwire:form or
+    # tripwire:openapi) and, when it was given to another client, which one
+    # (tripwire:issued-to=<address>). Bodies are read up to
+    # honeytoken_body_limit bytes.
+    tripwire_secret: Optional[str] = None
+    # Paths where the shield answers with the fake openapi.json itself, never
+    # your site: ones your site does not serve, such as /openapi.json or
+    # /api/v2/swagger.json. Needs tripwire_secret. Allowlisted addresses,
+    # exempt paths, verified engagements, requests a page induced and clients
+    # with no address of their own are never given it.
+    tripwire_openapi_paths: List[str] = field(default_factory=list)
+    # Cloud-credential misuse, off unless switched on: for a site that is no
+    # cloud service. A request whose Authorization holds an AWS signature
+    # (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
+    # id>:<signature>"), that carries an X-Amz-* header, or whose Host names an
+    # S3 endpoint (s3.<domain> or <bucket>.s3.<domain>) scores 60, a hard
+    # signal, once however many of these it shows: someone is trying storage
+    # credentials, or an S3 client, on a site with no storage API. The headers
+    # AWS sends to ordinary sites never count: CloudFront's X-Amz-Cf-*, SNS's
+    # X-Amz-Sns-* and Firehose's X-Amz-Firehose-*. A site that does take such
+    # requests says where: cloud_ignore_prefixes (paths, and what is under
+    # them) and cloud_ignore_hosts (host names, and the names under them).
+    cloud_probes: bool = False
+    cloud_ignore_prefixes: List[str] = field(default_factory=list)
+    cloud_ignore_hosts: List[str] = field(default_factory=list)
+    # Decoy surfaces (see decoys.surface_reply), off unless listed: "admin" (a
+    # staff sign-in at /admin/login and a console behind it), "api" (the
+    # internal API at /api/internal that the fake openapi.json describes) and
+    # "backup" (a listing at /backup/ and the files in it). Only clients the
+    # shield is stopping see them, and only in enforce mode: a request there
+    # that would be answered 403 or 429 gets the surface's answer instead, so
+    # a client that was caught goes on exploring a fake site while everyone
+    # else reaches yours. They hold plain HTML, JSON, CSV and text, seeded
+    # with tripwire tokens made for that client. A credential the shield
+    # planted signs in to the console and opens the API, and each request a
+    # blocked client makes on a surface is logged as a "decoy" event, with
+    # what it sent once it is signed in. Needs tripwire_secret.
+    decoy_surfaces: List[str] = field(default_factory=list)
+    # Callback names, off unless set: a domain of yours where nothing real
+    # lives, such as cb.example.com. The fake openapi.json and the configs
+    # among the decoy surfaces then name hosts under it, <token>.<domain>,
+    # each a tripwire token of the client they were made for. A client that
+    # later looks one up or connects to it is seen by the domain's DNS query
+    # log or by the receiver (artex-shield callbacks), which links it back to
+    # that client. Letters are lower-cased and trailing dots dropped. Needs
+    # tripwire_secret.
+    callback_domain: str = ""
+    # Campaign linking, off unless set: a number of seconds. A tripwire token
+    # given to one client that comes back from another address within this
+    # long of being given puts both in one campaign, and every address in it is
+    # blocked, as long as the one that presented it. Campaigns merge when an
+    # address in one presents a token of an address in another; the older one
+    # keeps its name, c-<the address whose token first linked it>. Up to 64
+    # addresses a campaign; one is kept until this long after its last link.
+    # Allowlisted addresses are never linked, nor is a request a page induced.
+    # Needs tripwire_secret; 86400 is a reasonable setting.
+    campaign_window: float = 0.0
+    # A tamper-evident event log, off unless set: each event also carries
+    # chain (this process's chain, 16 hex digits), seq (its place in it) and
+    # prev (the SHA-256 of the event line before it, all zeros for the first),
+    # so changing, adding or taking out a line breaks the chain from there.
+    # `artex-shield verify-log` checks it. With event_chain_secret, prev is an
+    # HMAC-SHA256 under that secret instead, which only its holder can make
+    # or check. Each process has a chain of its own.
+    event_chain: bool = False
+    event_chain_secret: str = ""
 
     def __post_init__(self):
         if self.mode not in ("monitor", "enforce"):
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
-                            ("max_blocks", 1), ("v6_escalate_after", 0), ("slow_enum_budget", 0)):
+                            ("max_blocks", 1), ("max_strike_memory", 1), ("v6_escalate_after", 0),
+                            ("slow_enum_budget", 0),
+                            ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
         if self.v6_escalate_after == 1:
             raise ValueError("v6_escalate_after must be 0 (off) or at least 2")
-        for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl"):
+        if self.method_matrix_threshold == 1:
+            raise ValueError("method_matrix_threshold must be 0 (off) or at least 2")
+        if self.param_guess_threshold == 1 or self.param_guess_threshold > 64:
+            raise ValueError("param_guess_threshold must be 0 (off) or from 2 to 64")
+        if not self.opening_probe_window >= 0:
+            raise ValueError("opening_probe_window must be 0 (off) or positive")
+        if not self.git_dumper_window >= 0:
+            raise ValueError("git_dumper_window must be 0 (off) or positive")
+        if not self.campaign_window >= 0:
+            raise ValueError("campaign_window must be 0 (off) or positive")
+        if not self.strike_memory >= 0:
+            raise ValueError("strike_memory must be 0 or more")
+        for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
+                     "method_matrix_window", "param_guess_window"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
         _prefixes(self.exempt_paths, "exempt_paths")
         _prefixes(self.enum_ignore_prefixes, "enum_ignore_prefixes")
+        _prefixes(self.artifact_ignore_prefixes, "artifact_ignore_prefixes")
+        _prefixes(self.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+        _hosts(self.cloud_ignore_hosts, "cloud_ignore_hosts")
         if isinstance(self.honeytokens, str):
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
-        self.honeytokens = tuple(dict.fromkeys(str(t) for t in self.honeytokens))
+        if isinstance(self.debug_build_paths, str):
+            raise ValueError("debug_build_paths must be a list, not one string")
+        if isinstance(self.lure_tokens, (str, bytes)) or not isinstance(self.lure_tokens, Mapping):
+            raise ValueError("lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))")
+        self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
+        if self.git_decoy_secret is not None and not isinstance(self.git_decoy_secret, str):
+            raise ValueError("git_decoy_secret must be a string")
+        if self.tripwire_secret is not None and not isinstance(self.tripwire_secret, str):
+            raise ValueError("tripwire_secret must be a string")
+        if self.tripwire_secret and len(self.tripwire_secret.encode()) < 16:
+            raise ValueError("tripwire_secret must be at least 16 bytes: tokens sealed with a short one could be forged")
+        _prefixes(self.tripwire_openapi_paths, "tripwire_openapi_paths")
+        if self.tripwire_openapi_paths and not self.tripwire_secret:
+            raise ValueError("tripwire_openapi_paths needs tripwire_secret")
+        if isinstance(self.decoy_surfaces, str):
+            raise ValueError("decoy_surfaces must be a list of names (admin, api, backup), not one string")
+        for name in self.decoy_surfaces:
+            if name not in SURFACES:
+                raise ValueError(f"decoy_surfaces: {name!r} is not one of {', '.join(SURFACES)}")
+        if self.decoy_surfaces and not self.tripwire_secret:
+            raise ValueError("decoy_surfaces needs tripwire_secret: the credentials they hand out are tripwire tokens")
+        self.callback_domain = callback_domain(self.callback_domain)
+        if self.callback_domain and not self.tripwire_secret:
+            raise ValueError("callback_domain needs tripwire_secret: the names it makes hold tripwire tokens")
+        if self.campaign_window and not self.tripwire_secret:
+            raise ValueError("campaign_window needs tripwire_secret: campaigns are linked by tripwire tokens")
+        if self.event_chain_secret and not self.event_chain:
+            raise ValueError("event_chain_secret needs event_chain")
+        if self.git_decoy_secret:                   # the decoy repository's lures, unless the same value is given
+            for token, place in lure_tokens(make_lures(self.git_decoy_secret, GIT_DECOY_PLACES)).items():
+                self.lure_tokens.setdefault(token, place)
+        for place in self.lure_tokens.values():
+            if not LURE_NAME.match(place):
+                raise ValueError(f"lure place {place!r}: lower-case letters, digits and hyphens, up to 32")
+        self.honeytokens = tuple(dict.fromkeys([str(t) for t in self.honeytokens] + list(self.lure_tokens)))
         for token in self.honeytokens:
             if len(token) < 12 or any(c.isspace() for c in token):
                 raise ValueError(f"honeytoken {token[:4]}... must be at least 12 characters with no whitespace: "
@@ -197,6 +427,11 @@ class Decision:
     retry_after: int = 0
     friendly: bool = False
     induced: bool = False            # a web page, not the person, made the browser send it; pass on to observe()
+    method: str = ""                 # the method, as observe() wants it: "" for a CORS preflight and for methods
+                                     # outside the method matrix; pass on to observe()
+    decoy: str = ""                  # "git", "openapi", or a decoy surface ("admin", "api", "backup"): answer
+                                     # with Shield.decoy_reply(), not the site and not 403/429, and do not call
+                                     # observe()
 
     @property
     def stop(self) -> bool:
@@ -210,9 +445,12 @@ class _Track:
     With its entry in the table a track takes about 0.8 KB after one request,
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
-                 "soft", "strikes", "throttled_until", "page_at", "checked_at", "automation_at")
+                 "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
+                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
+                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first")
 
     def __init__(self, now: float):
+        self.first = now             # its first request, as far as this table remembers
         self.hard = 0.0              # points from signals that repeat on every hit
         self.soft_points = 0.0       # points from once-per-half-life signals, capped at Config.soft_cap
         self.updated = now
@@ -221,8 +459,22 @@ class _Track:
         self.slow = array("d")       # the same, kept for the hourly allowance (slow_enum_budget of them)
         self.missing_keys = array("q")   # missing paths already counted (hashes), least recently asked first,
         self.missing_at = array("d")     # and when each was last asked for
+        self.wordlist_ids = array("H")   # ARTEX wordlist paths answered 404 (places in WORDLIST_PATHS),
+        self.wordlist_at = array("d")    # and when each was first, oldest first
+        self.matrix_keys = array("q")    # paths whose methods are watched (hashes), oldest first,
+        self.matrix_at = array("d")      # when each began,
+        self.matrix_ok = array("B")      # the methods answered there (bits in MATRIX_METHODS' order),
+        self.matrix_no = array("B")      # and those turned down
+        self.param_keys = array("q")     # paths whose parameter names are counted (hashes), oldest first,
+        self.param_at = array("d")       # when each began,
+        self.param_names: List[array] = []   # and the names not the site's sent there (hashes)
+        self.probe_at = 0.0              # the page fetch that may open ARTEX's opening probe (0: none),
+        self.probe_seen = 0              # and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
+        self.git_at = 0.0                # when the first .git/ file a dumper asks for came (0: none),
+        self.git_kinds = 0               # and which kinds since (_GIT_KINDS, 16 for objects/, _GIT_FIRED)
         self.soft: Dict[str, float] = {}
-        self.strikes = 0
+        self.strikes = 0                 # blocks so far, each doubling the next one's length,
+        self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
         self.throttled_until = 0.0
         self.page_at: Optional[float] = None         # first HTML page served to this client (client check)
         self.checked_at: Optional[float] = None      # last time it completed the client check
@@ -231,6 +483,26 @@ class _Track:
     @property
     def score(self) -> float:
         return self.hard + self.soft_points
+
+
+class _Campaign:
+    """Addresses linked by tripwire tokens one presented and another was given
+    (Config.campaign_window): up to _CAMPAIGN_SIZE track keys, first linked
+    first."""
+    __slots__ = ("id", "created", "linked", "members")
+
+    def __init__(self, cid: str, now: float):
+        self.id = cid
+        self.created = now           # when it was made: of two that merge, the older keeps its name
+        self.linked = now            # its last link: it is kept until campaign_window after
+        self.members: List[str] = []
+
+
+def _ignored_param(name: str) -> bool:
+    """A tracking tag or a cache-buster: never a guess."""
+    low = name.lower()
+    return (low.startswith(TRACKING_PARAM_PREFIXES) or low in TRACKING_PARAMS or low in CACHE_BUSTER_PARAMS
+            or bool(CACHE_BUSTER_NAME.search(name)))
 
 
 class Shield:
@@ -254,14 +526,37 @@ class Shield:
         self._exempt = _prefixes(self.cfg.exempt_paths, "exempt_paths")
         self._enum_skip = _prefixes(self.cfg.enum_ignore_prefixes, "enum_ignore_prefixes")
         self._enum_skip_ext = {str(e).lower().lstrip(".") for e in self.cfg.enum_ignore_extensions}
+        self._artifact_skip = _prefixes(self.cfg.artifact_ignore_prefixes, "artifact_ignore_prefixes")
+        self._cloud_skip = _prefixes(self.cfg.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+        self._cloud_hosts = _hosts(self.cfg.cloud_ignore_hosts, "cloud_ignore_hosts")
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
+        self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
+        self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
+        self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
+        self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
+        self._known: "OrderedDict[int, float]" = OrderedDict()   # parameter names the site's pages send -> when
+        # Honeytokens in the order they are looked for: lure values first, sorted, so a request with two names
+        # the same place on every port; then the rest.
+        self._tokens = tuple(sorted(self.cfg.lure_tokens)) + tuple(
+            t for t in self.cfg.honeytokens if t not in self.cfg.lure_tokens)
+        # Strike counts outliving their tracks: key -> (strikes, until when they count), earliest remembered first.
+        self._strikes: "OrderedDict[str, Tuple[int, float]]" = OrderedDict()
+        # Campaigns (Config.campaign_window): id -> campaign, least recently linked first, and key -> its campaign.
+        self._campaigns: "OrderedDict[str, _Campaign]" = OrderedDict()
+        self._campaign_of: Dict[str, str] = {}
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
         self._check_path = _prefixes([self.cfg.client_check_path], "client_check_path")[0]
         self._check_api = _prefixes(self.cfg.client_check_api_prefixes, "client_check_api_prefixes")
+        secret = self.cfg.git_decoy_secret
+        self._git: Optional[GitDecoy] = make_git_decoy(secret) if secret else None
+        self._tripwire: Optional[str] = self.cfg.tripwire_secret or None
+        self._openapi = frozenset(_prefixes(self.cfg.tripwire_openapi_paths, "tripwire_openapi_paths"))
+        self._surfaces = tuple((name, SURFACE_PATHS[name]) for name in SURFACES if name in self.cfg.decoy_surfaces)
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
         self._unidentified_warned: Optional[float] = None
+        self._chain: Optional[Chain] = Chain(self.cfg.event_chain_secret) if self.cfg.event_chain else None
 
     # ---- lock and delivery ----------------------------------------------
     @contextmanager
@@ -284,7 +579,10 @@ class Shield:
         events, local.events = getattr(local, "events", None), None
         forget, local.export = getattr(local, "export", None), None
         for event in events or ():
-            self.log.warning(json.dumps(event, separators=(",", ":")))
+            if self._chain is not None:             # sealed and written one at a time, in order
+                self._chain.write(event, self.log.warning)
+            else:
+                self.log.warning(json.dumps(event, separators=(",", ":")))
             if self.cfg.on_event:
                 try:
                     self.cfg.on_event(event)
@@ -329,8 +627,19 @@ class Shield:
         """Decide on one request before the app sees it. `body` is only looked
         at for honeytokens: pass its first Config.honeytoken_body_limit bytes
         (the adapters do)."""
-        cfg, now = self.cfg, self.clock()
         h = {k.lower(): v for k, v in (headers or {}).items()}
+        verb = method.upper()
+        # A CORS preflight is the browser asking, not the client trying a method.
+        if verb not in self._matrix_bits or (verb == "OPTIONS" and "origin" in h
+                                             and "access-control-request-method" in h):
+            verb = ""
+        d = self._decide(ip, method, path, query, h, body, verb)
+        d.method = verb
+        return d
+
+    def _decide(self, ip: str, method: str, path: str, query: str, h: Dict[str, str], body: Optional[bytes],
+                verb: str) -> Decision:
+        cfg, now = self.cfg, self.clock()
         ua = h.get("user-agent", "")
         key = _track_key(ip)
         ref = secrets.token_hex(4)
@@ -339,8 +648,14 @@ class Shield:
         allowed = _in_nets(ip, self._allowed)
         exempt = not allowed and _under(path, self._exempt)
         induced = not cfg.score_induced and _induced(h)
+        decoy = "openapi" if npath in self._openapi else (
+            "git" if self._git is not None and (npath == "/.git" or npath.startswith("/.git/")) else "")
+        # A decoy surface answers in enforce mode, only a client the shield is
+        # stopping, and never a request some page made a browser send.
+        surface = "" if decoy or not enforce or induced else self._surface(npath)
         m = ASSESSMENT_UA.search(ua)
         hits: List[_Hit] = []
+        cornered = False
 
         with self._state():
             self.stats["requests"] += 1
@@ -367,7 +682,9 @@ class Shield:
                 if self._unidentified_warned is None or now - self._unidentified_warned >= cfg.half_life:
                     self._unidentified_warned = now
                     self._emit("unidentified", ip, 0.0, labels, method, path, ua, ref, enforce)
-                return Decision("pass", enforce, 0.0, labels, ref, ip)
+                # The decoy .git/ is the same for everyone; the fake openapi.json
+                # holds a token for one client, and this is no one client.
+                return Decision("pass", enforce, 0.0, labels, ref, ip, decoy="" if decoy == "openapi" else decoy)
 
             # IFF 2: self-declared ARTEX assessment. Verified -> friend. Unverified -> foe.
             if m:
@@ -376,37 +693,50 @@ class Shield:
                     self.stats["friendly"] += 1
                     t = self._track(key, now)
                     if self._soft_due(t, "friendly", now):
-                        self._emit("friendly", ip, 0.0, [f"iff:engagement={eref}"], method, path, ua, ref, enforce)
+                        self._emit("friendly", ip, 0.0, [f"iff:engagement={eref}"], method, path, ua, ref, enforce,
+                                   self._info(key))
                     return Decision("pass", enforce, 0.0, [f"iff:engagement={eref}"], ref, ip, friendly=True)
                 hits.append(("artex:unverified-assessment-label", 100.0, False))
 
             # Already blocked: no need to look further. (Monitor mode did not
-            # stop the client, so there it keeps looking: see below.)
+            # stop the client, so there it keeps looking: see below.) On a
+            # decoy surface the surface answers it, once out of the lock.
             if enforce and self._blocked(key, now):
-                return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip)
+                if not surface:
+                    return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
+                cornered = True
+        if cornered:
+            lured, wire = self._lure_hits(npath, query, h, body, key)
+            return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured, wire)
 
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
         seen = self._scan(method, npath, query, h, ua)
-        if cfg.honeytokens:
-            where = self._honeytoken(npath, query, h, body)
-            if where:                                # worth a block on its own, whatever block_score is
-                seen.append((f"decoy:honeytoken-{where}", max(100.0, cfg.block_score), False))
+        if cfg.cloud_probes:
+            seen += self._cloud_hits(path, h)
+        lured, wire = self._lure_hits(npath, query, h, body, key)
+        seen += lured
         checked = self._client_request(path, h, now)
 
         with self._state():
             if self._blocked(key, now):
                 if enforce:                         # blocked by another request in the meantime
-                    return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip)
+                    if surface:
+                        return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+                    return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
                 # Monitor mode: enforce would be refusing this address, so its
                 # score stays frozen, but what it goes on to do is the evidence
                 # the operator needs. Report requests that carry a hard signal,
                 # and the rest once per half-life.
-                labels = ["blocklist"] + [l for l, _, _ in hits + seen]
+                campaign, linked = self._link(key, wire, now)
+                labels = ["blocklist"] + [l for l, _, _ in hits + seen] + linked
                 loud = any(not soft for _, _, soft in hits + seen)
                 if loud or self._soft_due(self._track(key, now), "blocked", now):
-                    self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce)
-                return Decision("block", enforce, cfg.block_score, labels, ref, ip)
+                    self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce,
+                               self._info(key, wire))
+                if campaign is not None:
+                    self._fan_out(campaign, key, now)
+                return Decision("block", enforce, cfg.block_score, labels, ref, ip, decoy=decoy)
 
             # A page made the browser send this, so it says nothing about the
             # visitor: no score, no track. If it carries a hard signal it is
@@ -416,13 +746,22 @@ class Shield:
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
                 self.stats["refused"] += 1
-                self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce)
+                self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, self._info(key, wire))
                 return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=True)
 
             t = self._track(key, now)
             self._decay(t, now)
+            # A method that is not GET or HEAD starts watching the path's
+            # methods, so that what the app accepts there is known if it later
+            # turns some down: a REST client deleting what it made is not
+            # trying methods.
+            if verb and verb not in ("GET", "HEAD") and cfg.method_matrix_threshold:
+                self._matrix_record(t, npath, now, True)
             hits += self._radar(t, now, seen)
             hits += self._client_hits(t, now, checked)
+            hits += self._param_hits(t, path, npath, query, h, now)
+            hits += self._git_hits(t, npath, now)
+            hits += self._probe_hits(t, method, npath, hits, now)
             _push(t.times, now, self._history)
 
             # A throttled client that keeps coming inside Retry-After is not backing off.
@@ -431,32 +770,58 @@ class Shield:
                 hits.append(("behavior:ignored-retry-after", cfg.ignored_throttle_points, False))
 
             self._add(t, hits)
-            return self._engage(t, key, ip, now, [l for l, _, _ in hits], method, path, ua, ref, enforce)
+            # A token given to another client links the two (campaign_window).
+            # The request is blocked for it, and then so is everyone linked.
+            campaign, linked = self._link(key, wire, now)
+            d = self._engage(t, key, ip, now, [l for l, _, _ in hits] + linked, method, path, ua, ref, enforce,
+                             decoy, surface, _sent(query, body) if surface and lured else None, self._info(key, wire))
+            if campaign is not None:
+                self._fan_out(campaign, key, now)
+            return d
 
     # ---- after the app answered -------------------------------------------
-    def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "") -> None:
+    def observe(self, ip: str, path: str, status: int, induced: bool = False, content_type: str = "",
+                method: str = "") -> None:
         """Feed the app's status code back in. 404s drive the enumeration,
         recon and missing-dump sensors, so what your site really serves never
-        counts against anyone. Pass `induced` from the Decision check() gave:
-        a 404 for a request some page forced is not the visitor's guess. Pass
-        the response's Content-Type for the client check: it needs to know
-        which clients have been served HTML pages."""
-        if (self.cfg.client_check and not induced and 200 <= status < 300
+        counts against anyone. Pass `induced` and `method` from the Decision
+        check() gave: a 404 for a request some page forced is not the
+        visitor's guess, and the method matrix needs to know which method each
+        answer was for (a CORS preflight's never counts). Pass the response's
+        Content-Type for the client check: it needs to know which clients have
+        been served HTML pages."""
+        cfg = self.cfg
+        if (cfg.client_check and not induced and 200 <= status < 300
                 and content_type.split(";", 1)[0].strip().lower() in ("text/html", "application/xhtml+xml")):
             self._client_page(ip)
-        if status != 404 or induced:
+        bit = self._matrix_bits.get(method.upper()) if method and cfg.method_matrix_threshold else None
+        missing = status == 404
+        if induced or not (missing or bit):
             return
-        cfg, now = self.cfg, self.clock()
+        key = _track_key(ip)
+        refused = status in _MATRIX_REFUSED
+        if not refused:
+            # Only adds to a path already watched, and most clients have none.
+            t = self._tracks.get(key)
+            if t is None or not t.matrix_keys:
+                return
+        now = self.clock()
         npath = _norm_path(path)
         if _under(path, self._exempt) or _in_nets(ip, self._allowed):
             return
-        key = _track_key(ip)
         hits: List[_Hit] = []
-        if RECON_PATHS.search(npath):
+        if missing and RECON_PATHS.search(npath):
             hits.append(("recon:probe-404", 25.0, False))
-        if MISSING_SENSITIVE.search(npath) and not SENSITIVE_PATHS.search(npath):   # not twice for /.env.bak
+        # not twice for /.env.bak
+        if missing and MISSING_SENSITIVE.search(npath) and not SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
-        guess = not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
+        # Pickles, joblib bundles, compiled modules, and listings of where they are kept.
+        if missing and cfg.artifact_probes and not _under(path, self._artifact_skip):
+            if SERIALIZED_ARTIFACT.search(npath):
+                hits.append(("recon:serialized-artifact", 60.0, False))
+            elif ARTIFACT_LISTING.search(npath):
+                hits.append(("recon:artifact-listing", 40.0, False))
+        guess = missing and not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
         with self._state():
             t = self._tracks.get(key)
             if t is None or self._blocked(key, now):
@@ -473,13 +838,44 @@ class Shield:
                     if len(t.slow) == cfg.slow_enum_budget and now - t.slow[0] <= cfg.slow_enum_window:
                         hits.append(("behavior:slow-enumeration", cfg.slow_enum_points, False))
                     _push(t.slow, now, cfg.slow_enum_budget)
-            stale = 0
-            while stale < len(t.not_found) and now - t.not_found[stale] > cfg.enum_window:
-                stale += 1
-            del t.not_found[:stale]
-            if len(t.not_found) >= cfg.enum_404_threshold:
-                hits.append(("behavior:path-enumeration", 40.0, False))
-                del t.not_found[:]
+            if missing:
+                stale = 0
+                while stale < len(t.not_found) and now - t.not_found[stale] > cfg.enum_window:
+                    stale += 1
+                del t.not_found[:stale]
+                if len(t.not_found) >= cfg.enum_404_threshold:
+                    hits.append(("behavior:path-enumeration", 40.0, False))
+                    del t.not_found[:]
+            # ARTEX's API wordlist: many different paths from it, all missing here.
+            place = self._wordlist.get(npath) if guess and cfg.wordlist_threshold else None
+            if place is not None:
+                stale = 0
+                while stale < len(t.wordlist_at) and now - t.wordlist_at[stale] > cfg.wordlist_window:
+                    stale += 1
+                del t.wordlist_at[:stale]
+                del t.wordlist_ids[:stale]
+                if place not in t.wordlist_ids:
+                    t.wordlist_ids.append(place)
+                    t.wordlist_at.append(now)
+                    if len(t.wordlist_ids) >= cfg.wordlist_threshold:
+                        hits.append(("artex:api-wordlist", 60.0, False))
+                        del t.wordlist_ids[:]
+                        del t.wordlist_at[:]
+            # The method matrix: many methods tried on one path, most turned
+            # down. A method the app answered there at any point is not.
+            if bit:
+                i = self._matrix_record(t, npath, now, refused)
+                if i is not None:
+                    if refused:
+                        t.matrix_no[i] |= bit
+                    else:
+                        t.matrix_ok[i] |= bit
+                    ok, no = t.matrix_ok[i], t.matrix_no[i]
+                    tried, down = bin(ok | no).count("1"), bin(no & ~ok).count("1")
+                    if tried >= cfg.method_matrix_threshold and 2 * down > tried:
+                        hits.append(("behavior:method-matrix", 40.0, False))
+                        for a in (t.matrix_keys, t.matrix_at, t.matrix_ok, t.matrix_no):
+                            del a[i]
             if not hits:
                 return
             self._add(t, hits)
@@ -487,9 +883,218 @@ class Shield:
             score = t.score
             if score >= cfg.block_score:
                 self._block(t, key, now)
-                self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce")
+                self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
             else:
-                self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce")
+                self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
+
+    # ---- repository dumpers ------------------------------------------------------
+    def _git_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:
+        """Two different kinds of what a dumper fetches first (the directory,
+        HEAD, config, index, objects/...) under a .git/ within git_dumper_window."""
+        window = self.cfg.git_dumper_window
+        at = npath.find("/.git/") if window else -1
+        if at < 0:
+            return []
+        rest = npath[at + 6:]
+        kind = _GIT_KINDS.get(rest) or (16 if rest.startswith("objects/") and len(rest) > 8 else 0)
+        if not kind:
+            return []
+        if not t.git_at or now - t.git_at > window:
+            t.git_at, t.git_kinds = now, kind
+            return []
+        if t.git_kinds & (_GIT_FIRED | kind):        # fired already in this window, or the same kind again
+            return []
+        t.git_kinds |= kind | _GIT_FIRED
+        return [("behavior:git-dumper", 100.0, False)]
+
+    def decoy_reply(self, method: str, path: str, ip: str = "", query: str = "",
+                    headers: Optional[Dict[str, str]] = None,
+                    body: Optional[bytes] = None) -> Tuple[int, List[Tuple[str, str]], bytes]:
+        """The answer to a request check() gave a Decision.decoy:
+        (status, headers, body). Call it instead of the site, with the request
+        check() was given, and do not pass its status to observe().
+
+        "git": GET or HEAD of a file in the decoy .git/ gets it (200,
+        application/octet-stream), anything else there 404, and other
+        methods 405. "openapi": GET or HEAD gets the fake openapi.json made
+        for the client at `ip` (Decision.ip), other methods 405. A decoy
+        surface answers as decoys.surface_reply says, with credentials made
+        for that client; the query, headers and body say whether the request
+        presents one the shield planted, which signs it in."""
+        npath = _norm_path(path)
+        if npath in self._openapi:
+            return tripwire_openapi_reply(method, self.tripwire_openapi(ip))
+        surface = self._surface(npath)
+        if surface:
+            if not self._tripwire or not self._identified(ip):     # no one client to make credentials for
+                return tripwire_openapi_reply("GET", "")
+            h = {k.lower(): v for k, v in (headers or {}).items()}
+            signed_in = bool(self._lure_hits(npath, query, h, body, _track_key(ip))[0])
+            secret, now = self._tripwire, self.clock()
+            return surface_reply(surface, method, npath[len(SURFACE_PATHS[surface]):], signed_in,
+                                 lambda n: tripwire_token(secret, surface, ip, now + n), now, self.cfg.callback_domain)
+        return git_decoy_reply(self._git, method, npath[6:] if npath.startswith("/.git/") else None)
+
+    # ---- decoy surfaces ----------------------------------------------------------
+    def _surface(self, npath: str) -> str:
+        """The decoy surface whose path `npath` is, or lies below; "" for none."""
+        for name, prefix in self._surfaces:
+            if npath == prefix or npath.startswith(prefix + "/"):
+                return name
+        return ""
+
+    def _cornered(self, ip: str, key: str, now: float, method: str, path: str, query: str, body: Optional[bytes],
+                  ua: str, ref: str, surface: str, lured: List[_Hit], wire: Optional[Tripwire]) -> Decision:
+        """A blocked client on a decoy surface: the surface answers it, and the
+        request is logged as a "decoy" event. One that presents a credential
+        the shield planted is signed in there, so what it sends (the query
+        and the start of the body, printable ASCII only) is logged too; a
+        token given to another client links the two (campaign_window)."""
+        with self._state():
+            campaign, linked = self._link(key, wire, now)
+            labels = ["blocklist", f"surface:{surface}"] + [l for l, _, _ in lured] + linked
+            info = self._info(key, wire)
+            if lured:
+                info.update(_sent(query, body))
+            self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True, info)
+            if campaign is not None:
+                self._fan_out(campaign, key, now)
+            return Decision("block", True, self.cfg.block_score, labels, ref, ip, decoy=surface)
+
+    # ---- cloud-credential misuse -------------------------------------------------
+    def _cloud_hits(self, path: str, h: Dict[str, str]) -> List[_Hit]:
+        """Storage credentials, or an S3 client, on a site with no storage API
+        (Config.cloud_probes): an AWS signature in Authorization, an X-Amz-*
+        header (not one AWS sends to any site), a Host naming an S3 endpoint.
+        One hard signal however many of these the request shows; each is
+        named. Called without the lock."""
+        host = h.get("host", "")
+        if _under(path, self._cloud_skip) or _host_under(host, self._cloud_hosts):
+            return []
+        labels = []
+        if AWS_SIGNATURE.search(h.get("authorization", "")):
+            labels.append("cloud:aws-signature")
+        for name in h:
+            name = name.replace("_", "-")
+            if name.startswith(AMZ_HEADER_PREFIX) and not name.startswith(AMZ_HEADER_SKIP):
+                labels.append("cloud:amz-header")
+                break
+        if S3_HOST.search(host):
+            labels.append("cloud:s3-host")
+        return [(label, 60.0 if not i else 0.0, False) for i, label in enumerate(labels)]
+
+    # ---- ARTEX's opening probe -------------------------------------------------
+    def _probe_hits(self, t: _Track, method: str, npath: str, hits: List[_Hit], now: float) -> List[_Hit]:
+        """A page fetched, then HEAD on each of OPENING_PROBE_PATHS within
+        opening_probe_window. Hard if the client has shown anything else: hard
+        points, another soft signal in the last half-life, or a signal on this
+        request. Its own earlier soft points do not count."""
+        window = self.cfg.opening_probe_window
+        if not window:
+            return []
+        verb, bit = method.upper(), self._probe_bits.get(npath)
+        armed = t.probe_at > 0 and now - t.probe_at <= window
+        if verb == "GET" and not armed:
+            t.probe_at, t.probe_seen = now, 0        # the fetch that opens it; a GET after a 405 does not reopen it
+        elif verb == "HEAD" and bit is not None and armed:
+            t.probe_seen |= bit
+            if t.probe_seen == (1 << len(OPENING_PROBE_PATHS)) - 1:
+                t.probe_at, t.probe_seen = 0.0, 0
+                other = hits or t.hard > 0 or any(
+                    ":" in label and label != "artex:opening-probe" and now - at < self.cfg.half_life
+                    for label, at in t.soft.items())
+                if other:
+                    return [("artex:opening-probe", 40.0, False)]
+                if self._soft_due(t, "artex:opening-probe", now):
+                    return [("artex:opening-probe", 40.0, True)]
+        return []
+
+    # ---- parameter guessing ---------------------------------------------------
+    def _param_hits(self, t: _Track, path: str, npath: str, query: str, h: Dict[str, str], now: float) -> List[_Hit]:
+        """Query parameter names sent to one path that the site's own pages do
+        not use. A request from those pages makes its names known instead."""
+        cfg = self.cfg
+        if (not cfg.param_guess_threshold or not query or _under(path, self._enum_skip)
+                or _extension(npath) in self._enum_skip_ext):
+            return []
+        names = [n for n in _param_names(query) if not _ignored_param(n)]
+        if not names:
+            return []
+        if _own_page(h):
+            for name in names[:_PARAM_TEACH]:
+                k = hash(name)
+                last = self._known.get(k)
+                if last is None or now - last > _KNOWN_REFRESH:
+                    self._known[k] = now
+                    self._known.move_to_end(k)
+                    if len(self._known) > _KNOWN_MEMORY:
+                        self._known.popitem(last=False)
+            return []
+        if SEARCH_PATH.search(npath) or any(n.lower() in SEARCH_PARAMS for n in names):
+            return []
+        i = None
+        for name in names:
+            k = hash(name)
+            last = self._known.get(k)
+            if last is not None and now - last <= _KNOWN_TTL:
+                continue
+            if i is None:
+                i = self._param_record(t, npath, now)
+            seen = t.param_names[i]
+            if k in seen:
+                continue
+            seen.append(k)
+            if len(seen) >= cfg.param_guess_threshold:
+                for a in (t.param_keys, t.param_at, t.param_names):
+                    del a[i]
+                return [("behavior:parameter-guessing", 40.0, False)]
+        return []
+
+    def _param_record(self, t: _Track, npath: str, now: float) -> int:
+        """Where the names sent to `npath` are counted in the track, after
+        dropping records older than param_guess_window; one is begun if there
+        is none, pushing out the oldest past _PARAM_MEMORY."""
+        stale = 0
+        while stale < len(t.param_at) and now - t.param_at[stale] > self.cfg.param_guess_window:
+            stale += 1
+        for a in (t.param_keys, t.param_at, t.param_names):
+            del a[:stale]
+        k = hash(npath)
+        try:
+            return t.param_keys.index(k)
+        except ValueError:
+            pass
+        if len(t.param_keys) >= _PARAM_MEMORY:
+            for a in (t.param_keys, t.param_at, t.param_names):
+                del a[0]
+        t.param_keys.append(k)
+        t.param_at.append(now)
+        t.param_names.append(array("q"))
+        return len(t.param_keys) - 1
+
+    def _matrix_record(self, t: _Track, npath: str, now: float, start: bool) -> Optional[int]:
+        """Where the record of methods tried on `npath` is in the track, after
+        dropping records older than method_matrix_window. If there is none,
+        one is begun when `start`, pushing out the oldest past _MATRIX_MEMORY."""
+        stale = 0
+        while stale < len(t.matrix_at) and now - t.matrix_at[stale] > self.cfg.method_matrix_window:
+            stale += 1
+        k = hash(npath)
+        for a in (t.matrix_keys, t.matrix_at, t.matrix_ok, t.matrix_no):
+            del a[:stale]
+        try:
+            return t.matrix_keys.index(k)
+        except ValueError:
+            if not start:
+                return None
+        if len(t.matrix_keys) >= _MATRIX_MEMORY:
+            for a in (t.matrix_keys, t.matrix_at, t.matrix_ok, t.matrix_no):
+                del a[0]
+        t.matrix_keys.append(k)
+        t.matrix_at.append(now)
+        t.matrix_ok.append(0)
+        t.matrix_no.append(0)
+        return len(t.matrix_keys) - 1
 
     def _newly_missing(self, t: _Track, npath: str, now: float) -> bool:
         """True the first time this client is told `npath` does not exist, and
@@ -510,27 +1115,17 @@ class Shield:
             del t.missing_at[0]
         return last is None or now - last > self.cfg.half_life
 
-    # ---- honeytokens ----------------------------------------------------------
-    def _honeytoken(self, npath: str, query: str, h: Dict[str, str], body: Optional[bytes]) -> Optional[str]:
-        """Where a planted credential turns up in this request, or None. Each
-        place is searched as sent and URL-decoded; Basic auth is unpacked.
-        The Referer is skipped: it is the browser repeating an address."""
-        tokens = self.cfg.honeytokens
-
-        def has(text: str) -> bool:
-            if not text:
-                return False
-            if any(t in text for t in tokens):
-                return True
-            decoded = _decode(text)
-            return decoded != text and any(t in decoded for t in tokens)
-
+    # ---- honeytokens and tripwire tokens ----------------------------------------
+    def _places(self, npath: str, query: str, h: Dict[str, str],
+                body: Optional[bytes]) -> Iterable[Tuple[str, str]]:
+        """Where a planted value is looked for, in order, as (where, text):
+        each header but the Referer (it is the browser repeating an address),
+        the credentials in Basic auth, the query, the path and the body."""
         for name, value in h.items():
             if name == "referer":
                 continue
             value = value[:16384]
-            if has(value):
-                return "cookie" if name == "cookie" else "header"
+            yield ("cookie" if name == "cookie" else "header"), value
             if name in ("authorization", "proxy-authorization"):
                 m = re.match(r"\s*basic\s+([A-Za-z0-9+/_=-]{4,8192})", value, re.I)
                 if m:
@@ -538,15 +1133,109 @@ class Shield:
                         raw = base64.b64decode(m.group(1) + "===", altchars=b"-_" if "-" in m.group(1) or "_" in m.group(1) else None)
                     except (ValueError, binascii.Error):
                         raw = b""
-                    if has(raw.decode("latin-1")):
-                        return "header"
-        if has(query[:65536]):
-            return "query"
-        if has(npath):
-            return "path"
-        if body and self.cfg.honeytoken_body_limit and has(body[:self.cfg.honeytoken_body_limit].decode("latin-1")):
-            return "body"
+                    yield "header", raw.decode("latin-1")
+        yield "query", query[:65536]
+        yield "path", npath
+        if body and self.cfg.honeytoken_body_limit:
+            yield "body", body[:self.cfg.honeytoken_body_limit].decode("latin-1")
+
+    def _honeytoken(self, npath: str, query: str, h: Dict[str, str],
+                    body: Optional[bytes]) -> Optional[Tuple[str, str]]:
+        """Where a planted credential turns up in this request, and which one,
+        or None. Each place is searched as sent and URL-decoded."""
+        tokens = self._tokens
+
+        def has(text: str) -> Optional[str]:
+            if not text:
+                return None
+            for t in tokens:
+                if t in text:
+                    return t
+            decoded = _decode(text)
+            if decoded != text:
+                for t in tokens:
+                    if t in decoded:
+                        return t
+            return None
+
+        for where, text in self._places(npath, query, h, body):
+            token = has(text)
+            if token:
+                return where, token
         return None
+
+    def _lure_hits(self, npath: str, query: str, h: Dict[str, str], body: Optional[bytes],
+                   key: str) -> Tuple[List[_Hit], Optional[Tripwire]]:
+        """The hits for a credential the shield planted, if this request
+        presents one: a honeytoken (and the place of a lure), then a tripwire
+        token (its place, and the client it was made for when that is not
+        `key`). Each is worth a block on its own, whatever block_score is.
+        Also the tripwire token's contents, or None."""
+        cfg, hits, wire = self.cfg, [], None
+        if cfg.honeytokens:
+            found = self._honeytoken(npath, query, h, body)
+            if found:
+                where, token = found
+                hits.append((f"decoy:honeytoken-{where}", max(100.0, cfg.block_score), False))
+                place = cfg.lure_tokens.get(token)
+                if place:                            # where it was harvested: no points, it is the event's record
+                    hits.append((f"lure:{place}", 0.0, False))
+        if self._tripwire:
+            tripped = self._tripwire_find(npath, query, h, body)
+            if tripped:
+                where, wire = tripped
+                hits.append((f"decoy:tripwire-{where}", max(100.0, cfg.block_score), False))
+                hits.append((f"tripwire:{wire.place}", 0.0, False))
+                if wire.client != key:               # given to another client: the event names it
+                    hits.append((f"tripwire:issued-to={wire.client}", 0.0, False))
+        return hits, wire
+
+    def _tripwire_find(self, npath: str, query: str, h: Dict[str, str],
+                       body: Optional[bytes]) -> Optional[Tuple[str, Tripwire]]:
+        """The first tripwire token this request carries, and where, or None.
+        The places are those honeytokens are looked for, each as sent and then
+        URL-decoded; at most TRIPWIRE_CANDIDATES token-shaped strings are read
+        per request, so a request full of them costs little."""
+        secret, left = self._tripwire or "", TRIPWIRE_CANDIDATES
+        for where, text in self._places(npath, query, h, body):
+            if not text:
+                continue
+            decoded = _decode(text)
+            for t in (text, decoded) if decoded != text else (text,):
+                for m in TRIPWIRE_TOKEN.finditer(t):
+                    if left <= 0:
+                        return None
+                    left -= 1
+                    wire = read_tripwire(secret, m.group(0))
+                    if wire:
+                        return where, wire
+        return None
+
+    def tripwire_field(self, ip: str, name: str = "__state") -> str:
+        """The hidden form field for the client at `ip`, holding a token of its
+        own: put it inside a form whose posts an agent would copy, such as a
+        login form. A browser never sends it (it is disabled and belongs to no
+        form); a client that sends it back is blocked. "" when the tripwire is
+        off or `ip` cannot stand for one client. The adapters give the app the
+        field for each request (see the README)."""
+        if not self._tripwire or not self._identified(ip):
+            return ""
+        return tripwire_field(tripwire_token(self._tripwire, "form", ip, self.clock()), name)
+
+    def tripwire_openapi(self, ip: str) -> str:
+        """The fake openapi.json for the client at `ip`, its service key a
+        token of the client's own; "" when the tripwire is off or `ip` cannot
+        stand for one client. The shield serves it itself at
+        tripwire_openapi_paths."""
+        if not self._tripwire or not self._identified(ip):
+            return ""
+        return tripwire_openapi(tripwire_token(self._tripwire, "openapi", ip, self.clock()), self.cfg.callback_domain)
+
+    @property
+    def reads_body(self) -> bool:
+        """Whether check() looks at the body: for honeytokens and tripwire
+        tokens. The adapters read the first honeytoken_body_limit bytes then."""
+        return bool(self.cfg.honeytokens or self._tripwire) and self.cfg.honeytoken_body_limit > 0
 
     # ---- client check (optional) --------------------------------------------
     def client_check_reply(self, ip: str, query: str, headers: Optional[Dict[str, str]] = None,
@@ -627,6 +1316,8 @@ class Shield:
             hits.append(("decoy:canary-path", 100.0, False))
         elif SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
+        if npath in self._builds:                   # worth a block on its own, whatever block_score is
+            hits.append(("decoy:debug-build", max(100.0, cfg.block_score), False))
 
         # Signatures.
         hard = next(((l, p) for rx, p, l in HARD_UA if rx.search(ua)), None)
@@ -695,30 +1386,46 @@ class Shield:
                 t.hard += points
 
     # ---- fire control ----------------------------------------------------
-    def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce) -> Decision:
+    def _engage(self, t, key, ip, now, labels, method, path, ua, ref, enforce, decoy="", surface="",
+                sent=None, info=None) -> Decision:
         cfg = self.cfg
         score = t.score
+        if surface and score >= cfg.throttle_score:  # stopped, on a decoy surface: the surface answers
+            decoy, labels = surface, labels + [f"surface:{surface}"]
+        else:
+            sent = None
+        if sent:
+            info = dict(info or {}, **sent)
         if score >= cfg.block_score:
             self._block(t, key, now)
-            self._emit("block", ip, score, labels, method, path, ua, ref, enforce)
-            return Decision("block", enforce, score, labels, ref, ip)
+            self._emit("block", ip, score, labels, method, path, ua, ref, enforce, info)
+            return Decision("block", enforce, score, labels, ref, ip, decoy=decoy)
         if score >= cfg.throttle_score:
             # Tell the truth: wait at least as long as the score needs to decay.
             decay = cfg.half_life * math.log2(score / cfg.throttle_score)
             wait = max(cfg.retry_after, math.ceil(decay) + 1)
-            t.throttled_until = now + wait
+            if not decoy:                           # the decoy answers with no Retry-After: nothing to ignore
+                t.throttled_until = now + wait
             self.stats["throttled"] += 1
-            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce)
-            return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait)
+            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, info)
+            return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait, decoy=decoy)
         t.throttled_until = 0.0
         if labels:
-            self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce)
-        return Decision("pass", enforce, t.score, labels, ref, ip)
+            self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce, info)
+        return Decision("pass", enforce, t.score, labels, ref, ip, decoy=decoy)
 
     def _block(self, t: _Track, key: str, now: float) -> None:
+        if t.strikes_until <= now:                  # its last block ended more than strike_memory ago
+            t.strikes = 0
         t.strikes += 1
         self.stats["blocked"] += 1
         ttl = min(self.cfg.block_ttl * (2 ** (t.strikes - 1)), self.cfg.max_block_ttl)
+        t.strikes_until = now + ttl + self.cfg.strike_memory
+        self._strikes[key] = (t.strikes, t.strikes_until)
+        self._strikes.move_to_end(key)
+        while self._strikes and (len(self._strikes) > self.cfg.max_strike_memory
+                                 or next(iter(self._strikes.values()))[1] <= now):
+            self._strikes.popitem(last=False)
         if now - self._pruned >= 60 or len(self._blocks) >= self.cfg.max_blocks:
             self._prune_blocks(now)
         self._set_block(key, now + ttl)
@@ -774,6 +1481,93 @@ class Shield:
             for key, _ in nearest[:max(over, self.cfg.max_blocks // 10)]:
                 self._drop_block(key)
 
+    # ---- campaigns -------------------------------------------------------------
+    def _link(self, key: str, wire: Optional[Tripwire], now: float) -> Tuple[Optional[_Campaign], List[str]]:
+        """Put `key` in one campaign with the client the tripwire token it
+        presented was given to: when that is another client, the token was
+        given no more than campaign_window ago, and that client is not
+        allowlisted. Returns the campaign and the labels for the request,
+        campaign:<id> and, when two campaigns merged, campaign:merged=<the
+        one taken in>; (None, []) when nothing is linked."""
+        window = self.cfg.campaign_window
+        if (not window or wire is None or wire.client == key or now - wire.issued > window
+                or _key_in_nets(wire.client, self._allowed)):
+            return None, []
+        self._prune_campaigns(now)
+        theirs, mine = self._campaign_for(wire.client), self._campaign_for(key)
+        labels = []
+        if theirs is None and mine is None:
+            c = self._campaigns[f"c-{wire.client}"] = _Campaign(f"c-{wire.client}", now)
+        elif theirs is None or mine is None or theirs is mine:
+            c = theirs or mine
+        else:                                       # two campaigns: the older one takes the other in
+            c, gone = sorted((theirs, mine), key=lambda x: (x.created, x.id))
+            del self._campaigns[gone.id]
+            for member in gone.members:
+                del self._campaign_of[member]
+                self._join(c, member)
+            labels.append(f"campaign:merged={gone.id}")
+        self._join(c, wire.client)
+        self._join(c, key)
+        c.linked = now
+        self._campaigns.move_to_end(c.id)
+        return c, [f"campaign:{c.id}"] + labels
+
+    def _campaign_for(self, key: str) -> Optional[_Campaign]:
+        """The campaign `key` is in or, failing that, the one named after it
+        (which it left when it was unblocked)."""
+        return self._campaigns.get(self._campaign_of.get(key) or f"c-{key}")
+
+    def _join(self, c: _Campaign, key: str) -> None:
+        """Add `key` to `c`, unless it is there already or `c` is full."""
+        if key not in c.members and len(c.members) < _CAMPAIGN_SIZE:
+            c.members.append(key)
+            self._campaign_of[key] = c.id
+
+    def _prune_campaigns(self, now: float) -> None:
+        """Forget campaigns not linked within campaign_window, and the least
+        recently linked while the addresses in them outnumber max_tracks."""
+        window, campaigns = self.cfg.campaign_window, self._campaigns
+        while campaigns:
+            c = next(iter(campaigns.values()))
+            if c.linked + window > now and len(self._campaign_of) <= self.cfg.max_tracks:
+                break
+            del campaigns[c.id]
+            for member in c.members:
+                del self._campaign_of[member]
+
+    def _fan_out(self, c: _Campaign, key: str, now: float) -> None:
+        """Block every address in `c` not blocked already, until the block on
+        `key`, whose request linked it, ends."""
+        until = max((self._blocks.get(k, 0.0) for k in self._covering(key, wide=True)), default=0.0)
+        if until <= now:
+            return
+        if len(self._blocks) + len(c.members) >= self.cfg.max_blocks:
+            self._prune_blocks(now)
+        enforce, blocked = self.cfg.mode == "enforce", False
+        for member in c.members:
+            if member == key or _key_in_nets(member, self._allowed) or self._blocked(member, now):
+                continue
+            self._set_block(member, until)
+            self.stats["blocked"] += 1
+            blocked = True
+            self._emit("block", member, self.cfg.block_score, [f"campaign:{c.id}", f"campaign:linked-by={key}"],
+                       "-", "-", "", "-", enforce, self._info(member))
+        if blocked:
+            self._want_export()
+
+    def _info(self, key: str, wire: Optional[Tripwire] = None) -> Dict[str, str]:
+        """What an event about a client carries besides its request: when the
+        client was first seen, if its track is still held, and when the
+        tripwire token it presented, if any, was given."""
+        info = {}
+        t = self._tracks.get(key)
+        if t is not None:
+            info["first"] = _iso(t.first)
+        if wire is not None:
+            info["issued"] = _iso(wire.issued)
+        return info
+
     # ---- command post ------------------------------------------------------
     def blocklist(self) -> Dict[str, float]:
         """Active blocks: network -> expiry (unix time)."""
@@ -784,10 +1578,18 @@ class Shield:
             return dict(self._blocks)
 
     def unblock(self, ip: str) -> bool:
-        """Lift the block on `ip`, including a wider IPv6 prefix that covers it."""
+        """Lift the block on `ip`, including a wider IPv6 prefix that covers it,
+        forget its score and its past blocks, and take it out of its
+        campaign."""
         with self._state():
             key = _track_key(ip)
             self._tracks.pop(key, None)
+            self._strikes.pop(key, None)            # its next block, if any, is a first one again
+            c = self._campaigns.get(self._campaign_of.pop(key, ""))
+            if c is not None:
+                c.members.remove(key)
+                if not c.members:
+                    del self._campaigns[c.id]
             dropped = [k for k in self._covering(key, wide=True) if self._drop_block(k)]
             if dropped:
                 self._want_export(dropped)
@@ -839,10 +1641,12 @@ class Shield:
         self._timer.daemon = True
         self._timer.start()
 
-    def _emit(self, action, ip, score, labels, method, path, ua, ref, enforced) -> None:
-        event = {"ts": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(timespec="seconds"),
+    def _emit(self, action, ip, score, labels, method, path, ua, ref, enforced, extra=None) -> None:
+        event = {"ts": _iso(self.clock()),
                  "action": action, "enforced": enforced, "ip": ip, "score": round(score, 1),
                  "hits": labels, "method": method, "path": path[:512], "ua": ua[:256], "ref": ref}
+        if extra:
+            event.update(extra)
         local = self._local
         if getattr(local, "events", None) is None:
             local.events = []
@@ -855,6 +1659,9 @@ class Shield:
         t = self._tracks.get(key)
         if t is None:
             t = self._tracks[key] = _Track(now)
+            remembered = self._strikes.get(key)
+            if remembered is not None and remembered[1] > now:   # back after its track was pushed out
+                t.strikes, t.strikes_until = remembered
             while len(self._tracks) > self.cfg.max_tracks:
                 self._tracks.popitem(last=False)
         else:

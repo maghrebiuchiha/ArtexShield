@@ -175,6 +175,19 @@ function inNets(ip, nets) {
   return nets.some((n) => n.version === a.version && (a.value & maskOf(n.version, n.prefix)) === n.value);
 }
 
+/** Whether track key `key` is in `nets`: an IPv4 address that is, or an IPv6
+ * /64 that holds any address that is. */
+function keyInNets(key, nets) {
+  if (!key.includes("/")) return inNets(key, nets);
+  const n = network(key);
+  return nets.some((m) => {
+    if (m.version !== 6) return false;
+    const prefix = Math.min(m.prefix, n.prefix);
+    const mask = maskOf(6, prefix);
+    return (m.value & mask) === (n.value & mask);
+  });
+}
+
 /** An address that can stand for one client: parseable and not unspecified. */
 function usable(ip) {
   const parsed = parse(ip);
@@ -212,4 +225,4 @@ function hopIp(hop) {
   return parse(h) === null ? null : h;
 }
 
-module.exports = { parse, format, network, inNets, usable, trackKey, wider, hopIp, formatNetwork };
+module.exports = { parse, format, network, inNets, keyInNets, usable, trackKey, wider, hopIp, formatNetwork, unmapped };

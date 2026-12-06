@@ -1,13 +1,16 @@
 """The Python shield against spec/vectors.json, the cases every port must pass.
 See spec/SPEC.md for the format; this file is also a reference runner."""
 import base64
+import dataclasses
 import json
 import logging
 import os
 import unittest
 from datetime import datetime, timezone
 
-from artex_shield import Config, Engagement, Shield, client_check, make_canaries, make_honeytokens
+from artex_shield import (Config, Engagement, Shield, callback_domain, client_check, debug_build_html, debug_build_js,
+                          lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens, read_tripwire,
+                          robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 
 SPEC_DIR = os.environ.get("ARTEX_SPEC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spec")
 SPEC = os.path.join(SPEC_DIR, "vectors.json")      # ARTEX_SPEC: another spec/ directory
@@ -65,7 +68,7 @@ class Runner:
     def fail(self, where, message):
         self.failures.append(f"{self.case['id']} step {where}: {message}")
 
-    def compare(self, where, got, want, full=True):
+    def compare(self, where, got, want, full=True, method="GET"):
         if got.action != want["action"]:
             self.fail(where, f"action {got.action!r}, expected {want['action']!r} (hits {sorted(got.hits)})")
         if sorted(got.hits) != want["hits"]:
@@ -74,6 +77,11 @@ class Runner:
             self.fail(where, f"score {got.score}, expected {want['score']}")
         if full and "retry_after" in want and got.retry_after != want["retry_after"]:
             self.fail(where, f"retry_after {got.retry_after}, expected {want['retry_after']}")
+        # The method observe() is to get: the request's own unless the file says otherwise.
+        if full and got.method != want.get("method", method.upper()):
+            self.fail(where, f"method {got.method!r}, expected {want.get('method', method.upper())!r}")
+        if got.decoy != want.get("decoy", ""):      # who answers: the decoy .git/, or the site
+            self.fail(where, f"decoy {got.decoy!r}, expected {want.get('decoy', '')!r}")
 
     def step(self, where, step, expect=None, full=True):
         s = self.shield
@@ -81,10 +89,17 @@ class Runner:
             r = step["request"]
             d = s.check(r["ip"], r.get("method", "GET"), r["path"], r.get("query", ""), r.get("headers", {}), body(r))
             if expect is not None:
-                self.compare(where, d, expect, full)
+                self.compare(where, d, expect, full, r.get("method", "GET"))
+            if expect is not None and "reply" in expect:    # a decoy surface's answer, byte for byte
+                status, headers, data = s.decoy_reply(r.get("method", "GET"), r["path"], d.ip, r.get("query", ""),
+                                                      r.get("headers", {}), body(r))
+                got = {"status": status, "headers": [list(h) for h in headers], "body": data.decode("utf-8", "replace")}
+                if got != expect["reply"]:
+                    self.fail(where, f"the decoy surface answered {str(got)[:300]}, expected {str(expect['reply'])[:300]}")
         elif "observe" in step:
             o = step["observe"]
-            s.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""))
+            s.observe(o["ip"], o["path"], o["status"], o.get("induced", False), o.get("content_type", ""),
+                      o.get("method", ""))
         elif "client_check" in step:
             c = step["client_check"]
             status, headers, _ = s.client_check_reply(c["ip"], c["query"], c.get("headers", {}), c.get("secure", False))
@@ -165,6 +180,53 @@ class Vectors(unittest.TestCase):
             t = make_honeytokens(item["secret"], item["count"])
             self.assertEqual((list(t.api_keys), list(t.users), list(t.passwords)),
                              (item["api_keys"], item["users"], item["passwords"]))
+        for item in self.data["debug_builds"]:
+            path = make_debug_build(item["secret"])
+            self.assertEqual((path, robots_txt_block([path]), debug_build_html(path), debug_build_js(path)),
+                             (item["path"], item["robots"], item["html"], item["js"]))
+        for item in self.data["git_decoys"]:
+            decoy = make_git_decoy(item["secret"])
+            self.assertEqual({rel: base64.b64encode(data).decode() for rel, data in decoy.files.items()},
+                             item["files"])
+            self.assertEqual(lure_tokens(decoy.lures), item["tokens"])
+        replies = self.data["git_decoy_replies"]
+        for secret, key in ((replies["secret"], "replies"), (None, "replies_off")):
+            s = Shield(Config(git_decoy_secret=secret))
+            for item in replies[key]:
+                status, headers, body = s.decoy_reply(item["method"], item["path"])
+                self.assertEqual((status, [list(h) for h in headers], base64.b64encode(body).decode()),
+                                 (item["status"], item["headers"], item["body_base64"]), item["path"])
+
+    def test_tripwires(self):
+        w = self.data["tripwires"]
+        for item in w["tokens"]:
+            self.assertEqual(tripwire_token(item["secret"], item["place"], item["ip"], item["when"]), item["token"], item)
+        for item in w["reads"]:
+            wire = read_tripwire(item["secret"], item["token"])
+            self.assertEqual(dataclasses.asdict(wire) if wire else None, item["expect"], item["token"])
+        for item in w["fields"]:
+            if item.get("error"):
+                self.assertRaises(ValueError, tripwire_field, w["token"], item["name"])
+            else:
+                self.assertEqual(tripwire_field(w["token"], item["name"]), item["field"])
+        self.assertEqual(tripwire_openapi(w["token"]), w["openapi"])
+        cb = w["openapi_callback"]
+        self.assertEqual(tripwire_openapi(w["token"], cb["domain"]), cb["openapi"])
+        t0, sh = self.data["t0"], w["shield"]
+        s = Shield(make_config(sh["config"], t0), clock=lambda: t0 + sh["at"])
+        for item in sh["fields"]:
+            self.assertEqual(s.tripwire_field(item["ip"]), item["field"], item["ip"])
+        for item in sh["replies"]:
+            status, headers, body = s.decoy_reply(item["method"], item["path"], item["ip"])
+            self.assertEqual((status, [list(h) for h in headers], body.decode()),
+                             (item["status"], item["headers"], item["body"]), item)
+
+    def test_callback_domains(self):
+        for item in self.data["callback_domains"]:
+            if item.get("error"):
+                self.assertRaises(ValueError, callback_domain, item["given"])
+            else:
+                self.assertEqual(callback_domain(item["given"]), item["domain"], item)
 
     def test_pattern_probes(self):
         from artex_shield import signatures as sig

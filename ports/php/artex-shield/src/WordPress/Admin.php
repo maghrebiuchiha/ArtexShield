@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ArtexShield\WordPress;
 
+use ArtexShield\Decoys;
 use ArtexShield\Ip;
 use ArtexShield\Util;
 
@@ -63,7 +64,8 @@ final class Admin
         } else {
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
-        foreach (['decoys', 'honeytokens', 'client_check'] as $flag) {
+        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'cloud', 'tripwire', 'decoy_surfaces',
+                     'campaigns', 'event_chain', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -75,11 +77,24 @@ final class Admin
                 add_settings_error(Plugin::OPTION, $name, esc_html(sprintf('%s: %s. %s', $label, $e->getMessage(), __('Not changed.', 'artex-shield'))));
             }
         }
-        $paths = self::lines($in['exempt_paths'] ?? '');
+        foreach (['exempt_paths' => 'Exempt paths', 'artifact_ignore_prefixes' => 'Paths that serve such files',
+                     'cloud_ignore_prefixes' => 'Paths that take AWS requests',
+                     'tripwire_openapi_paths' => 'Fake openapi.json'] as $field => $label) {
+            try {
+                $out[$field] = Util::prefixes(self::lines($in[$field] ?? ''), $label);
+            } catch (\InvalidArgumentException $e) {
+                add_settings_error(Plugin::OPTION, $field, esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
+            }
+        }
         try {
-            $out['exempt_paths'] = Util::prefixes($paths, 'Exempt paths');
+            $out['cloud_ignore_hosts'] = Util::hosts(self::lines($in['cloud_ignore_hosts'] ?? ''), 'Host names that take AWS requests');
         } catch (\InvalidArgumentException $e) {
-            add_settings_error(Plugin::OPTION, 'exempt_paths', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
+            add_settings_error(Plugin::OPTION, 'cloud_ignore_hosts', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
+        }
+        try {
+            $out['callback_domain'] = Decoys::callbackDomain(trim((string) ($in['callback_domain'] ?? '')));
+        } catch (\InvalidArgumentException $e) {
+            add_settings_error(Plugin::OPTION, 'callback_domain', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
         }
         $out['store'] = in_array($in['store'] ?? '', ['auto', 'files', 'cache'], true) ? $in['store'] : $old['store'];
         if ($out['mode'] === 'enforce') {
@@ -149,6 +164,24 @@ final class Admin
             . esc_html__('Plant canary paths in robots.txt, a hidden link and a script on every page', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[honeytokens]" value="1"' . $checked((bool) $s['honeytokens']) . '> '
             . esc_html__('Credential honeytokens: plant fake keys and passwords, and block whoever presents one', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[lures]" value="1"' . $checked((bool) $s['lures']) . '> '
+            . esc_html__('Lure credentials: different fake logins in a page comment, a script, robots.txt and a fake config/production.yml, so the log says where one presented was found', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[git_dumper]" value="1"' . $checked((bool) $s['git_dumper']) . '> '
+            . esc_html__('Repository dumpers: block a client that fetches two of /.git/, /.git/HEAD, /.git/config, /.git/index and /.git/objects/... within an hour', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[git_decoy]" value="1"' . $checked((bool) $s['git_decoy']) . '> '
+            . esc_html__('Decoy .git/: answer /.git/ with a fake repository of plain text files holding lure credentials (git-config, git-repo, git-history), even to a blocked client. Your web server must pass /.git/ to WordPress', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[artifacts]" value="1"' . $checked((bool) $s['artifacts']) . '> '
+            . esc_html__('Serialized and bytecode artifacts: a "not found" for a pickle, a joblib bundle or a compiled Python module (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc), or for a listing of /backup/, /debug/ or /static/models/, is a hard signal', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[cloud]" value="1"' . $checked((bool) $s['cloud']) . '> '
+            . esc_html__('Cloud credentials: a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header, or addressed to an S3 endpoint (Host s3.<domain> or <bucket>.s3.<domain>) is a hard signal. The headers CloudFront, SNS and Firehose send never count, nor does your site\'s own address. Leave it off if AWS signs requests to your site', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
+            . esc_html__('Hidden-field tripwire: put a hidden field of each visitor\'s own in the login, registration and lost-password forms. Browsers never send it; whoever sends it back is blocked', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[decoy_surfaces]" value="1"' . $checked((bool) $s['decoy_surfaces']) . '> '
+            . esc_html__('Decoy surfaces: in enforce mode, a client the shield is stopping that asks for /admin, /api/internal or /backup gets a fake staff console, internal API or backup listing instead of the 403: plain pages and data, seeded with fake credentials of its own. Using one blocks whoever does, and what it does in the fake console is logged. Visitors who are not stopped always get your site', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[campaigns]" value="1"' . $checked((bool) $s['campaigns']) . '> '
+            . esc_html__('Campaigns: with the tripwire or the decoy surfaces on, a token given to one address and sent back from another within a day links the two, and every address linked is blocked, as long as the one that sent it. The log names the campaign (campaign:c-<address>); artex-shield timeline shows each address\'s history', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[event_chain]" value="1"' . $checked((bool) $s['event_chain']) . '> '
+            . esc_html__('Tamper-evident log: each event line in the PHP error log carries the hash of the one before it, so a line changed, added or taken out shows. artex-shield verify-log checks the log; artex-shield evidence and report make an evidence bundle and draft abuse reports from it, sending nothing', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[client_check]" value="1"' . $checked((bool) $s['client_check']) . '> '
             . esc_html__('Client check: a small script reports browser automation (soft evidence only; visitors without JavaScript are never affected)', 'artex-shield') . '</label></td></tr>';
         $area = static function (string $field, string $label, string $help) use ($s, $name): void {
@@ -159,6 +192,13 @@ final class Admin
         $area('trusted_proxies', __('Trusted proxies', 'artex-shield'), __('Your own proxies, load balancer or CDN, one CIDR per line. X-Forwarded-For is believed from these and nobody else.', 'artex-shield'));
         $area('allow_cidrs', __('Allowlist', 'artex-shield'), __('Addresses never scored (monitoring, partners), one CIDR per line.', 'artex-shield'));
         $area('exempt_paths', __('Exempt paths', 'artex-shield'), __('Paths never scored, with everything under them, one per line, such as /healthz.', 'artex-shield'));
+        $area('artifact_ignore_prefixes', __('Paths that serve such files', 'artex-shield'), __('Where your site really serves pickles, joblib bundles, compiled modules or those listings, one per line, such as /static/models: a "not found" there never counts.', 'artex-shield'));
+        $area('cloud_ignore_prefixes', __('Paths that take AWS requests', 'artex-shield'), __('With cloud credentials on: where your site really takes requests signed for AWS or carrying X-Amz-* headers, one per line, such as /storage. They never count there.', 'artex-shield'));
+        $area('cloud_ignore_hosts', __('Host names that take AWS requests', 'artex-shield'), __('With cloud credentials on: host names, with the names under them, that really serve such requests, one per line, such as s3.example.com.', 'artex-shield'));
+        $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
+        echo '<tr><th scope="row"><label for="artex-callback-domain">' . esc_html__('Callback domain', 'artex-shield') . '</label></th><td>'
+            . '<input type="text" class="regular-text code" id="artex-callback-domain" name="' . esc_attr($name) . '[callback_domain]" value="' . esc_attr((string) $s['callback_domain']) . '">'
+            . '<p class="description">' . esc_html__('With the tripwire or the decoy surfaces on: a domain of yours where nothing real lives, such as cb.example.com. The fake openapi.json and the decoy configs then name hosts under it, one per visitor. Point the domain at artex-shield callbacks serve, or log its DNS queries and read them with artex-shield callbacks read, to see who reaches one (see the README). Empty: off.', 'artex-shield') . '</p></td></tr>';
         echo '<tr><th scope="row">' . esc_html__('State', 'artex-shield') . '</th><td><select name="' . esc_attr($name) . '[store]">';
         foreach (['auto' => __('Automatic: the object cache if it is persistent, else files', 'artex-shield'),
                      'files' => __('Files', 'artex-shield'), 'cache' => __('The object cache', 'artex-shield')] as $value => $label) {

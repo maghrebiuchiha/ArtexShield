@@ -43,6 +43,47 @@ final class Util
         return $out;
     }
 
+    /** Letters A-Z in lower case, and nothing else: strtolower follows the locale before PHP 8.2. */
+    public static function asciiLower(string $s): string
+    {
+        return strtr($s, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+    }
+
+    /** Validate a list of host names: letters, digits, hyphens and dots, as in
+     * s3.example.com. Returned in lower case, without a trailing dot. */
+    public static function hosts(mixed $entries, string $field): array
+    {
+        if (is_string($entries)) {
+            throw new \InvalidArgumentException("$field must be a list of host names, not one string");
+        }
+        $out = [];
+        foreach ((array) $entries as $entry) {
+            $name = is_string($entry) ? rtrim(self::asciiLower($entry), '.') : '';
+            if (strlen($name) > 253 || !preg_match('/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/D', $name)) {
+                throw new \InvalidArgumentException("$field: " . json_encode($entry) . ' must be a host name, such as s3.example.com');
+            }
+            $out[] = $name;
+        }
+        return $out;
+    }
+
+    /** True when the name a Host header holds is one of $names or lies below
+     * one: "s3.example.com" covers "bucket.s3.example.com". Its port and a
+     * trailing dot are left out, and letters compared in ASCII lower case. */
+    public static function hostUnder(string $host, array $names): bool
+    {
+        if (!$names) {
+            return false;
+        }
+        $name = self::asciiLower(rtrim(explode(':', trim($host, " \t"), 2)[0], '.'));
+        foreach ($names as $n) {
+            if ($name === $n || str_ends_with($name, ".$n")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Is this path segment a step up, as some server reads it? "..", and also
      * "..;param" (Tomcat, Jetty and Spring drop the parameter), ".." cut short
      * by a NUL, and dots and spaces after it, which some servers trim away. */
@@ -112,6 +153,50 @@ final class Util
         $at = strrpos($origin, '@');
         $origin = Py::lower($at === false ? $origin : substr($origin, $at + 1));
         return $origin !== '' && $origin !== $host;
+    }
+
+    /**
+     * Did a page of this site send it: a link followed, a form, the site's own
+     * script? Sec-Fetch-Site: same-origin, or without it a Referer from the same host.
+     */
+    public static function ownPage(array $h): bool
+    {
+        $site = Py::lower(Py::strip($h['sec-fetch-site'] ?? ''));
+        if ($site !== '') {
+            return $site === 'same-origin';
+        }
+        $referer = $h['referer'] ?? '';
+        $host = Py::lower(Py::strip($h['host'] ?? ''));
+        if ($referer === '' || $host === '') {
+            return false;
+        }
+        try {
+            $origin = Py::netloc(Py::strip($referer));
+        } catch (\InvalidArgumentException $e) {
+            return false;
+        }
+        $at = strrpos($origin, '@');
+        return Py::lower($at === false ? $origin : substr($origin, $at + 1)) === $host;
+    }
+
+    /** The distinct query parameter names, decoded as the payload scan decodes them, in the order they came: at
+     * most 64. */
+    public static function paramNames(string $query): array
+    {
+        $names = [];
+        foreach (explode('&', $query) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            $name = self::decode(explode('=', $pair, 2)[0]);
+            if ($name !== '' && !isset($names[$name])) {
+                $names[$name] = true;
+                if (count($names) === 64) {
+                    break;
+                }
+            }
+        }
+        return array_map('strval', array_keys($names));
     }
 
     /** UNION/**\/SELECT with comments turned into spaces; MySQL's /*!50000 ... *\/ keeps

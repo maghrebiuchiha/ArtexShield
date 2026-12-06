@@ -1,0 +1,29 @@
+# artex-shield: log and drop crafted SYN scans on the TCP ports this server does
+# not use, for ip6tables (IPv6; artex-scan.iptables is IPv4). Optional: nothing
+# loads it for you. See docs/port-scans.md. With nftables, use artex-scan.nft.
+#
+#   load:    ip6tables-restore --noflush < artex-scan.ip6tables
+#   counts:  ip6tables -L ARTEX_SCAN_DROP -v -n
+#   remove:  ip6tables -D INPUT -p tcp --syn -j ARTEX_SCAN
+#            ip6tables -F ARTEX_SCAN && ip6tables -X ARTEX_SCAN
+#            ip6tables -F ARTEX_SCAN_DROP && ip6tables -X ARTEX_SCAN_DROP
+#
+# Remove it before loading it again, or INPUT jumps to it twice. It only drops,
+# and only SYNs to ports outside the multiport list. Every other packet goes on
+# to your own rules as before.
+*filter
+:ARTEX_SCAN - [0:0]
+:ARTEX_SCAN_DROP - [0:0]
+-I INPUT 1 -p tcp --syn -j ARTEX_SCAN
+-A ARTEX_SCAN -i lo -j RETURN
+# The same ports as in artex-scan.iptables.
+-A ARTEX_SCAN -p tcp -m multiport --dports 22,80,443 -j RETURN
+# Never filtered: your own scanner and monitoring, by address or range.
+# -A ARTEX_SCAN -s 2001:db8::10 -j RETURN
+# A SYN with no timestamp option (kind 8). The small-window test of
+# artex-scan.iptables reads the TCP header at a fixed offset, which IPv6
+# extension headers would move, so it is left out here.
+-A ARTEX_SCAN -p tcp -m tcp ! --tcp-option 8 -j ARTEX_SCAN_DROP
+-A ARTEX_SCAN_DROP -m limit --limit 10/second --limit-burst 20 -j LOG --log-prefix "artex-scan: " --log-level info --log-tcp-options
+-A ARTEX_SCAN_DROP -j DROP
+COMMIT

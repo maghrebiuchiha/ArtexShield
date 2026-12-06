@@ -28,25 +28,105 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
     $env = static fn (string $name): string => (string) (getenv("ARTEX_SHIELD_$name") ?: '');
     $list = static fn (string $name): array => array_values(array_filter(preg_split('/[\s,]+/', $env($name)) ?: []));
     $secret = $env('SECRET');                      // a long random string you keep: decides the decoys
+    $on = static fn (string $name): bool => in_array($env($name), ['1', 'true', 'yes', 'on'], true);
     $settings = [
         'mode' => $env('MODE') ?: 'monitor',
         'trusted_proxies' => $list('TRUSTED_PROXIES'),     // your load balancer or CDN, if any
         'allow_cidrs' => $list('ALLOW_CIDRS'),
         'exempt_paths' => $list('EXEMPT_PATHS'),           // e.g. /healthz
-        'client_check' => in_array($env('CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true),
-        // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them.
-        'on_event' => static fn (array $event) => error_log('artex-shield: ' . json_encode($event, JSON_UNESCAPED_SLASHES)),
+        'client_check' => $on('CLIENT_CHECK'),
+        // Repository dumpers, off unless ARTEX_SHIELD_GIT_DUMPER is on: two of the
+        // .git/ files a dumper fetches first, within an hour, are a hard signal.
+        'git_dumper_window' => $on('GIT_DUMPER') ? 3600.0 : 0.0,
+        // Serialized and bytecode artifacts, off unless ARTEX_SHIELD_ARTIFACT_PROBES is on:
+        // a 404 for *.pkl, *.pickle, *.joblib or __pycache__/*.pyc, or for a listing of
+        // /backup/, /debug/ or /static/models/, is a hard signal. Where the site really
+        // serves such files, list it in ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES.
+        'artifact_probes' => $on('ARTIFACT_PROBES'),
+        'artifact_ignore_prefixes' => $list('ARTIFACT_IGNORE_PREFIXES'),     // e.g. /static/models
+        // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
+        // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
+        // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard
+        // signal. CloudFront's, SNS's and Firehose's own headers never count. Where the
+        // site really takes such requests, list its paths in ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES
+        // and its host names (with the names under them) in ARTEX_SHIELD_CLOUD_IGNORE_HOSTS;
+        // list the site's own name there too if it starts with s3. or holds .s3.
+        'cloud_probes' => $on('CLOUD_PROBES'),
+        'cloud_ignore_prefixes' => $list('CLOUD_IGNORE_PREFIXES'),           // e.g. /storage
+        'cloud_ignore_hosts' => $list('CLOUD_IGNORE_HOSTS'),                 // e.g. s3.example.com
+        // A tamper-evident log, off unless ARTEX_SHIELD_EVENT_CHAIN is on: each event line
+        // carries the hash of the one before it (artex-shield verify-log checks them), or,
+        // with ARTEX_SHIELD_EVENT_CHAIN_SECRET, an HMAC under that secret.
+        'event_chain' => $on('EVENT_CHAIN'),
+        'event_chain_secret' => $on('EVENT_CHAIN') ? $env('EVENT_CHAIN_SECRET') : '',
+        // Each event, one JSON line in the PHP error log, as the WordPress plugin writes them;
+        // with the chain on, the line as sealed.
+        'on_event' => static fn (array $event, ?string $line = null) =>
+            error_log('artex-shield: ' . ($line ?? ArtexShield\Shield::line($event))),
     ];
     if ($secret !== '') {
         $settings['canary_paths'] = ArtexShield\Decoys::canaries($secret);
+        $settings['debug_build_paths'] = [ArtexShield\Decoys::debugBuild($secret)];
         $settings['honeytokens'] = ArtexShield\Decoys::honeytokens($secret);
         $settings['client_check_secret'] = hash_hmac('sha256', 'client-check', $secret);
+        // The decoy .git/, off unless ARTEX_SHIELD_GIT_DECOY is on: /.git/ is answered
+        // from a fake repository of plain text files with lure credentials in it.
+        // The web server must hand /.git/ to PHP (to the front controller) for it.
+        if ($on('GIT_DECOY')) {
+            $settings['git_decoy_secret'] = $secret;
+        }
+        // The hidden-field tripwire, off unless ARTEX_SHIELD_TRIPWIRE is on: each client
+        // gets a hidden field of its own in $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'], for
+        // your forms to print. Browsers never send it back; the token in it, sent back
+        // in any request, blocks the client. ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS (e.g.
+        // /openapi.json) answers a fake API description whose key is such a token; the
+        // web server must hand those paths to PHP (to the front controller) for it.
+        if ($on('TRIPWIRE')) {
+            $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+            $settings['tripwire_openapi_paths'] = $list('TRIPWIRE_OPENAPI_PATHS');
+        }
+        // Decoy surfaces, off unless ARTEX_SHIELD_DECOY_SURFACES names them (admin, api,
+        // backup): in enforce mode, a client the shield is stopping that asks for /admin,
+        // /api/internal or /backup gets a fake staff console, internal API or backup
+        // listing instead of the 403: plain pages and data holding tripwire tokens of its
+        // own, sealed with the tripwire's secret. Visitors who are not stopped always get
+        // the site. The web server must hand those paths to PHP (to the front controller).
+        if ($list('DECOY_SURFACES')) {
+            $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
+            $settings['decoy_surfaces'] = $list('DECOY_SURFACES');
+        }
+        // Callback names, off unless ARTEX_SHIELD_CALLBACK_DOMAIN names a domain of
+        // yours where nothing real lives (cb.example.com), with the tripwire or the
+        // decoy surfaces on: the fake openapi.json and the decoy configs then name hosts
+        // under it, one per client. Point the domain at `artex-shield callbacks serve`,
+        // or log its DNS queries, to see who reaches one (see the README).
+        if (isset($settings['tripwire_secret']) && $env('CALLBACK_DOMAIN') !== '') {
+            $settings['callback_domain'] = $env('CALLBACK_DOMAIN');
+        }
+        // Campaign linking, off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is a number of
+        // seconds (86400 is reasonable), with the tripwire or the decoy surfaces on: a
+        // token given to one address and sent back from another within that long
+        // links the two, and every address linked is blocked.
+        if (isset($settings['tripwire_secret']) && $env('CAMPAIGN_WINDOW') !== '') {
+            $settings['campaign_window'] = is_numeric($env('CAMPAIGN_WINDOW')) ? (float) $env('CAMPAIGN_WINDOW') : -1.0;
+        }
+    }
+    // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
+    // login for each place you plant one (examples/decoys.php prints them), and
+    // the fake config file, served here as plain text.
+    $lures = $secret !== '' && $on('LURES') ? ArtexShield\Decoys::lures($secret) : null;
+    if ($lures !== null) {
+        $settings['lure_tokens'] = ArtexShield\Decoys::lureTokens($lures);
     }
     // Scores and blocks, shared by every PHP worker. Keep it out of the document root.
     $dir = $env('DATA_DIR') ?: sys_get_temp_dir() . '/artex-shield';
     try {
         $store = new ArtexShield\Store\FileStore($dir);
         ArtexShield\Guard::protect(new ArtexShield\Shield($settings, $store));
+        if ($lures !== null) {
+            ArtexShield\Guard::serveText($env('LURE_CONFIG_PATH') ?: '/config/production.yml',
+                ArtexShield\Decoys::lureConfig($lures));
+        }
         if (random_int(1, 1000) === 1) {
             register_shutdown_function([$store, 'prune']);     // now and then, remove expired entries
         }

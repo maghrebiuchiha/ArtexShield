@@ -44,7 +44,9 @@ check('every pattern scans in linear time, and none fails', function () {
     foreach (array_merge($sig['payloads'], $sig['oob']) as [$rx, $label]) {
         $patterns[$label] = $rx;
     }
-    foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths'] as $name) {
+    foreach (['assessment_ua', 'browser_ua', 'crawler_ua', 'sensitive_paths', 'missing_sensitive', 'recon_paths',
+                 'cache_buster_name', 'search_path', 'serialized_artifact', 'artifact_listing', 'tripwire_token',
+                 'aws_signature', 's3_host'] as $name) {
         $patterns[$name] = $sig[$name];
     }
     truthy(count($patterns) >= 26, 'patterns');
@@ -53,7 +55,9 @@ check('every pattern scans in linear time, and none fails', function () {
         "' and '1", "' or 1 ", 'union select ', '1 union select ', 'sleep(', '<iframe ', '<x onclick=',
         '1', 'mozilla/5.0 ', 'ARTEX-Assessment/1 ', 'union ', 'union all ',
         "' ", "' or ", 'sleep ( ', '; ', '| cat ', '{{1 ', '${ ', '<%= 1', 'on', 'onload ', '<svg',
-        'backup.', '/wp-config.php.a', '/swagger/', '/admin/', 'x.oast', '-.', 'curl/', 'é', 'ı', "\u{2028}"];
+        'backup.', '/wp-config.php.a', '/swagger/', '/admin/', 'x.oast', '-.', 'curl/',
+        '.pkl', '/__pycache__/a.pyc', 'backup/', '/static/models/', '0123456789abcdef', str_repeat('a', 43) . '-',
+        'AWS ', 'AWS a', 'AWS4-HMAC-SHA256', '.s3', 's3.', 's3', 'é', 'ı', "\u{2028}"];
     $slow = [];
     foreach ($patterns as $name => $rx) {
         foreach ($atoms as $atom) {
@@ -93,6 +97,10 @@ check('oversized requests are checked quickly', function () {
     for ($i = 0; $i < 60; $i++) {
         $padded["X-Pad-$i"] = str_repeat('a', 8000);
     }
+    $cloud = ['Authorization' => 'AWS ' . str_repeat('a', 60000), 'Host' => str_repeat('a.', 30000) . 's3'] + BROWSER;
+    for ($i = 0; $i < 200; $i++) {
+        $cloud["X-Amz-Cf-Pad-$i"] = 'x';
+    }
     $cases = [
         '60 padded headers' => fn () => $s->check('192.0.2.90', 'GET', '/', '', $padded),
         '8000-character path' => fn () => $s->check('192.0.2.91', 'GET', '/' . str_repeat('db', 4000) . '!', '', BROWSER),
@@ -104,6 +112,12 @@ check('oversized requests are checked quickly', function () {
             'Referer' => 'https://' . str_repeat('a.', 4000)]),
         'a 64 KB body with honeytokens set' => fn () => (new Shield(['honeytokens' => ['api_live_0123456789abcdef']]))
             ->check('192.0.2.96', 'POST', '/', '', BROWSER, str_repeat('%', 65536)),
+        'huge cloud headers' => function () use ($cloud) {
+            $d = (new Shield(['mode' => 'enforce', 'cloud_probes' => true, 'cloud_ignore_hosts' => ['s3.example.org'],
+                'cloud_ignore_prefixes' => ['/storage']]))
+                ->check('192.0.2.98', 'GET', '/' . str_repeat('storage-x/', 1000) . '!', '', $cloud);
+            same([], $d->hits);
+        },
     ];
     foreach ($cases as $name => $fn) {
         $took = timed($fn);

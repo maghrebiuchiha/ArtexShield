@@ -117,3 +117,22 @@ function esc_html__(string $text, string $domain = 'default'): string
 {
     return esc_html($text);
 }
+
+function home_url(string $path = ''): string
+{
+    return rtrim((string) get_option('home', 'https://shop.example'), '/') . $path;
+}
+
+function site_url(string $path = ''): string
+{
+    return rtrim((string) get_option('siteurl', home_url()), '/') . $path;
+}
+
+/** As wp-settings.php does once plugins are loaded: slashes added to the request's superglobals, $_SERVER included. */
+function wp_magic_quotes(): void
+{
+    $slash = static function (array $values) use (&$slash): array {
+        return array_map(static fn ($v) => is_array($v) ? $slash($v) : (is_string($v) ? addslashes($v) : $v), $values);
+    };
+    [$_GET, $_POST, $_COOKIE, $_SERVER] = [$slash($_GET), $slash($_POST), $slash($_COOKIE), $slash($_SERVER)];
+}
