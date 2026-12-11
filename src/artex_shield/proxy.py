@@ -66,6 +66,11 @@ IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"})
 _TOKEN = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _TARGET = re.compile(rb"[\x21-\x7e]+")
 _CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]{1,16}")
+_AUTHORITY = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}"
+                        r"[A-Za-z0-9])?)*\.?|\[[0-9A-Fa-f:.]{2,45}\])(?::\d{1,5})?")
+# Headers the proxy sets for the site, that a client's own copy must never reach it under; compared with "_"
+# read as "-", since CGI, FastCGI and WSGI servers turn both into the same variable.
+_FORWARDING = ("x-forwarded-", "forwarded", "x-real-ip")
 _READ = 65536
 _REASONS = {400: "Bad Request", 408: "Request Timeout", 405: "Method Not Allowed", 413: "Content Too Large",
             414: "URI Too Long",
@@ -309,7 +314,9 @@ class Head:
         return self.index.get(name, [])
 
     def tokens(self, name: str) -> List[str]:
-        return [t.strip().lower() for v in self.index.get(name, ()) for t in v.split(",") if t.strip()]
+        # Only space and tab are whitespace here (RFC 9110's OWS): str.strip() would also take away a no-break
+        # space, and read "\xa0chunked" as the chunked another server ignores.
+        return [t.strip(" \t").lower() for v in self.index.get(name, ()) for t in v.split(",") if t.strip(" \t")]
 
 
 # Every header line at once: a token, a colon, then tab, visible ASCII or
@@ -362,8 +369,9 @@ def _framing(head: Head, http10: bool, request: bool) -> Tuple[Optional[int], bo
             raise ClientError(501, "unsupported Transfer-Encoding") if request else BackendError("unsupported coding")
         return None, True
     if cl:
-        values = {v.strip() for raw in cl for v in raw.split(",")}
-        value = values.pop() if len(values) == 1 else ""
+        # One value, digits alone: a list, even of one length repeated ("4, 4"), is refused, since the server
+        # in front of this one may read it otherwise.
+        value = cl[0].strip(" \t") if len(cl) == 1 else ""
         if not re.fullmatch(r"\d{1,18}", value):
             raise err("invalid or conflicting Content-Length")
         return int(value), False
@@ -432,6 +440,8 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
             line = await wait(lambda: reader.readuntil(b"\r\n"))
         except (asyncio.LimitOverrunError, asyncio.IncompleteReadError):
             raise err("malformed chunk") from None
+        if b"\n" in line[:-2] or b"\r" in line[:-2]:        # a bare line break, in an extension or anywhere
+            raise err("malformed chunk line")
         size = line[:-2].split(b";", 1)[0].strip(b" \t")
         if not _CHUNK_SIZE.fullmatch(size):
             raise err("malformed chunk size")
@@ -444,6 +454,8 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
                     raise err("malformed trailer") from None
                 if trailer == b"\r\n":
                     return
+                if b"\n" in trailer[:-2] or b"\r" in trailer[:-2]:
+                    raise err("malformed trailer")
         while remaining:
             k = min(remaining, _READ)
             data = await wait(lambda: reader.read(k))
@@ -784,6 +796,8 @@ class Proxy:
             raw_path, query = "*", ""
         elif re.match(r"https?://", target, re.I):
             u = urllib.parse.urlsplit(target)                  # the URL's host replaces the Host header
+            if not _AUTHORITY.fullmatch(u.netloc):             # no user:password@, nothing but a host and a port
+                raise ClientError(400, "malformed host in the request target")
             raw_path, query, h["host"] = u.path or "/", u.query, u.netloc
             target = raw_path + ("?" + query if query else "")
         else:
@@ -951,9 +965,10 @@ class Proxy:
             low = name.lower()
             # A client's own tripwire field never reaches the site, however it is
             # spelled: CGI and FastCGI read X_Artex_Tripwire_Field as the same name.
+            dashed = low.replace("_", "-")
             if (low in HOP_BY_HOP or low in listed or low in ("content-length", "expect", "host")
-                    or low.startswith("x-forwarded-") or low == "forwarded"
-                    or low.replace("_", "-") == TRIPWIRE_HEADER):
+                    or dashed.startswith(_FORWARDING[0]) or dashed in _FORWARDING[1:]
+                    or dashed == TRIPWIRE_HEADER):
                 continue
             lines.append(f"{name}: {value}")
         if tripwire:                               # the hidden field for the site to put in its forms, as it is

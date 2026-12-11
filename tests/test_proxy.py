@@ -1404,20 +1404,24 @@ class Smuggling(ProxyTest):
 
     async def test_conflicting_or_malformed_lengths(self):
         for cl in (b"Content-Length: 5\r\nContent-Length: 6\r\n", b"Content-Length: 5, 6\r\n",
+                   b"Content-Length: 5, 5\r\n", b"Content-Length: 5\r\nContent-Length: 5\r\n",
+                   b"Content-Length: \xa05\r\n", b"Content-Length: 5\xa0\r\n",
                    b"Content-Length: -1\r\n", b"Content-Length: +5\r\n", b"Content-Length: 0x5\r\n",
                    b"Content-Length: 99999999999999999999\r\n"):
             await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\n" + cl + b"\r\nhello" + self.HIDDEN)
         self.assertEqual(self.origin.seen, [])
 
     async def test_codings_other_than_chunked(self):
-        for te in (b"chunked, gzip", b"gzip", b"xchunked", b"chunked, chunked"):
+        for te in (b"chunked, gzip", b"gzip", b"xchunked", b"chunked, chunked", b"\xa0chunked", b"chunked\xa0"):
             await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: %s\r\n\r\n0\r\n\r\n" % te + self.HIDDEN,
                                status=501)
         await self.refused(b"POST / HTTP/1.0\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" + self.HIDDEN)
+        await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: \x0bchunked\r\n\r\n0\r\n\r\n" + self.HIDDEN)
 
     async def test_malformed_chunks(self):
         for body in (b"zz\r\nhello\r\n0\r\n\r\n", b"5\r\nhelloXX0\r\n\r\n", b"-5\r\nhello\r\n0\r\n\r\n",
-                     b"5 5\r\nhello\r\n0\r\n\r\n"):
+                     b"5 5\r\nhello\r\n0\r\n\r\n", b"5;a=b\nxx\r\nhello\r\n0\r\n\r\n",
+                     b"5;a\rb\r\nhello\r\n0\r\n\r\n", b"5\r\nhello\r\n0\r\nX: a\nb\r\n\r\n"):
             await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n" + body + self.HIDDEN)
 
     async def test_malformed_heads(self):
@@ -1436,6 +1440,24 @@ class Smuggling(ProxyTest):
             await self.refused(raw)
         await self.refused(b"GET / HTTP/2.0\r\n\r\n", status=505)
         self.assertEqual(self.origin.seen, [])
+
+    async def test_an_absolute_target_names_a_host_and_nothing_else(self):
+        for target in (b"http://a:b@internal:8500/v1/kv", b"http://user@shop.example/", b"http://shop example/",
+                       b"http://shop.example:port/", b"http:///x"):
+            await self.refused(b"GET " + target + b" HTTP/1.1\r\nHost: shop.example\r\n\r\n")
+        r = await self.fetch(b"GET http://shop.example:8080/x?y=1 HTTP/1.1\r\nHost: other\r\n" + BROWSER + b"\r\n")
+        self.assertEqual((r.status, self.origin.seen[-1].one("Host")), (200, "shop.example:8080"))
+
+    async def test_a_clients_forwarding_headers_never_reach_the_site_however_spelled(self):
+        r = await self.fetch(get(extra=b"X_Forwarded_For: 10.0.0.1\r\nX_FORWARDED_PROTO: https\r\nX-Real-IP: 10.0.0.2\r\n"
+                                       b"X_Real_IP: 10.0.0.3\r\nForwarded: for=10.0.0.4\r\n"))
+        self.assertEqual(r.status, 200)
+        names = [k.lower().replace("_", "-") for k, _ in self.origin.seen[-1].headers]
+        self.assertEqual(names.count("x-forwarded-for"), 1)
+        self.assertEqual(names.count("x-forwarded-proto"), 1)
+        self.assertNotIn("x-real-ip", names)
+        self.assertNotIn("forwarded", names)
+        self.assertEqual(self.origin.seen[-1].one("X-Forwarded-For"), "127.0.0.1")
 
     async def test_an_oversized_head(self):
         await self.refused(b"GET / HTTP/1.1\r\nX-Big: " + b"a" * 70000 + b"\r\n\r\n", status=431)
