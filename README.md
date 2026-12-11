@@ -831,14 +831,18 @@ Three tools for when you want to show what happened, or tell the network it came
 
 **A tamper-evident log.** Off unless you set `event_chain`. Each event line then carries three more fields, last: `chain` (its writer's chain, 16 hex digits), `seq` (0, 1, 2, ...) and `prev`, the SHA-256 of the event line before it in that chain (all zeros for the first). A line changed, added, taken out or repeated breaks the chain at that point. Each process has a chain of its own: each Python, Node or proxy process, and each nginx worker. The PHP port keeps one chain in its store for all its workers. Lines of several chains can share a file in any order.
 
-A plain hash shows that the log is consistent, not who wrote it: whoever can rewrite the file can work the hashes out again from the line they changed. So keep each chain's last hash somewhere else (`verify-log` prints it), or set `event_chain_secret`. Then `prev` is an HMAC-SHA256 under that secret, which nobody without it can make or check. Keep the secret away from the logs.
+A chain shows that the lines agree with each other, not who wrote them: whoever can write to the file can add a chain of their own, take a whole chain out, or cut lines off either end, and the rest still checks out. A secret does not change that. So keep where each chain starts and ends somewhere else: `verify-log --save-anchors FILE` writes it, and `--anchors FILE` later checks the logs against it. Set `event_chain_secret` as well and `prev` is an HMAC-SHA256 under that secret, which nobody without it can make or check, so nobody can rewrite a line inside a chain either. Keep the secret and the anchors away from the logs.
 
 ```sh
 artex-shield verify-log /var/log/artex-shield.log.1.gz /var/log/artex-shield.log
 ARTEX_SHIELD_EVENT_CHAIN_SECRET=... artex-shield verify-log shield.log           # a log written with the secret
+artex-shield verify-log --save-anchors /secure/anchors-2027-01-15 shield.log      # keep where each chain ends
+artex-shield verify-log --anchors /secure/anchors-2027-01-15 shield.log          # later: nothing added, cut or taken out
 ```
 
-`verify-log` puts each chain in `seq` order, wherever its lines are, and names every `seq` that is missing or repeated and every line whose `prev` is not the hash of the one before, by file and line. It exits 0 when every chain is intact and 1 otherwise. Events with no chain fields count against it, unless you add `--allow-unchained` (for lines from before you turned it on). A chain that starts partway, because an older rotation was not given, is noted but does not fail. It cannot tell whether lines were cut off the end of a chain: compare the last hash it prints with the one you kept. The secret is read from `ARTEX_SHIELD_EVENT_CHAIN_SECRET` only, never from the command line.
+`verify-log` puts each chain in `seq` order, wherever its lines are, and names every `seq` that is missing or repeated and every line whose `prev` is not the hash of the one before, by file and line. It exits 0 when every chain is intact and 1 otherwise. Events with no chain fields count against it, unless you add `--allow-unchained` (for lines from before you turned it on). A chain that starts partway, because an older rotation was not given, is noted but does not fail. Without anchors it cannot tell lines cut off either end, a chain left out, or one somebody added. With `--anchors`, each chain kept there must be in the files from its first `seq` to its last, with the same last hash, and a chain not kept there fails unless you add `--allow-unanchored` (chains begun since you saved them). `--save-anchors` writes a new file, and only from logs that are intact. The secret is read from `ARTEX_SHIELD_EVENT_CHAIN_SECRET` only, never from the command line.
+
+The tools read an event only where a logger writes one: at the start of a line or after its prefix, with nothing after it but nginx's own suffix. A JSON object anywhere else in a line, such as a path in an access log, was written by a client and is passed over. The proxy's access log quotes the request target for the same reason.
 
 A chain also breaks when nobody tampered with anything:
 - a logger set to drop the shield's events (keep it at WARNING or lower);
@@ -858,7 +862,7 @@ A zip of plain text files about one campaign, or one address:
 - `README.txt`: the addresses, the times, and each log file's SHA-256;
 - `SHA256SUMS`.
 
-Events about other clients are left out. The hashes let anyone check that each event in the bundle is a line of the chain, and that consecutive ones follow each other. With a secret, only you can check that. It never overwrites a file, and it warns loudly when the chain is not intact.
+Events about other clients are left out. The hashes let anyone check that each event in the bundle is a line of the chain, and that consecutive ones follow each other. With a secret, only you can check that. Give `--anchors` and `chain.json` says whether each chain reached the end you kept. It never overwrites a file, and it warns loudly when the chain is not intact.
 
 **Abuse-report drafts.**
 
@@ -872,6 +876,8 @@ It then writes into a new folder:
 - one draft per contact, holding only that network's addresses, what each did and when, and `<...>` blanks for what only you know (your site, that you did not authorize the testing, how to reach you);
 - `no-contact.txt` for addresses with no contact found, with the reason;
 - `index.txt`.
+
+Everything a client sent (its path, its User-Agent, an address it gave) is shown as one line of plain ASCII, here and in `timeline` and the evidence bundle, with anything else escaped (`\n`, `\x1b`), so it cannot add lines to a draft or reach your terminal. A draft says the log's chain checks out only when you give `--anchors` and every event in it reaches the end you kept.
 
 **It sends nothing.** Every draft starts with lines that say so. Read each one, check it against your own logs, fill in or delete the blanks, and send it yourself if you decide to. `--no-lookup` asks no one and writes one draft with the contact left blank. Laws differ between countries: before you send abuse reports, get legal advice where you are.
 

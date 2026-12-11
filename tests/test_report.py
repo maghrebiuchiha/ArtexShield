@@ -240,7 +240,7 @@ class Drafts(Fake):
         self.assertIn("was sent back by another address", one)
         self.assertNotIn(Z, one)
         self.assertIn("<your site, for example www.example.com>", one)
-        self.assertIn("the chain over these events checks out", one)
+        self.assertNotIn("check out", one)          # the chain vouches for nothing without anchors (test_evidence)
         self.assertNotIn("\x1b", one)
         with open(os.path.join(out, "report-02-two.example.txt")) as f:
             two = f.read()

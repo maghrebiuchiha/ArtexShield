@@ -299,6 +299,74 @@ class VerifyLog(unittest.TestCase):
             self.assertEqual(run("verify-log", path)[0], 0)
 
 
+class Anchors(unittest.TestCase):
+    """The chain shows its lines agree with each other; where each chain ended,
+    kept apart from the log (--save-anchors), shows they are the shield's."""
+
+    def save(self, d, path):
+        anchors = os.path.join(d, "anchors.txt")
+        code, out, err = run("verify-log", "--save-anchors", anchors, path)
+        self.assertEqual(code, 0, out + err)
+        return anchors
+
+    def test_kept_ends_find_what_a_bare_chain_cannot(self):
+        lines = campaign()
+        forged = dict(json.loads(lines[0].split(": ", 1)[1]), ip="8.8.8.8", chain="00000000deadbeef", seq=0, prev=ZERO)
+        with tempfile.TemporaryDirectory() as d:
+            anchors = self.save(d, write(d, "kept.log", lines))
+            cases = {"a chain of someone else's added": lines + [json.dumps(forged)],
+                     "the first lines taken out": lines[2:],
+                     "the last line taken off": lines[:-1],
+                     "the whole chain left out": [json.dumps(forged)]}
+            for what, kept in cases.items():
+                path = write(d, "shield.log", kept)
+                self.assertEqual(run("verify-log", path)[0], 0, what)        # each passes without anchors
+                code, out, _ = run("verify-log", "--anchors", anchors, path)
+                self.assertEqual(code, 1, what + "\n" + out)
+                self.assertIn("result: NOT intact", out, what)
+            code, out, _ = run("verify-log", "--anchors", anchors, write(d, "shield.log", lines))
+            self.assertEqual(code, 0, out)
+            self.assertIn("intact, anchored", out)
+            later = lines + [json.dumps(dict(forged, ip=X))]               # a chain begun after the anchors were kept
+            path = write(d, "shield.log", later)
+            self.assertEqual(run("verify-log", "--anchors", anchors, path)[0], 1)
+            self.assertEqual(run("verify-log", "--anchors", anchors, "--allow-unanchored", path)[0], 0)
+
+    def test_anchors_are_saved_only_from_an_intact_log_and_never_over_a_file(self):
+        lines = campaign()
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, "shield.log", lines)
+            anchors = self.save(d, path)
+            with open(anchors, encoding="utf-8") as f:
+                kept = [line for line in f if not line.startswith("#")]
+            self.assertEqual(len(kept), 1)
+            self.assertRegex(kept[0], r"\A[0-9a-f]{16} 0 %d [0-9a-f]{64}\n\Z" % (len(lines) - 1))
+            self.assertEqual(run("verify-log", "--save-anchors", anchors, path)[0], 1)
+            broken = write(d, "broken.log", [lines[0], lines[2]])
+            other = os.path.join(d, "other.txt")
+            self.assertEqual(run("verify-log", "--save-anchors", other, broken)[0], 1)
+            self.assertFalse(os.path.exists(other))
+            with open(other, "w", encoding="utf-8") as f:
+                f.write("not anchors\n")
+            self.assertEqual(run("verify-log", "--anchors", other, path)[0], 1)
+
+    def test_the_report_vouches_for_the_chain_only_when_anchored(self):
+        lines = campaign()
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, "shield.log", lines)
+            anchors = self.save(d, path)
+            for extra, said in (([], False), (["--anchors", anchors], True)):
+                out = os.path.join(d, f"reports-{said}")
+                code, _, err = run("report", X, "--log", path, "--no-lookup", "--out", out, *extra)
+                self.assertEqual(code, 0, err)
+                with open(os.path.join(out, "no-contact.txt"), encoding="utf-8") as f:
+                    self.assertEqual("check out against hashes we keep apart" in " ".join(f.read().split()), said)
+            zipped = os.path.join(d, "ev.zip")
+            self.assertEqual(run("evidence", X, "--log", path, "--anchors", anchors, "--out", zipped)[0], 0)
+            with zipfile.ZipFile(zipped) as z:
+                self.assertTrue(json.loads(z.read("chain.json"))["anchored"])
+
+
 class Callbacks(unittest.TestCase):
     def test_the_receivers_events_can_be_chained_too(self):
         token = tripwire_token(SECRET, "backup", Y, T0)

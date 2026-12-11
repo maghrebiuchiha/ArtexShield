@@ -71,11 +71,21 @@ def _time(value: object) -> Optional[float]:
     return dt.timestamp()
 
 
+# Where an event can stand in a line: at its start, or after the logger's
+# prefix (a space or a colon before it); and what can follow it: nothing, a
+# quote (PHP-FPM's "child said into stderr"), or nginx's own suffix. A JSON
+# object anywhere else (inside a request line nginx quotes, a path in an
+# access log) was written by a client, not by the shield.
+_BEFORE = (" ", "\t", ":")
+_AFTER = re.compile(r'\s*"?\s*\Z|, client: | while [a-z ]{1,40}, client: ')
+
+
 def event_span(line: str) -> Optional[Tuple[dict, str]]:
     """The shield event written in `line` and its JSON text exactly as it is
     there, or None: the first JSON object in it with a time, an action and an
-    address."""
-    line = line[:MAX_LINE]
+    address, standing where a logger puts the message (see _BEFORE and
+    _AFTER)."""
+    line = line[:MAX_LINE].rstrip("\r\n")
     start = line.find("{")
     for _ in range(_TRIES):
         if start < 0:
@@ -85,7 +95,8 @@ def event_span(line: str) -> Optional[Tuple[dict, str]]:
         except ValueError:
             obj = None
         if (isinstance(obj, dict) and isinstance(obj.get("action"), str) and isinstance(obj.get("ip"), str)
-                and _time(obj.get("ts")) is not None):
+                and _time(obj.get("ts")) is not None and (start == 0 or line[start - 1] in _BEFORE)
+                and _AFTER.match(line, end)):
             return obj, line[start:end]
         start = line.find("{", start + 1)
     return None

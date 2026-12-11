@@ -1045,7 +1045,8 @@ class Proxy:
 
     def _access(self, peer, ip, method, target, status, d, started) -> None:
         if self.settings.access_log:
-            log.info("%s %s %s %s -> %s [%s] %.1f ms", peer, ip, method, target[:200], status, d.action,
+            # The target is quoted, as JSON writes a string: what a client sent must not read as an event line.
+            log.info("%s %s %s %s -> %s [%s] %.1f ms", peer, ip, method, json.dumps(target[:200]), status, d.action,
                      (time.perf_counter() - started) * 1000)
 
 

@@ -86,6 +86,21 @@ class Reading(unittest.TestCase):
         reordered = json.dumps(dict(reversed(list(self.EVENT.items()))))           # cjson keeps no order
         self.assertEqual(event_in(reordered), self.EVENT)
 
+    def test_an_event_a_client_wrote_into_a_line_is_passed_over(self):
+        """JSON standing where no logger puts the message: inside a request
+        line nginx quotes, a path in an access log, text after it."""
+        text = json.dumps(self.EVENT, separators=(",", ":"))
+        for line in ('127.0.0.1 127.0.0.1 GET /' + text + ' -> 200 [pass] 2.9 ms',
+                     '2027/01/15 08:00:00 [error] 7#7: *3 open() "/var/www/' + text + '" failed (2: No such file or '
+                     'directory), client: 203.0.113.80, server: _, request: "GET /' + text + ' HTTP/1.1"',
+                     "x" + text, "WARNING:artex_shield:" + text + " and more"):
+            self.assertIsNone(event_in(line), line)
+        line = ("2027/01/15 08:00:00 [warn] 7#7: *3 [lua] core.lua:585: artex-shield: " + text
+                + " while logging request, client: 203.0.113.80, server: _, request: \"GET / HTTP/1.1\"")
+        self.assertEqual(event_in(line), self.EVENT)
+        self.assertEqual(event_in('WARNING: [pool www] child 9 said into stderr: "artex-shield: ' + text + '"'),
+                         self.EVENT)
+
     def test_anything_else_is_passed_over(self):
         for line in ("", "nothing here", "{not json}", json.dumps({"ts": "x", "action": "block", "ip": X}),
                      json.dumps({"action": "block", "ip": X}), json.dumps(self.EVENT)[:-10], "[1, 2, 3]",

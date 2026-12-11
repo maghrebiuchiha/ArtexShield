@@ -310,7 +310,7 @@ class Draft:
 
 
 def drafts(s: Scan, c: Campaign, found: Dict[str, Union[Network, str]], now: float, intact: Optional[bool],
-           version: str = "") -> List[Draft]:
+           version: str = "", anchored: bool = False) -> List[Draft]:
     """One draft a contact; the addresses with none in "no-contact.txt".
     `found` maps each member to its Network, or to why there is none."""
     groups: Dict[Tuple[str, ...], List[str]] = {}
@@ -326,7 +326,7 @@ def drafts(s: Scan, c: Campaign, found: Dict[str, Union[Network, str]], now: flo
         else:
             name = "no-contact.txt"
         others = [m for m in c.members if m not in members]
-        out.append(Draft(name, _draft(s, c, members, others, list(emails), found, now, intact, version),
+        out.append(Draft(name, _draft(s, c, members, others, list(emails), found, now, intact, version, anchored),
                          members, list(emails)))
     return out
 
@@ -339,7 +339,8 @@ def _wrap(text: str, prefix: str = "") -> List[str]:
 
 
 def _draft(s: Scan, c: Campaign, members: List[str], others: List[str], emails: List[str],
-           found: Dict[str, Union[Network, str]], now: float, intact: Optional[bool], version: str) -> str:
+           found: Dict[str, Union[Network, str]], now: float, intact: Optional[bool], version: str,
+           anchored: bool = False) -> str:
     times = [entry.at for m in members for entry in s.log.history(m)] or [c.start]
     start, end = _iso(min(times)), _iso(max(times))
     some = f"{len(members)} address{'es' if len(members) > 1 else ''}"
@@ -385,7 +386,10 @@ def _draft(s: Scan, c: Campaign, members: List[str], others: List[str], emails: 
     close = ""
     if lookups and emails:
         close = f"We found you as the abuse contact through RDAP at {', '.join(lookups)}, on {_iso(now)[:10]}. "
-    close += ("Our log is hash-chained, and the chain over these events checks out. " if intact else "")
+    # Only a chain checked against hashes kept apart from the log says these lines are the shield's: without
+    # them, anyone who can write to the log can add a chain of their own that checks out.
+    close += ("Our log is hash-chained, and these events check out against hashes we keep apart from it. "
+              if intact and anchored else "")
     close += "We can send the log lines themselves on request."
     lines += [""] + _wrap(close) + [
         "<Anything else they should know: what it cost you, other reports you have made.>",
