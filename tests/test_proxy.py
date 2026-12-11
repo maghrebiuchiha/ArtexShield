@@ -718,19 +718,77 @@ class SlowVisitors(ProxyTest):
         r = await self.fetch(b"POST /up HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 1000\r\n\r\n" + b"x" * 1000)
         self.assertEqual(r.status, 200)
 
-    async def test_past_max_connections_a_visitor_is_told_to_come_back(self):
+    async def test_past_max_connections_the_longest_idle_connection_makes_room(self):
         self.proxy.max_connections = 2
         async with self.client() as a, self.client() as b:
             self.assertEqual((await a.ask(get())).status, 200)
-            self.assertEqual((await b.ask(get())).status, 200)       # both kept alive, both counted
+            self.assertEqual((await b.ask(get())).status, 200)       # both kept alive and idle
+            async with self.client() as c:
+                self.assertEqual((await c.ask(get())).status, 200)    # a, idle longest, was closed for it
+                self.assertTrue(await a.closed())
+                self.assertEqual((await b.ask(get())).status, 200)
+
+    async def test_silent_connections_cannot_keep_visitors_out(self):
+        self.proxy.max_connections, self.proxy.settings.max_client_connections = 4, 0
+        held = [await asyncio.open_connection("127.0.0.1", self.proxy.port) for _ in range(12)]
+        try:
+            for _ in range(3):
+                self.assertEqual((await self.fetch(get())).status, 200)
+        finally:
+            for _, w in held:
+                w.close()
+
+    async def test_past_max_connections_with_every_one_busy_a_visitor_is_told_to_come_back(self):
+        self.proxy.max_connections = 2
+        async with self.client() as a, self.client() as b:
+            for c in (a, b):                                            # each part-way through a body: busy
+                await c.send(b"POST /form HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 10\r\n\r\nhello")
+            await asyncio.sleep(0.2)
             async with self.client() as c:
                 r = await read_response(c.reader)                       # answered without asking anything
                 self.assertEqual((r.status, r.one("Retry-After"), r.one("Connection")), (503, "5", "close"))
+            self.assertEqual((await a.ask(b"world")).status, 200)
         for _ in range(100):                                            # until the proxy has seen them go
             if len(self.proxy.connections) < 2:
                 break
             await asyncio.sleep(0.02)
         self.assertEqual((await self.fetch(get())).status, 200)
+
+    async def test_one_address_holds_only_so_many_connections(self):
+        self.proxy.settings.max_client_connections = 3
+        held = [await asyncio.open_connection("127.0.0.1", self.proxy.port) for _ in range(3)]
+        await asyncio.sleep(0.1)
+        async with self.client() as c:
+            self.assertEqual((await read_response(c.reader)).status, 503)
+        held.pop()[1].close()
+        for _ in range(100):
+            if self.proxy.per_client.get("127.0.0.1", 0) < 3:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual((await self.fetch(get())).status, 200)
+        for _, w in held:
+            w.close()
+
+    async def test_a_connection_that_sends_no_request_is_closed_after_header_timeout(self):
+        self.proxy.settings.header_timeout = 0.3
+        async with self.client() as c:
+            started = time.monotonic()
+            self.assertTrue(await c.closed())
+            self.assertLess(time.monotonic() - started, 2)
+
+    async def test_bodies_held_at_once_are_capped(self):
+        self.proxy.settings.max_buffered_bytes = 1500
+        async with self.client() as a:
+            await a.send(b"POST /form HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 1000\r\n\r\n" + b"x" * 999)
+            await asyncio.sleep(0.2)
+            for framing in (b"Content-Length: 1000\r\n\r\n" + b"x" * 1000,
+                            b"Transfer-Encoding: chunked\r\n\r\n3e8\r\n" + b"x" * 1000 + b"\r\n0\r\n\r\n"):
+                r = await self.fetch(b"POST /up HTTP/1.1\r\nHost: x\r\n" + BROWSER + framing)
+                self.assertEqual(r.status, 503, framing[:30])
+            self.assertEqual((await a.ask(b"x")).status, 200)
+        self.assertEqual(self.proxy.buffered, 0)                          # each spool gave its bytes back
+        r = await self.fetch(b"POST /up HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 1000\r\n\r\n" + b"x" * 1000)
+        self.assertEqual(r.status, 200)
 
 
 # ---- honeytokens and the client check -----------------------------------------------------------------
@@ -1386,7 +1444,8 @@ class Configuration(unittest.TestCase):
         for limit, cap in ((1024, (1024 - 64 - 32) // 2), (100, 16), (10 ** 7, 10000), (resource.RLIM_INFINITY, 10000)):
             with mock.patch("resource.getrlimit", return_value=(limit, limit)):
                 self.assertEqual(_connection_cap(Settings(**base)), cap, limit)
-        for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections"):
+        for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections", "max_client_connections",
+                     "max_buffered_bytes"):
             with self.assertRaises(ValueError, msg=name):
                 Settings(**base, **{name: -1})
 
