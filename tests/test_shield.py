@@ -800,6 +800,45 @@ class ArtifactProbes(unittest.TestCase):
                 Config(artifact_ignore_prefixes=bad)
 
 
+class OwnScripts(unittest.TestCase):
+    """A page of widgets each refreshing every couple of seconds: the site's
+    own scripts send more than rate_limit allows a person browsing. They are
+    counted apart, against script_rate_limit."""
+    FETCH = dict(BROWSER, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty",
+                             "Host": "shop.example"})
+
+    def test_a_dashboard_of_twelve_widgets_is_never_stopped(self):
+        s, c = shield()
+        for i in range(3600):                                  # 360 a minute, for ten minutes
+            c.t += 1 / 6
+            d = s.check("198.51.100.240", "GET", f"/api/widgets/{i}", "range=5m", self.FETCH)
+            self.assertEqual(d.action, "pass", i)
+
+    def test_past_script_rate_limit_it_is_a_flood(self):
+        s, c = shield()
+        hits = []
+        for i in range(1000):
+            c.t += 0.05
+            hits += s.check("198.51.100.241", "GET", "/api/items", "", self.FETCH).hits
+        self.assertIn("behavior:request-flood", hits)
+        s, c = shield()
+        hits = []
+        for i in range(250):                                   # the same headers missing one: counted as any request
+            c.t += 0.05
+            hits += s.check("198.51.100.242", "GET", "/api/items", "", dict(self.FETCH, **{"Sec-Fetch-Dest": "document"})).hits
+        self.assertIn("behavior:request-flood", hits)
+
+    def test_off_counts_them_with_every_other_request(self):
+        s, c = shield(script_rate_limit=0)
+        hits = []
+        for i in range(250):
+            c.t += 0.05
+            hits += s.check("198.51.100.243", "GET", "/api/items", "", self.FETCH).hits
+        self.assertIn("behavior:request-flood", hits)
+        with self.assertRaises(ValueError):
+            Config(script_rate_limit=-1)
+
+
 class InducedRequests(unittest.TestCase):
     """Issue 7: a request some page made the visitor's browser send is never
     held against the visitor. Otherwise anyone who can show them an image tag

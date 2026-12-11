@@ -119,6 +119,8 @@ class Track {
     this.indN = [0, 0];             // induced requests in it (embedded by the site's own pages, the rest),
     this.indMiss = [0, 0];          // those answered 404 or refused for a hard signal,
     this.indLast = 0;               // and the kind of the last one, for observe()
+    this.scriptAt = 0;              // when this rateWindow of the site's own scripts' requests began (0: none),
+    this.scriptN = 0;               // and how many came in it
   }
 
   get score() { return this.hard + this.softPoints; }
@@ -149,6 +151,13 @@ function printable(data, limit = 1024) {
 /** What a client signed in to a decoy surface sent, for its event. */
 function sent(query, body) {
   return { query: printable(query), body: printable(body) };
+}
+
+/** A request the site's own script made, as the browser says: fetch or XHR from one of its pages. */
+function ownScript(h) {
+  const get = (name) => py.strip(h.get(name) || "").toLowerCase();
+  return get("sec-fetch-site") === "same-origin" && ["cors", "same-origin"].includes(get("sec-fetch-mode")) &&
+    get("sec-fetch-dest") === "empty";
 }
 
 /** Whether the tripwire token these hits found was given to another client
@@ -352,11 +361,12 @@ class Shield {
     // that what the app accepts there is known if it later turns some down: a
     // REST client deleting what it made is not trying methods.
     if (verb && verb !== "GET" && verb !== "HEAD" && cfg.methodMatrixThreshold) this.matrixRecord(t, npath, now, true);
-    hits.push(...this.radar(t, now, seen), ...this.clientHits(t, now, checked));
+    const script = Boolean(cfg.scriptRateLimit) && ownScript(h);
+    hits.push(...this.radar(t, now, seen, script), ...this.clientHits(t, now, checked));
     hits.push(...this.paramHits(t, path, npath, query, h, now));
     hits.push(...this.gitHits(t, npath, now));
     hits.push(...this.probeHits(t, method, npath, hits, now));
-    t.times.push(now);
+    if (!script) t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
     // A token given to another client links the two (campaignWindow). The
@@ -923,9 +933,22 @@ class Shield {
     return hits;
   }
 
-  radar(t, now, seen) {
+  radar(t, now, seen, script = false) {
     const cfg = this.cfg;
     const hits = seen.filter((hit) => !hit[2] || this.softDue(t, hit[0], now));
+    if (script) {                    // the site's own script: counted apart, against scriptRateLimit
+      if (!t.scriptAt || now - t.scriptAt > cfg.rateWindow) {
+        t.scriptAt = now;
+        t.scriptN = 0;
+      }
+      t.scriptN += 1;
+      if (t.scriptN > cfg.scriptRateLimit) {
+        hits.push(["behavior:request-flood", 30, false]);
+        t.scriptAt = now;
+        t.scriptN = 0;
+      }
+      return hits;
+    }
     const recent = t.times.items.filter((x) => now - x <= cfg.rateWindow).length;
     if (recent + 1 > cfg.rateLimit) {
       hits.push(["behavior:request-flood", 30, false]);

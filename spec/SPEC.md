@@ -68,11 +68,11 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
 | `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
+| `script_rate_limit` | 960 (0: counted with the rest) | `induced_budget` / `induced_window` | 60 (0: off) / 600 s |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
 | `exempt_paths`, `canary_paths`, `debug_build_paths` | `[]` | `score_induced` | false |
-| `induced_budget` / `induced_window` | 60 (0: off) / 600 s | | |
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
 | `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | `git_dumper_window` | 0 s (off) |
@@ -141,6 +141,8 @@ With `decoy_surfaces` set, in enforce mode only, a request whose normalised path
 - Step 4, and the check that the client was not blocked meanwhile, become: `block`, score = `block_score`, hits `blocklist`, `surface:<surface>`, then the honeytoken and tripwire hits the request carries (searched as in step 5, nothing else read or scored), then the campaign's (see "Campaigns"). This is logged as a `decoy` event.
 - Step 9, with a score of at least `throttle_score`, adds the hit `surface:<surface>` to the `block` or `throttle`, and gives the decoy. As with the other decoys, a `throttle` with it does not tell the client to wait.
 - Steps 1, 2, 3, 6 and 7, and a `pass`, never give it.
+
+A request *the site's own script made*: `Sec-Fetch-Site` is `same-origin`, `Sec-Fetch-Mode` `cors` or `same-origin`, and `Sec-Fetch-Dest` `empty` (each stripped, lower case).
 
 **After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests (but for the induced budget: a 404 to one adds 1 to the misses of the track's last kind, while its induced window lasts, if it has a track), allowlisted paths and addresses, clients never seen, and blocked clients.
 
@@ -216,7 +218,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `recon:artifact-listing` (with `artifact_probes`: a listing of `/backup/`, `/debug/` or `/static/models/`, or of a directory below one) | 40 | hard, from 404s |
 | `behavior:git-dumper` (two of `.git/`, `.git/HEAD`, `.git/config`, `.git/index` and `.git/objects/...` within `git_dumper_window`) | 100 | hard |
 | `artex:opening-probe` (a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within `opening_probe_window`) | 40 | soft alone, hard with any other signal |
-| `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
+| `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties. A request the site's own script made, when `script_rate_limit` is not 0, is counted apart instead: a window of its own begins at the first and lasts `rate_window`, and the request that makes it more than `script_rate_limit` fires this and begins a new window. That request is not added to the history, so neither this nor the cadence below sees it) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
 | `method:PROPFIND` | 30 | soft |
 | `recon:probe-404` | 25 | hard, from 404s |

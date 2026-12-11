@@ -945,7 +945,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | 12 different query parameter names on one path within 10 minutes that the site's own pages do not use | 40 | per path |
 | Listing of `/backup/`, `/debug/` or `/static/models/` that returned 404 (`artifact_probes`, off by default) | 40 | every hit |
 | ARTEX's opening probe: a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within 10 s | 40: soft alone, hard with any other signal | once per half-life when soft |
-| More than 240 requests in 60 s | 30 | per window |
+| More than 240 requests in 60 s (`rate_limit`); for the site's own scripts' calls, counted apart, more than 960 (`script_rate_limit`) | 30 | per window |
 | TRACE, TRACK, CONNECT, DEBUG | 30 | every hit |
 | PROPFIND | 30 | once per half-life |
 | Recon path that returned 404 (`/admin` at the root; `swagger.json`, `openapi.json`, `graphql`, `actuator`, `wp-login.php` and the like at any depth) | 25 | every hit |

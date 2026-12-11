@@ -874,6 +874,17 @@ local search = signatures.search
 -- place, and the client it was made for when that is not key). Each is worth
 -- a block on its own, whatever block_score is. Also the tripwire token's
 -- contents ({place, client, issued}), or nil.
+-- A request the site's own script made, as the browser says: fetch or XHR
+-- from one of its pages.
+local function own_script(h)
+    local function get(name)
+        return py.lower(py.strip(h[name] or ""))
+    end
+    local mode = get("sec-fetch-mode")
+    return get("sec-fetch-site") == "same-origin" and (mode == "cors" or mode == "same-origin")
+        and get("sec-fetch-dest") == "empty"
+end
+
 -- Whether the tripwire token these hits found was given to another client and
 -- came in the query or the path, where a link carries it.
 local function relayed(lured)
@@ -1037,13 +1048,24 @@ local function scan(self, method, npath, query, h, order, ua)
     return hits
 end
 
-local function radar(self, t, now, seen)
+local function radar(self, t, now, seen, script)
     local cfg = self.cfg
     local hits = {}
     for _, x in ipairs(seen) do
         if not x[3] or soft_due(self, t, x[1], now) then
             hits[#hits + 1] = x
         end
+    end
+    if script then                                    -- the site's own script: counted apart, against script_rate_limit
+        if t.script_at == 0 or now - t.script_at > cfg.rate_window then
+            t.script_at, t.script_n = now, 0
+        end
+        t.script_n = t.script_n + 1
+        if t.script_n > cfg.script_rate_limit then
+            hits[#hits + 1] = {"behavior:request-flood", 30, false}
+            t.script_at, t.script_n = now, 0
+        end
+        return hits
     end
     local recent = 0
     for _, x in ipairs(t.times) do
@@ -1562,10 +1584,13 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             watch = matrix_watching(self, t, npath, now)
         end
     end
-    hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
+    local script = cfg.script_rate_limit > 0 and own_script(h)
+    hits = concat_lists(hits, radar(self, t, now, seen, script), client_hits(self, t, now, checked))
     hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now), git_hits(self, t, npath, now))
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
-    push(t.times, now, self.history)
+    if not script then
+        push(t.times, now, self.history)
+    end
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end

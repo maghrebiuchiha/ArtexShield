@@ -8651,6 +8651,12 @@
   },
   {
    "config": {
+    "script_rate_limit": -1
+   },
+   "error": "script_rate_limit must be at least 0"
+  },
+  {
+   "config": {
     "param_guess_threshold": -1
    },
    "error": "param_guess_threshold must be at least 0"
@@ -76481,6 +76487,324 @@
    ]
   },
   {
+   "id": "OwnScripts/test_a_dashboard_of_twelve_widgets_is_never_stopped#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 3600,
+     "at": 0.16666674613952637,
+     "dt": [
+      0.16666674613952637
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Sec-Fetch-Dest": "empty",
+         "Sec-Fetch-Mode": "cors",
+         "Sec-Fetch-Site": "same-origin",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.240",
+        "method": "GET",
+        "path": "/api/widgets/{i}",
+        "query": "range=5m"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 3600,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "OwnScripts/test_off_counts_them_with_every_other_request#1",
+   "config": {
+    "mode": "enforce",
+    "script_rate_limit": 0
+   },
+   "steps": [
+    {
+     "repeat": 250,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Sec-Fetch-Dest": "empty",
+         "Sec-Fetch-Mode": "cors",
+         "Sec-Fetch-Site": "same-origin",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.243",
+        "method": "GET",
+        "path": "/api/items"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 240,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      },
+      {
+       "times": 1,
+       "each": [
+        {
+         "action": "pass",
+         "hits": [
+          "behavior:request-flood"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [
+          "behavior:request-flood"
+         ],
+         "score": 30
+        }
+       ]
+      },
+      {
+       "times": 9,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 29.984408256
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "OwnScripts/test_past_script_rate_limit_it_is_a_flood#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 1000,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Sec-Fetch-Dest": "empty",
+         "Sec-Fetch-Mode": "cors",
+         "Sec-Fetch-Site": "same-origin",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.241",
+        "method": "GET",
+        "path": "/api/items"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 960,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      },
+      {
+       "times": 1,
+       "each": [
+        {
+         "action": "pass",
+         "hits": [
+          "behavior:request-flood"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [
+          "behavior:request-flood"
+         ],
+         "score": 30
+        }
+       ]
+      },
+      {
+       "times": 39,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 29.932494279
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "OwnScripts/test_past_script_rate_limit_it_is_a_flood#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 250,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Sec-Fetch-Dest": "document",
+         "Sec-Fetch-Mode": "cors",
+         "Sec-Fetch-Site": "same-origin",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.242",
+        "method": "GET",
+        "path": "/api/items"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 240,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      },
+      {
+       "times": 1,
+       "each": [
+        {
+         "action": "pass",
+         "hits": [
+          "behavior:request-flood"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [
+          "behavior:request-flood"
+         ],
+         "score": 30
+        }
+       ]
+      },
+      {
+       "times": 9,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 29.984408256
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "ParameterGuessing/test_a_name_stays_known_for_a_week_after_the_site_last_sent_it#1",
    "config": {
     "mode": "enforce"
@@ -123084,7 +123408,7 @@
        ]
       },
       {
-       "times": 27,
+       "times": 28,
        "each": [
         {
          "action": "pass",
@@ -123101,40 +123425,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 38.771592677
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": [],
-         "score": 0
-        },
-        null
-       ]
-      },
-      {
-       "times": 1,
-       "each": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ]
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": []
-        },
-        null
-       ],
-       "last": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ],
-         "score": 40
+         "score": 38.726827839
         },
         null,
         {
@@ -123166,7 +123457,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 39.95381687
+         "score": 38.682114686
         },
         null,
         {
@@ -123198,7 +123489,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 20.681392589
+         "score": 20.023118257
         },
         null,
         {
@@ -123247,7 +123538,7 @@
        ]
       },
       {
-       "times": 27,
+       "times": 28,
        "each": [
         {
          "action": "pass",
@@ -123264,40 +123555,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 38.771592677
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": [],
-         "score": 20.046263237
-        },
-        null
-       ]
-      },
-      {
-       "times": 1,
-       "each": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ]
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": []
-        },
-        null
-       ],
-       "last": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ],
-         "score": 40
+         "score": 38.726827839
         },
         null,
         {
@@ -123329,7 +123587,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 39.95381687
+         "score": 38.682114686
         },
         null,
         {
@@ -123361,7 +123619,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 20.681392589
+         "score": 20.023118257
         },
         null,
         {
@@ -123410,7 +123668,7 @@
        ]
       },
       {
-       "times": 27,
+       "times": 28,
        "each": [
         {
          "action": "pass",
@@ -123427,40 +123685,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 38.771592677
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": [],
-         "score": 20.046263237
-        },
-        null
-       ]
-      },
-      {
-       "times": 1,
-       "each": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ]
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": []
-        },
-        null
-       ],
-       "last": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ],
-         "score": 40
+         "score": 38.726827839
         },
         null,
         {
@@ -123492,7 +123717,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 39.95381687
+         "score": 38.682114686
         },
         null,
         {
@@ -123524,7 +123749,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 20.681392589
+         "score": 20.023118257
         },
         null,
         {
@@ -123573,7 +123798,7 @@
        ]
       },
       {
-       "times": 27,
+       "times": 28,
        "each": [
         {
          "action": "pass",
@@ -123590,40 +123815,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 38.771592677
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": [],
-         "score": 20.046263237
-        },
-        null
-       ]
-      },
-      {
-       "times": 1,
-       "each": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ]
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": []
-        },
-        null
-       ],
-       "last": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ],
-         "score": 40
+         "score": 38.726827839
         },
         null,
         {
@@ -123655,7 +123847,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 39.95381687
+         "score": 38.682114686
         },
         null,
         {
@@ -123687,7 +123879,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 20.681392589
+         "score": 20.023118257
         },
         null,
         {
@@ -123736,7 +123928,7 @@
        ]
       },
       {
-       "times": 27,
+       "times": 28,
        "each": [
         {
          "action": "pass",
@@ -123753,40 +123945,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 38.771592677
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": [],
-         "score": 20.046263237
-        },
-        null
-       ]
-      },
-      {
-       "times": 1,
-       "each": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ]
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": []
-        },
-        null
-       ],
-       "last": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ],
-         "score": 40
+         "score": 38.726827839
         },
         null,
         {
@@ -123818,7 +123977,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 39.95381687
+         "score": 38.682114686
         },
         null,
         {
@@ -123850,7 +124009,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 20.681392589
+         "score": 20.023118257
         },
         null,
         {
@@ -123899,7 +124058,7 @@
        ]
       },
       {
-       "times": 27,
+       "times": 28,
        "each": [
         {
          "action": "pass",
@@ -123916,40 +124075,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 38.771592677
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": [],
-         "score": 20.046263237
-        },
-        null
-       ]
-      },
-      {
-       "times": 1,
-       "each": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ]
-        },
-        null,
-        {
-         "action": "pass",
-         "hits": []
-        },
-        null
-       ],
-       "last": [
-        {
-         "action": "pass",
-         "hits": [
-          "behavior:metronomic-cadence"
-         ],
-         "score": 40
+         "score": 38.726827839
         },
         null,
         {
@@ -123981,7 +124107,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 39.95381687
+         "score": 38.682114686
         },
         null,
         {
@@ -124013,7 +124139,7 @@
         {
          "action": "pass",
          "hits": [],
-         "score": 20.681392589
+         "score": 20.023118257
         },
         null,
         {

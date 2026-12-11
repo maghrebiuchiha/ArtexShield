@@ -42,6 +42,8 @@ final class Track
     public array $indN = [0, 0];           // induced requests in it (embedded by the site's own pages, the rest),
     public array $indMiss = [0, 0];        // those answered 404 or refused for a hard signal,
     public int $indLast = 0;               // and the kind of the last one, for observe()
+    public float $scriptAt = 0.0;          // when this rate_window of the site's own scripts' requests began (0: none),
+    public int $scriptN = 0;               // and how many came in it
 
     public function __construct(float $now)
     {
@@ -79,7 +81,7 @@ final class Track
             'f' => $this->soft, 'k' => $this->strikes, 'ku' => $this->strikesUntil,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
             'fs' => $this->first, 'ia' => $this->indAt, 'in' => $this->indN, 'im' => $this->indMiss,
-            'il' => $this->indLast];
+            'il' => $this->indLast, 'sa' => $this->scriptAt, 'sn' => $this->scriptN];
     }
 
     public static function fromArray(array $a): self
@@ -117,6 +119,8 @@ final class Track
         $t->indN = array_map('intval', $a['in'] ?? [0, 0]);
         $t->indMiss = array_map('intval', $a['im'] ?? [0, 0]);
         $t->indLast = (int) ($a['il'] ?? 0);
+        $t->scriptAt = (float) ($a['sa'] ?? 0.0);                  // absent from tracks saved before it
+        $t->scriptN = (int) ($a['sn'] ?? 0);
         return $t;
     }
 }

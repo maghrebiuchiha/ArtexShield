@@ -118,6 +118,13 @@ class Config:
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
     rate_window: float = 60.0
+    # Requests the site's own scripts make (Sec-Fetch-Site: same-origin,
+    # Sec-Fetch-Mode: cors or same-origin, Sec-Fetch-Dest: empty): a page of
+    # widgets refreshing every few seconds sends more than a person browsing.
+    # They are counted apart, against this many per rate_window, and left out
+    # of the cadence sensor (polling is even by design). 0 counts them with
+    # every other request.
+    script_rate_limit: int = 960
     cadence_samples: int = 30        # evenly spaced requests = machine pacing
     cadence_min_mean: float = 0.15   # faster than this is the flood sensor's job
     cadence_max_mean: float = 2.0
@@ -335,7 +342,7 @@ class Config:
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
                             ("max_blocks", 1), ("max_strike_memory", 1), ("v6_escalate_after", 0),
-                            ("slow_enum_budget", 0), ("induced_budget", 0),
+                            ("slow_enum_budget", 0), ("induced_budget", 0), ("script_rate_limit", 0),
                             ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
@@ -460,7 +467,7 @@ class _Track:
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
-                 "ind_n", "ind_miss", "ind_last")
+                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -496,6 +503,8 @@ class _Track:
         self.ind_n = [0, 0]              # induced requests in it (embedded by the site's own pages, the rest),
         self.ind_miss = [0, 0]           # those answered 404 or refused for a hard signal,
         self.ind_last = 0                # and the kind of the last one, for observe()
+        self.script_at = 0.0             # when this rate_window of the site's own scripts' requests began (0: none),
+        self.script_n = 0                # and how many came in it
 
     @property
     def score(self) -> float:
@@ -513,6 +522,14 @@ class _Campaign:
         self.created = now           # when it was made: of two that merge, the older keeps its name
         self.linked = now            # its last link: it is kept until campaign_window after
         self.members: List[str] = []
+
+
+def _own_script(h: Dict[str, str]) -> bool:
+    """A request the site's own script made, as the browser says: fetch or
+    XHR from one of its pages."""
+    return (h.get("sec-fetch-site", "").strip().lower() == "same-origin"
+            and h.get("sec-fetch-mode", "").strip().lower() in ("cors", "same-origin")
+            and h.get("sec-fetch-dest", "").strip().lower() == "empty")
 
 
 def _relayed(lured: List[_Hit]) -> bool:
@@ -800,12 +817,14 @@ class Shield:
             # trying methods.
             if verb and verb not in ("GET", "HEAD") and cfg.method_matrix_threshold:
                 self._matrix_record(t, npath, now, True)
-            hits += self._radar(t, now, seen)
+            script = bool(cfg.script_rate_limit) and _own_script(h)
+            hits += self._radar(t, now, seen, script)
             hits += self._client_hits(t, now, checked)
             hits += self._param_hits(t, path, npath, query, h, now)
             hits += self._git_hits(t, npath, now)
             hits += self._probe_hits(t, method, npath, hits, now)
-            _push(t.times, now, self._history)
+            if not script:
+                _push(t.times, now, self._history)
 
             # A throttled client that keeps coming inside Retry-After is not backing off.
             # Only if it was told: in monitor mode nobody sent it a Retry-After.
@@ -1404,11 +1423,21 @@ class Shield:
                 hits.append(("tls:denylisted-fingerprint", 40.0, True))
         return hits
 
-    def _radar(self, t: _Track, now: float, seen: List[_Hit]) -> List[_Hit]:
+    def _radar(self, t: _Track, now: float, seen: List[_Hit], script: bool = False) -> List[_Hit]:
         """What counts against this client now: the request's own signals, with
-        soft ones limited to once per half-life, plus volume and cadence."""
+        soft ones limited to once per half-life, plus volume and cadence. A
+        request the site's own script made counts against script_rate_limit
+        instead, in a window of its own."""
         cfg = self.cfg
         hits = [hit for hit in seen if not hit[2] or self._soft_due(t, hit[0], now)]
+        if script:
+            if not t.script_at or now - t.script_at > cfg.rate_window:
+                t.script_at, t.script_n = now, 0
+            t.script_n += 1
+            if t.script_n > cfg.script_rate_limit:
+                hits.append(("behavior:request-flood", 30.0, False))
+                t.script_at, t.script_n = now, 0
+            return hits
 
         # Volume.
         recent = [x for x in t.times if now - x <= cfg.rate_window]

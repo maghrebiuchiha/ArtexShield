@@ -26,6 +26,10 @@ const DEFAULTS = {
   enumWindow: 60,
   rateLimit: 240,
   rateWindow: 60,
+  // Requests the site's own scripts make (Sec-Fetch-Site: same-origin, Mode
+  // cors or same-origin, Dest empty), counted apart against this many per
+  // rateWindow and left out of the cadence sensor. 0 counts them with the rest.
+  scriptRateLimit: 960,
   cadenceSamples: 30,
   cadenceMinMean: 0.15,
   cadenceMaxMean: 2.0,
@@ -185,6 +189,7 @@ function makeConfig(options = {}) {
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
     ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0], ["inducedBudget", 0],
+    ["scriptRateLimit", 0],
     ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }

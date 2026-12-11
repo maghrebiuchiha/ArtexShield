@@ -151,6 +151,14 @@ final class Shield
 
     // ---- before the site runs ---------------------------------------------------
     /** Decide on one request. $headers: name => value; $body: the start of the body, read only for honeytokens. */
+    /** A request the site's own script made, as the browser says: fetch or XHR from one of its pages. */
+    private static function ownScript(array $h): bool
+    {
+        $get = static fn (string $name): string => Py::lower(Py::strip($h[$name] ?? ''));
+        return $get('sec-fetch-site') === 'same-origin' && in_array($get('sec-fetch-mode'), ['cors', 'same-origin'], true)
+            && $get('sec-fetch-dest') === 'empty';
+    }
+
     /** Whether the tripwire token these hits found was given to another client and came in the query or the path. */
     private static function relayed(array $lured): bool
     {
@@ -330,11 +338,14 @@ final class Shield
         if ($verb !== '' && $verb !== 'GET' && $verb !== 'HEAD' && $cfg['method_matrix_threshold']) {
             $this->matrixRecord($t, $npath, $now, true);
         }
-        $hits = array_merge($hits, $this->radar($t, $now, $seen), $this->clientHits($t, $now, $checked));
+        $script = $cfg['script_rate_limit'] && self::ownScript($h);
+        $hits = array_merge($hits, $this->radar($t, $now, $seen, $script), $this->clientHits($t, $now, $checked));
         $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
         $hits = array_merge($hits, $this->gitHits($t, $npath, $now));
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
-        Track::push($t->times, $now, $this->history);
+        if (!$script) {
+            Track::push($t->times, $now, $this->history);
+        }
         if ($enforce && $t->throttledUntil > $now) {
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
         }
@@ -1196,10 +1207,23 @@ final class Shield
         return $hits;
     }
 
-    private function radar(Track $t, float $now, array $seen): array
+    private function radar(Track $t, float $now, array $seen, bool $script = false): array
     {
         $cfg = $this->cfg;
         $hits = array_values(array_filter($seen, fn (array $x): bool => !$x[2] || $this->softDue($t, $x[0], $now)));
+        if ($script) {                              // the site's own script: counted apart, against script_rate_limit
+            if (!$t->scriptAt || $now - $t->scriptAt > $cfg['rate_window']) {
+                $t->scriptAt = $now;
+                $t->scriptN = 0;
+            }
+            $t->scriptN++;
+            if ($t->scriptN > $cfg['script_rate_limit']) {
+                $hits[] = ['behavior:request-flood', 30.0, false];
+                $t->scriptAt = $now;
+                $t->scriptN = 0;
+            }
+            return $hits;
+        }
         $recent = 0;
         foreach ($t->times as $x) {
             if ($now - $x <= $cfg['rate_window']) {

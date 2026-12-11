@@ -28,6 +28,7 @@ final class Config
         'enum_window' => 60.0,
         'rate_limit' => 240,
         'rate_window' => 60.0,
+        'script_rate_limit' => 960,      // the site's own scripts' requests per rate_window, counted apart; 0: with the rest
         'cadence_samples' => 30,
         'cadence_min_mean' => 0.15,
         'cadence_max_mean' => 2.0,
@@ -168,7 +169,8 @@ final class Config
         'strike_memory', 'git_dumper_window', 'campaign_window', 'induced_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
-        'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory', 'induced_budget'];
+        'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory', 'induced_budget',
+        'script_rate_limit'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -196,6 +198,7 @@ final class Config
         foreach (['rate_limit' => 1, 'cadence_samples' => 2, 'enum_404_threshold' => 1, 'max_tracks' => 1, 'max_blocks' => 1,
                      'max_strike_memory' => 1,
                      'v6_escalate_after' => 0, 'slow_enum_budget' => 0, 'wordlist_threshold' => 0, 'induced_budget' => 0,
+                     'script_rate_limit' => 0,
                      'method_matrix_threshold' => 0, 'param_guess_threshold' => 0] as $name => $least) {
             if ($c[$name] < $least) {
                 throw new \InvalidArgumentException("$name must be at least $least");
