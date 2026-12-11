@@ -12,7 +12,7 @@ On every request, the plugin decides as soon as it is loaded, before themes and 
 
 - **Stopped requests.** A stopped request gets a 403 (blocked or refused) or a 429 with `Retry-After`, and WordPress never handles it. The plain-text body names a reference that is also logged.
 - **Feedback from WordPress.** At shutdown, the status and `Content-Type` WordPress answered with go back to the shield. That is how 404s count as guessing, and how the client check knows who loaded pages.
-- **Decoys.** The plugin plants them itself:
+- **Decoys.** The plugin plants them itself once you tick "Decoys" (and "Honeytokens") in its settings; a new install plants none:
   - canary paths in `robots.txt`, a hidden link and a dead JS constant in the footer;
   - a decoy debug build in `robots.txt`, an HTML comment and the same script: fetching it blocks at once;
   - with honeytokens on, a fake staging login in an HTML comment and a fake API key in a script;
@@ -80,7 +80,7 @@ auto_prepend_file = /opt/artex-shield/examples/prepend.php
 | Variable | Setting |
 | --- | --- |
 | `ARTEX_SHIELD_MODE` | `monitor` (the default) or `enforce` |
-| `ARTEX_SHIELD_SECRET` | a long random string you keep; it decides the canaries, the decoy debug build, the fake credentials and the client check's key |
+| `ARTEX_SHIELD_SECRET` | a long random string you keep, 16 bytes or more (a shorter one turns the decoys off, and the PHP log says so); it decides the canaries, the decoy debug build, the fake credentials and the client check's key |
 | `ARTEX_SHIELD_TRUSTED_PROXIES`, `ARTEX_SHIELD_ALLOW_CIDRS`, `ARTEX_SHIELD_EXEMPT_PATHS` | lists, separated by commas or spaces |
 | `ARTEX_SHIELD_CLIENT_CHECK` | `1` to turn on the client check |
 | `ARTEX_SHIELD_LURES` | `1` to turn on lure credentials (with the secret): it then serves the fake config file |

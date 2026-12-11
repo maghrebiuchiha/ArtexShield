@@ -9,7 +9,11 @@
 const http = require("http");
 const { Shield, handler, upgradeGuard, makeCanaries, robotsTxtBlock, htmlTrap } = require("../lib");
 
-const secret = process.env.ARTEX_SECRET || "change-me-to-a-long-random-secret";
+// Your own long random string: it decides the decoys, so one copied from here would let anyone work them out.
+const secret = process.env.ARTEX_SECRET || "";
+if (Buffer.byteLength(secret) < 16) {
+  throw new Error("set ARTEX_SECRET to a long random string you keep (16 bytes or more): it decides the decoys");
+}
 const canaries = makeCanaries(secret);
 const shield = new Shield({
   mode: process.env.ARTEX_MODE || "monitor",     // log only; "enforce" once the logs show no visitor you would stop

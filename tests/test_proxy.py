@@ -1477,12 +1477,33 @@ class Configuration(unittest.TestCase):
             with self.assertRaises(ValueError, msg=name):
                 Settings(**base, **{name: -1})
 
+    def test_short_decoy_secrets_are_refused(self):
+        for name in ("CANARY", "HONEYTOKEN", "LURE"):
+            with self.assertRaises(ValueError, msg=name):
+                load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", f"ARTEX_SHIELD_{name}_SECRET": "your-secret"})
+
+    def test_check_config_prints_no_secret(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123456789",
+               "ARTEX_SHIELD_EVENT_CHAIN": "1", "ARTEX_SHIELD_EVENT_CHAIN_SECRET": "chain-secret-kept-apart",
+               "ARTEX_SHIELD_CLIENT_CHECK_SECRET": "client-check-secret-0123", "ARTEX_SHIELD_GIT_DECOY_SECRET": "git-secret-01",
+               "ARTEX_SHIELD_HONEYTOKEN_SECRET": "honeytoken-secret-hs", "ARTEX_SHIELD_LURE_SECRET": "lure-secret-ls-0123"}
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), redirect_stdout(out):
+            self.assertEqual(main(["--check-config"]), 0)
+        shown = json.loads(out.getvalue())["shield"]
+        for value in ("tripwire-secret-0123456789", "chain-secret-kept-apart", "client-check-secret-0123", "git-secret-01",
+                      *make_honeytokens("honeytoken-secret-hs"), *lure_tokens(make_lures("lure-secret-ls-0123"))):
+            self.assertNotIn(value, out.getvalue())
+        self.assertEqual((shown["tripwire_secret"], shown["event_chain_secret"]), ("<set>", "<set>"))
+        self.assertTrue(shown["honeytokens"].startswith("<set: "))
+
     def test_environment_variables(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://wordpress:80", "ARTEX_SHIELD_LISTEN": "8081",
                "ARTEX_SHIELD_MODE": "enforce", "ARTEX_SHIELD_TRUSTED_PROXIES": "10.0.0.0/8, 172.16.0.0/12",
                "ARTEX_SHIELD_SCORE_INDUCED": "yes", "ARTEX_SHIELD_HALF_LIFE": "300", "ARTEX_SHIELD_RETRY_AFTER": "60",
                "ARTEX_SHIELD_TLS_HEADER": "X-JA4", "ARTEX_SHIELD_READ_TIMEOUT": "5", "ARTEX_SHIELD_ACCESS_LOG": "on",
-               "ARTEX_SHIELD_CANARY_SECRET": "s3cret", "ARTEX_SHIELD_CANARY_COUNT": "2",
+               "ARTEX_SHIELD_CANARY_SECRET": "s3cret-0123456789", "ARTEX_SHIELD_CANARY_COUNT": "2",
                "ARTEX_SHIELD_ENGAGEMENTS": json.dumps([{"reference": "ENG-1", "cidrs": ["198.51.100.0/24"],
                                                         "start": "2026-01-01T00:00:00Z", "end": "2026-02-01T00:00:00Z"}]),
                "HOME": "/root"}
@@ -1496,18 +1517,18 @@ class Configuration(unittest.TestCase):
         self.assertEqual(c.engagements[0].reference, "ENG-1")
 
     def test_honeytokens_from_a_secret(self):
-        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_HONEYTOKEN_SECRET": "hs",
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_HONEYTOKEN_SECRET": "honeytoken-secret-hs",
                                "ARTEX_SHIELD_HONEYTOKEN_COUNT": "3"})
-        self.assertEqual(s.shield.honeytokens, tuple(make_honeytokens("hs", 3)))
+        self.assertEqual(s.shield.honeytokens, tuple(make_honeytokens("honeytoken-secret-hs", 3)))
 
     def test_lures_from_a_secret_and_lure_tokens_as_json(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
         self.assertEqual(load_settings(env=env).shield.lure_tokens, {})          # off unless set
-        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls"))
-        self.assertEqual(s.shield.lure_tokens, lure_tokens(make_lures("ls")))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123"))
+        self.assertEqual(s.shield.lure_tokens, lure_tokens(make_lures("lure-secret-ls-0123")))
         mine = {"api_live_" + "q" * 32: "pricing-page"}
-        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls", ARTEX_SHIELD_LURE_TOKENS=json.dumps(mine)))
-        self.assertEqual(s.shield.lure_tokens, {**lure_tokens(make_lures("ls")), **mine})
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123", ARTEX_SHIELD_LURE_TOKENS=json.dumps(mine)))
+        self.assertEqual(s.shield.lure_tokens, {**lure_tokens(make_lures("lure-secret-ls-0123")), **mine})
         for bad in ("not json", '["api_live_qqqqqqqqqqqq"]'):
             with self.assertRaises(ValueError):
                 load_settings(env=dict(env, ARTEX_SHIELD_LURE_TOKENS=bad))
@@ -1515,8 +1536,8 @@ class Configuration(unittest.TestCase):
     def test_print_decoys(self):
         from contextlib import redirect_stdout
         from io import StringIO
-        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs",
-               "ARTEX_SHIELD_HONEYTOKEN_SECRET": "hs", "ARTEX_SHIELD_CLIENT_CHECK": "on"}
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "canary-secret-cs-0123",
+               "ARTEX_SHIELD_HONEYTOKEN_SECRET": "honeytoken-secret-hs", "ARTEX_SHIELD_CLIENT_CHECK": "on"}
         out = StringIO()
         root = logging.getLogger()
         handlers, level = root.handlers[:], root.level
@@ -1526,7 +1547,7 @@ class Configuration(unittest.TestCase):
         finally:
             root.handlers[:], root.level = handlers, level
         text = out.getvalue()
-        tokens, build = make_honeytokens("hs"), make_debug_build("cs")
+        tokens, build = make_honeytokens("honeytoken-secret-hs"), make_debug_build("canary-secret-cs-0123")
         for snippet in ("Disallow: /api/v1/internal/audit-", tokens.api_keys[0], tokens.passwords[1],
                         '<script src="/_artex/check.js" async></script>', f"Disallow: {build}\n",
                         debug_build_html(build), debug_build_js(build)):
@@ -1534,11 +1555,11 @@ class Configuration(unittest.TestCase):
         self.assertNotIn("Lures", text)                                         # off unless set
         out = StringIO()
         try:
-            with mock.patch.dict(os.environ, dict(env, ARTEX_SHIELD_LURE_SECRET="ls")), redirect_stdout(out):
+            with mock.patch.dict(os.environ, dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123")), redirect_stdout(out):
                 self.assertEqual(main(["--print-decoys"]), 0)
         finally:
             root.handlers[:], root.level = handlers, level
-        lures = make_lures("ls")
+        lures = make_lures("lure-secret-ls-0123")
         for snippet in (lure_html(lures), lure_js(lures), lure_robots(lures), lure_config(lures).rstrip()):
             self.assertIn(snippet, out.getvalue())
         self.assertNotIn("decoy .git/", out.getvalue())
@@ -1593,14 +1614,14 @@ class Configuration(unittest.TestCase):
         s = load_settings(env=dict(env, ARTEX_SHIELD_GIT_DUMPER_WINDOW="3600", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
         self.assertEqual((s.git_dumper_window, s.git_decoy_secret), (3600.0, "gs"))
         self.assertEqual(s.lure_tokens, lure_tokens(make_lures("gs", GIT_DECOY_PLACES)))
-        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
-        self.assertEqual(s.lure_tokens, {**lure_tokens(make_lures("ls")),
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
+        self.assertEqual(s.lure_tokens, {**lure_tokens(make_lures("lure-secret-ls-0123")),
                                          **lure_tokens(make_lures("gs", GIT_DECOY_PLACES))})
 
     def test_the_canary_secret_also_makes_the_decoy_debug_build(self):
-        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs"})
-        self.assertEqual(s.shield.debug_build_paths, [make_debug_build("cs")])
-        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs",
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "canary-secret-cs-0123"})
+        self.assertEqual(s.shield.debug_build_paths, [make_debug_build("canary-secret-cs-0123")])
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "canary-secret-cs-0123",
                                "ARTEX_SHIELD_DEBUG_BUILD_PATHS": "/downloads/mine.zip"})
         self.assertEqual(s.shield.debug_build_paths, ["/downloads/mine.zip"])
 
@@ -1633,7 +1654,7 @@ class Configuration(unittest.TestCase):
     def test_a_toml_file_then_the_environment(self):
         with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
             f.write('[proxy]\nbackend = "http://127.0.0.1:8000"\nlisten = "127.0.0.1:8080"\nidle_timeout = 30\n\n'
-                    '[shield]\nmode = "enforce"\ntrusted_proxies = ["10.0.0.0/8"]\ncanary_secret = "s3cret"\n\n'
+                    '[shield]\nmode = "enforce"\ntrusted_proxies = ["10.0.0.0/8"]\ncanary_secret = "s3cret-0123456789"\n\n'
                     '[[shield.engagements]]\nreference = "ENG-7"\ncidrs = ["198.51.100.0/24"]\n'
                     'start = 2026-03-01T00:00:00Z\nend = 2026-03-15T00:00:00+01:00\n')
         try:

@@ -11,7 +11,11 @@ const {
   clientCheckTag,
 } = require("../lib");
 
-const secret = process.env.ARTEX_SECRET || "change-me-to-a-long-random-secret";
+// Your own long random string: it decides the decoys, so one copied from here would let anyone work them out.
+const secret = process.env.ARTEX_SECRET || "";
+if (Buffer.byteLength(secret) < 16) {
+  throw new Error("set ARTEX_SECRET to a long random string you keep (16 bytes or more): it decides the decoys");
+}
 const canaries = makeCanaries(secret);
 const tokens = makeHoneytokens(secret);
 const shield = new Shield({

@@ -26,8 +26,8 @@ final class Plugin
     public const DEFAULTS = [
         'mode' => 'monitor',            // log only; enforce once the log shows no visitor you would stop
         'secret' => '',                 // made on activation; decides canaries, honeytokens and the check's key
-        'decoys' => true,               // plant canaries (and honeytokens, if on) on the site's pages
-        'honeytokens' => true,
+        'decoys' => false,              // plant canaries (and honeytokens, if on) on the site's pages (off unless turned on)
+        'honeytokens' => false,         // fake credentials in a comment and a script (off unless turned on)
         'lures' => false,               // lure credentials, one set per place planted (off unless turned on)
         'git_dumper' => false,          // two .git/ files a dumper fetches first, within an hour: a hard signal
         'git_decoy' => false,           // answer /.git/ with an inert decoy repository holding lure credentials

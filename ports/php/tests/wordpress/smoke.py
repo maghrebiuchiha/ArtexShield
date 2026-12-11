@@ -57,6 +57,10 @@ def expect(what, ok, detail=""):
         sys.exit(1)
 
 
+PLANTED = ('rel="nofollow" tabindex="-1"', "var __legacyApi", "var __stagingConfig", "TODO(ops): remove before release",
+           "<!-- QA: unstripped debug build of the Windows agent", "var __debugBuild")
+
+
 def no_php_errors(page, where):
     m = re.search(r"<b>(?:Warning|Notice|Deprecated|Fatal error)</b>:.*?(?:<br|$)", page)
     expect(f"no PHP warnings on {where}", m is None, m.group(0) if m else "")
@@ -66,14 +70,10 @@ if PART == "admin":
     status, _, page = fetch("/")
     expect(f"the home page is served in monitor mode ({status})", status == 200, page[:500])
     no_php_errors(page, "the home page")
-    for planted in ('rel="nofollow" tabindex="-1"', "var __legacyApi", "var __stagingConfig",
-                    "TODO(ops): remove before release", "<!-- QA: unstripped debug build of the Windows agent",
-                    "var __debugBuild"):
-        expect(f"planted on the page: {planted}", planted in page)
+    for planted in PLANTED:                                     # deception is off until the admin turns it on
+        expect(f"not planted on a new install: {planted}", planted not in page)
     status, _, robots = fetch("/robots.txt")
-    expect(f"robots.txt names a canary ({status})", status == 200 and "Disallow: /api/v1/internal/audit-" in robots, robots)
-    expect("robots.txt names the decoy debug build",
-           re.search(r"Disallow: /downloads/agent-[0-9.]+-win64-debug-", robots), robots)
+    expect("robots.txt names no canary on a new install", "Disallow: /api/v1/internal/audit-" not in robots, robots)
     status, _, page = fetch("/", headers={"User-Agent": "sqlmap/1.8.4#stable"})
     expect(f"monitor mode lets a scanner through ({status})", status == 200)
 
@@ -122,6 +122,12 @@ if PART == "admin":
 elif PART == "visitor":
     status, _, page = fetch("/")
     expect(f"the home page is served in enforce mode ({status})", status == 200, page[:500])
+    for planted in PLANTED:                                     # turned on with the settings above
+        expect(f"planted on the page: {planted}", planted in page)
+    status, _, robots = fetch("/robots.txt")
+    expect(f"robots.txt names a canary ({status})", status == 200 and "Disallow: /api/v1/internal/audit-" in robots, robots)
+    expect("robots.txt names the decoy debug build",
+           re.search(r"Disallow: /downloads/agent-[0-9.]+-win64-debug-", robots), robots)
     status, _, page = fetch("/no-such-page/")
     expect(f"WordPress's own 404 comes back ({status})", status == 404)
     status, _, body = fetch("/", headers={"User-Agent": "sqlmap/1.8.4#stable"})

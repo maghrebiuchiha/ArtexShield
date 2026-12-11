@@ -179,6 +179,10 @@ def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytok
     unknown = set(kw) - _SHIELD_KEYS - {"engagements"} - set(_DERIVED)
     if unknown:
         raise ValueError(f"unknown [shield] settings: {sorted(unknown)}")
+    for name in ("canary_secret", "honeytoken_secret", "lure_secret"):
+        value = kw.get(name)
+        if value is not None and str(value) and len(str(value).encode()) < 16:
+            raise ValueError(f"{name} must be at least 16 bytes: the decoys made from a short one can be worked out")
     secret = kw.pop("canary_secret", None)
     count = int(kw.pop("canary_count", 3))
     if secret and "canary_paths" not in kw:
@@ -1225,6 +1229,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         shown["shield"] = {f.name: getattr(settings.shield, f.name) for f in fields(Config)
                            if f.name not in ("on_event", "engagements")}
         shown["shield"]["engagements"] = [e.reference for e in settings.shield.engagements]
+        # Secrets, and the values planted from them, are said to be set, never printed: this output ends up in
+        # terminals, CI logs and bug reports.
+        for name, value in shown["shield"].items():
+            if value and (name.endswith("_secret") or name in ("honeytokens", "lure_tokens")):
+                shown["shield"][name] = f"<set: {len(value)}>" if name in ("honeytokens", "lure_tokens") else "<set>"
         print(json.dumps(shown, indent=2, default=str))
         return 0
     if args.print_decoys:

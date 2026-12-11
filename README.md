@@ -44,7 +44,7 @@ pip install .                                             # from a copy of this 
 ```python
 from artex_shield import Config, Shield, ShieldASGI, ShieldWSGI, make_canaries
 
-shield = Shield(Config(mode="monitor", canary_paths=make_canaries("your-secret")))
+shield = Shield(Config(mode="monitor", canary_paths=make_canaries("a-long-random-string-you-keep")))
 app.wsgi_app = ShieldWSGI(app.wsgi_app, shield)               # Flask
 # application = ShieldWSGI(get_wsgi_application(), shield)   # Django, in wsgi.py
 # app.add_middleware(ShieldASGI, shield=shield)               # FastAPI, Starlette
@@ -58,7 +58,7 @@ Events go to the `artex_shield` logger. See "Quick start".
 cd ports/php && zip -r artex-shield.zip artex-shield
 ```
 
-Upload `artex-shield.zip` under Plugins → Add New Plugin → Upload Plugin, and activate it. It makes a secret, plants the decoys and starts in monitor mode. Settings → ARTEX Shield sets trusted proxies, lists events and blocks, and switches to Enforce. See [ports/php/README.md](ports/php/README.md).
+Upload `artex-shield.zip` under Plugins → Add New Plugin → Upload Plugin, and activate it. It makes a secret and starts in monitor mode, with every decoy off. Settings → ARTEX Shield sets trusted proxies, turns on the decoys (canaries and honeytokens) and the rest, lists events and blocks, and switches to Enforce. See [ports/php/README.md](ports/php/README.md).
 
 **A Node app** (Node 20 or newer)
 
@@ -68,7 +68,7 @@ npm install /path/to/ArtexShield/ports/node
 
 ```js
 const { Shield, artexShield, makeCanaries } = require("artex-shield");
-app.use(artexShield(new Shield({ mode: "monitor", canaryPaths: makeCanaries("your-secret") })));   // before other middleware
+app.use(artexShield(new Shield({ mode: "monitor", canaryPaths: makeCanaries("a-long-random-string-you-keep") })));   // before other middleware
 ```
 
 Events go to stderr. For plain `http` servers and the decoys, see [ports/node/README.md](ports/node/README.md).
@@ -86,7 +86,7 @@ Set `ARTEX_SHIELD_SECRET` in PHP's environment, and restart PHP-FPM. Events go t
 **A static site** (Docker, from a copy of this repository)
 
 ```bash
-docker run -d -p 80:8080 -e ARTEX_SHIELD_CANARY_SECRET='your-secret' \
+docker run -d -p 80:8080 -e ARTEX_SHIELD_CANARY_SECRET='a-long-random-string-you-keep' \
   -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
   -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
   -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \
@@ -107,7 +107,7 @@ http {
     lua_shared_dict artex_shield        64m;
     lua_shared_dict artex_shield_blocks 16m;
     lua_package_path "/opt/artex-shield/lib/?.lua;;";
-    init_by_lua_block { require("resty.artex_shield").configure({mode = "monitor", canary_secret = "your-secret"}) }
+    init_by_lua_block { require("resty.artex_shield").configure({mode = "monitor", canary_secret = "a-long-random-string-you-keep"}) }
 
     server {
         access_by_lua_block { require("resty.artex_shield").access() }
@@ -360,7 +360,9 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `max_buffered_bytes` | 268435456 | Request bodies held at once, in memory and in temporary files together; a body that would go over is answered 503. `0` for no limit |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). `event_chain` (and `event_chain_secret`) make the event log tamper-evident (see "Evidence and abuse reports"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+`artex-shield-proxy --check-config` prints the settings in effect, with every secret, and the values planted from them, shown as `<set>`.
+
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep, each 16 bytes or more (a shorter one is refused at start-up, since the decoys made from it could be worked out): `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). `event_chain` (and `event_chain_secret`) make the event log tamper-evident (see "Evidence and abuse reports"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
@@ -413,7 +415,7 @@ Settings are the ones above in camelCase (`throttleScore`, `trustedProxies`, `cl
 
 `ports/php/artex-shield` is a WordPress plugin, with a dependency-free PHP port of the shield inside it, for PHP 8.1 or newer. CI holds it to the same cases, `spec/vectors.json`, and runs it on real WordPress 7.
 
-Activate it, and it checks each request as soon as it loads, before themes and most plugins run. It plants the decoys on your pages itself. It keeps scores and blocks in the object cache when that is persistent, otherwise in files, so every PHP worker sees the same ones. Settings → ARTEX Shield sets the mode, the secret, trusted proxies, the allowlist and exempt paths, and lists blocks and recent events. See [ports/php/README.md](ports/php/README.md).
+Activate it, and it checks each request as soon as it loads, before themes and most plugins run. It plants the decoys on your pages itself once you turn them on (Settings → ARTEX Shield → Decoys and Honeytokens; off on a new install, like every deception feature). It keeps scores and blocks in the object cache when that is persistent, otherwise in files, so every PHP worker sees the same ones. Settings → ARTEX Shield sets the mode, the secret, trusted proxies, the allowlist and exempt paths, and lists blocks and recent events. See [ports/php/README.md](ports/php/README.md).
 
 Any other PHP site runs the same shield before every script through PHP's `auto_prepend_file`, with `ports/php/examples/prepend.php`. The site's code does not change, and scores and blocks are kept in files every PHP worker shares. CI runs it in front of a stand-in site under PHP's built-in server.
 
