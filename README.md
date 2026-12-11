@@ -731,7 +731,8 @@ To see who does, use either or both of these:
   - It logs every HTTP request whose `Host` (or absolute target) is one of the names.
   - Every HTTP request gets `204 No Content` and nothing else, and anything that is not HTTP is closed.
   - It never connects anywhere, never passes a request on and serves no content.
-  - It reads at most 16 KB of request head, gives each connection 10 seconds, and handles up to 256 connections at once (`--max-connections`).
+  - It reads at most 16 KB of request head, gives each connection 10 seconds for its handshake and the whole head (not 10 seconds a read, so a client sending a byte now and then is cut off too), and handles up to 256 connections at once (`--max-connections`).
+  - It logs one event a minute for each address, name and way (`http`, `https`, `tls`); the next one says how many came in between (`repeats`). A client calling a name in a loop costs a line a minute.
   - For HTTPS, add `--tls-listen 0.0.0.0:8443 --tls-cert cert.pem --tls-key key.pem`. With any certificate, even a self-signed one, the name a client asks for in its handshake is logged (`callback:tls`) when it then refuses the certificate. With a certificate the client trusts (a wildcard for `*.cb.example.com`), the request is logged too (`callback:https`, with its `sni`).
 - **A DNS query log**: if you run the domain's authoritative DNS server, log its queries and read the log with `artex-shield callbacks read` (a file, `-` for standard input, or `--follow` to keep reading a file as it grows and rotates). This also sees clients that only look a name up. Turning the log on:
   - CoreDNS: the `log` plugin in the zone's server block.
