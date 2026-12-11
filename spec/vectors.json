@@ -51272,6 +51272,50 @@
       ],
       "score": 100
      }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
     }
    ]
   },
@@ -54044,6 +54088,1004 @@
       ],
       "score": 0
      }
+    },
+    {
+     "at": 21.200005054473877,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 21.400005102157593,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Csvg%20onload=alert(1)%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 21.60000514984131,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/view",
+      "query": "file=..%2f..%2f..%2fetc%2fpasswd",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 21.800005197525024,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/ping",
+      "query": "host=x%3Bcat%20%2Fetc%2Fshadow",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:cmdi",
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 22.00000524520874,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 22.200005292892456,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 22.400005340576172,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 22.600005388259888,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 22.800005435943604,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Csvg%20onload=alert(1)%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 23.00000548362732,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/view",
+      "query": "file=..%2f..%2f..%2fetc%2fpasswd",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 23.200005531311035,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/ping",
+      "query": "host=x%3Bcat%20%2Fetc%2Fshadow",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:cmdi",
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 23.40000557899475,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 23.600005626678467,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 23.800005674362183,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 24.0000057220459,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 24.200005769729614,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Csvg%20onload=alert(1)%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 24.40000581741333,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/view",
+      "query": "file=..%2f..%2f..%2fetc%2fpasswd",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 24.600005865097046,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/ping",
+      "query": "host=x%3Bcat%20%2Fetc%2Fshadow",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:cmdi",
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 24.80000591278076,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 25.000005960464478,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 25.200006008148193,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 25.200006008148193,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "sqlmap/1.9",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 25.40000605583191,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 25.600006103515625,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Csvg%20onload=alert(1)%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 25.80000615119934,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/view",
+      "query": "file=..%2f..%2f..%2fetc%2fpasswd",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 26.000006198883057,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/ping",
+      "query": "host=x%3Bcat%20%2Fetc%2Fshadow",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:cmdi",
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 26.200006246566772,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 26.40000629425049,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 26.600006341934204,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 26.80000638961792,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 27.000006437301636,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Csvg%20onload=alert(1)%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 27.20000648498535,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/view",
+      "query": "file=..%2f..%2f..%2fetc%2fpasswd",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 27.400006532669067,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/ping",
+      "query": "host=x%3Bcat%20%2Fetc%2Fshadow",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:cmdi",
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 27.600006580352783,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 27.8000066280365,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 28.000006675720215,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 28.20000672340393,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 28.400006771087646,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Csvg%20onload=alert(1)%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 28.600006818771362,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/view",
+      "query": "file=..%2f..%2f..%2fetc%2fpasswd",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 28.800006866455078,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/ping",
+      "query": "host=x%3Bcat%20%2Fetc%2Fshadow",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:cmdi",
+       "payload:traversal"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 29.000006914138794,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 29.20000696182251,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.git/config",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 29.400007009506226,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 29.400007009506226,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "sqlmap/1.9",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 0
+     }
     }
    ]
   },
@@ -54838,6 +55880,384 @@
        "ACCEPT": "text/html",
        "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
        "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": []
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 5,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_canary_loaded_by_another_page_does_not_block_the_visitor#6",
+   "config": {
+    "mode": "enforce",
+    "canary_paths": [
+     "/api/v1/internal/audit-d32696229c",
+     "/admin/legacy-a3aff7e112/export",
+     "/api/v2/debug/session-8dcdda4f49"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": []
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 2,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 2,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 3,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 3,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 4,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 4,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 5,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "query": "page=2&id=5",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 5,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_canary_loaded_by_another_page_does_not_block_the_visitor#7",
+   "config": {
+    "mode": "enforce",
+    "canary_paths": [
+     "/api/v1/internal/audit-d32696229c",
+     "/admin/legacy-a3aff7e112/export",
+     "/api/v2/debug/session-8dcdda4f49"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
       }
      },
      "expect": {
@@ -57889,6 +59309,1102 @@
    ]
   },
   {
+   "id": "InducedRequests/test_nothing_another_page_forces_is_held_against_the_visitor#6",
+   "config": {
+    "mode": "enforce",
+    "canary_paths": [
+     "/api/v1/internal/audit-d32696229c",
+     "/admin/legacy-a3aff7e112/export",
+     "/api/v2/debug/session-8dcdda4f49"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0.009999990463256836,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/admin/legacy-a3aff7e112/export",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.019999980926513672,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.029999971389770508,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Cscript%3Ealert(1)%3C/script%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.039999961853027344,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.04999995231628418,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/db-backup.sql",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.04999995231628418,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/db-backup.sql",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.059999942779541016,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.059999942779541016,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/admin",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.06999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/wp-login.php",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.06999993324279785,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/wp-login.php",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.07999992370605469,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/phpmyadmin/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.07999992370605469,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/phpmyadmin/",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.08999991416931152,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/console",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.08999991416931152,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/console",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.09999990463256836,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/actuator/env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.09999990463256836,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/actuator/env",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "repeat": 60,
+     "at": 0.1099998950958252,
+     "dt": [
+      0.009999990463256836,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "ACCEPT": "text/html",
+         "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+         "HOST": "shop.example",
+         "ORIGIN": "http://forum.example",
+         "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/junk-{i}"
+       }
+      },
+      {
+       "observe": {
+        "content_type": "text/plain",
+        "induced": true,
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/junk-{i}",
+        "status": 404
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 600,
+     "at": 0.7099993228912354,
+     "dt": [
+      0.009999990463256836,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "ACCEPT": "text/html",
+         "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+         "HOST": "shop.example",
+         "ORIGIN": "http://forum.example",
+         "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/"
+       }
+      },
+      {
+       "observe": {
+        "content_type": "text/plain",
+        "induced": true,
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/",
+        "status": 200
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 600,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "at": 6.69999361038208,
+     "expect_blocklist": []
+    },
+    {
+     "at": 7.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 7.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 8.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 9.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 9.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 10.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 11.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_nothing_another_page_forces_is_held_against_the_visitor#7",
+   "config": {
+    "mode": "enforce",
+    "canary_paths": [
+     "/api/v1/internal/audit-d32696229c",
+     "/admin/legacy-a3aff7e112/export",
+     "/api/v2/debug/session-8dcdda4f49"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0.009999990463256836,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/admin/legacy-a3aff7e112/export",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:canary-path"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.019999980926513672,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:sensitive-file-probe"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.029999971389770508,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%3Cscript%3Ealert(1)%3C/script%3E",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.039999961853027344,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.04999995231628418,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/db-backup.sql",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.04999995231628418,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/db-backup.sql",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.059999942779541016,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/admin",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.059999942779541016,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/admin",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.06999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/wp-login.php",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.06999993324279785,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/wp-login.php",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.07999992370605469,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/phpmyadmin/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.07999992370605469,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/phpmyadmin/",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.08999991416931152,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/console",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.08999991416931152,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/console",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 0.09999990463256836,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/actuator/env",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.09999990463256836,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/actuator/env",
+      "status": 404,
+      "induced": true,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "repeat": 60,
+     "at": 0.1099998950958252,
+     "dt": [
+      0.009999990463256836,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "ACCEPT": "text/html",
+         "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+         "HOST": "shop.example",
+         "ORIGIN": "null",
+         "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/junk-{i}"
+       }
+      },
+      {
+       "observe": {
+        "content_type": "text/plain",
+        "induced": true,
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/junk-{i}",
+        "status": 404
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 600,
+     "at": 0.7099993228912354,
+     "dt": [
+      0.009999990463256836,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "ACCEPT": "text/html",
+         "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+         "HOST": "shop.example",
+         "ORIGIN": "null",
+         "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/"
+       }
+      },
+      {
+       "observe": {
+        "content_type": "text/plain",
+        "induced": true,
+        "ip": "192.0.2.200",
+        "method": "GET",
+        "path": "/",
+        "status": 200
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 600,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "at": 6.69999361038208,
+     "expect_blocklist": []
+    },
+    {
+     "at": 7.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 7.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 8.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 8.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 9.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 9.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 10.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 10.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    },
+    {
+     "at": 11.69999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 11.69999361038208,
+     "observe": {
+      "ip": "192.0.2.200",
+      "path": "/products",
+      "status": 200,
+      "content_type": "text/plain",
+      "method": "GET"
+     }
+    }
+   ]
+  },
+  {
    "id": "InducedRequests/test_referer_carrying_a_callback_marker_does_not_block_the_visitor#1",
    "config": {
     "mode": "enforce"
@@ -58426,6 +60942,95 @@
        "HOST": "shop.example",
        "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
        "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://shop.example",
+       "REFERER": "http://shop.example/login"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/api/v1/internal/audit-d32696229c",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://shop.example",
+       "REFERER": "http://shop.example/login"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "behavior:ignored-retry-after",
+       "decoy:canary-path"
+      ],
+      "score": 155
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "192.0.2.200"
+     ]
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_the_visitors_own_requests_are_scored_as_before#6",
+   "config": {
+    "mode": "enforce",
+    "canary_paths": [
+     "/api/v1/internal/audit-d32696229c",
+     "/admin/legacy-a3aff7e112/export",
+     "/api/v2/debug/session-8dcdda4f49"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/item",
+      "query": "id=1%27%20UNION%20SELECT%20null--",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
        "ACCEPT-LANGUAGE": "en-US,en;q=0.9"
       }
      },
@@ -58490,7 +61095,7 @@
    ]
   },
   {
-   "id": "InducedRequests/test_the_visitors_own_requests_are_scored_as_before#6",
+   "id": "InducedRequests/test_the_visitors_own_requests_are_scored_as_before#7",
    "config": {
     "mode": "enforce"
    },
@@ -174941,6 +177546,376 @@
       "198.51.100.81",
       "203.0.113.80"
      ]
+    }
+   ]
+  },
+  {
+   "id": "Links/test_a_token_given_to_another_client_in_the_address_refuses_that_request_and_links_no_one#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.1",
+      "method": "GET",
+      "path": "/",
+      "query": "utm_source=mail&s=3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "198.51.100.1",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "198.51.100.2",
+      "method": "GET",
+      "path": "/r/3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-path",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 120,
+     "request": {
+      "ip": "198.51.100.2",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 120,
+     "request": {
+      "ip": "198.51.100.3",
+      "method": "GET",
+      "path": "/",
+      "query": "s=svc_ecac782060de1dd5894c6cdd97095241d130918bd82f",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:issued-to=203.0.113.80",
+       "tripwire:openapi"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 180,
+     "request": {
+      "ip": "198.51.100.3",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 180,
+     "expect_blocklist": []
+    }
+   ]
+  },
+  {
+   "id": "Links/test_another_clients_token_in_a_header_or_the_body_still_links#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "X-State": "3bd822474449b9ad133f73e076e1abd1e7f083617441"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-header",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      },
+      "body": "user=a&__state=3bd822474449b9ad133f73e076e1abd1e7f083617441"
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "campaign:c-203.0.113.80",
+       "decoy:tripwire-body",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "192.0.2.82",
+      "198.51.100.81",
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Links/test_its_own_token_in_the_address_still_blocks#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.80",
+      "method": "GET",
+      "path": "/login",
+      "query": "__state=3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:form"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "expect_blocklist": [
+      "203.0.113.80"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Links/test_the_log_tools_link_no_one_on_a_refused_request#1",
+   "config": {
+    "mode": "enforce",
+    "tripwire_secret": "tripwire-secret-0123",
+    "campaign_window": 86400.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/",
+      "query": "s=3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.81",
+      "method": "GET",
+      "path": "/",
+      "query": "s=3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/",
+      "query": "s=3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.82",
+      "method": "GET",
+      "path": "/",
+      "query": "s=3bd822474449b9ad133f73e076e1abd1e7f083617441",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "*/*",
+       "Accept-Language": "en-US",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:tripwire-query",
+       "tripwire:form",
+       "tripwire:issued-to=203.0.113.80"
+      ],
+      "score": 0
+     }
     }
    ]
   }

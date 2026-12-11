@@ -147,6 +147,14 @@ function sent(query, body) {
   return { query: printable(query), body: printable(body) };
 }
 
+/** Whether the tripwire token these hits found was given to another client
+ * and came in the query or the path, where a link carries it. */
+function relayed(lured) {
+  const labels = lured.map(([l]) => l);
+  return labels.some((l) => l === "decoy:tripwire-query" || l === "decoy:tripwire-path") &&
+    labels.some((l) => l.startsWith("tripwire:issued-to="));
+}
+
 class Shield {
   /** `options`: settings (see config.js). `clock`: returns Unix seconds. */
   constructor(options = {}, clock = () => Date.now() / 1000) {
@@ -285,13 +293,18 @@ class Shield {
     if (enforce && this.blocked(key, now)) {
       if (!surface) return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
       const [cornerLured, cornerWire] = this.lureHits(npath, query, h, body, key);
-      return this.cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, cornerLured, cornerWire);
+      return this.cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, cornerLured,
+        relayed(cornerLured) ? null : cornerWire);
     }
 
     const seen = this.scan(method, npath, query, h, ua);
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
-    const [lured, wire] = this.lureHits(npath, query, h, body, key);
+    const [lured, foundWire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
+    // A token given to another client, in the address: a link someone was given can carry it, so it says
+    // nothing about who followed the link. That one request is refused, and no one is linked.
+    const isRelayed = relayed(lured);
+    const wire = isRelayed ? null : foundWire;
     const checked = this.clientRequest(path, h, now);
 
     if (this.blocked(key, now)) {
@@ -307,12 +320,12 @@ class Shield {
       if (campaign) this.fanOut(campaign, key, now);
       return new Decision("block", enforce, cfg.blockScore, labels, ref, clientIp, { decoy });
     }
-    if (induced) {
+    if (induced || isRelayed) {
       const labels = hits.concat(seen).filter(([, , soft]) => !soft).map(([l]) => l);
       if (!labels.length) return new Decision("pass", enforce, 0, [], ref, clientIp, { induced: true });
       this.stats.refused += 1;
       this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, this.info(key, wire));
-      return new Decision("refuse", enforce, 0, labels, ref, clientIp, { induced: true });
+      return new Decision("refuse", enforce, 0, labels, ref, clientIp, { induced });
     }
     const t = this.track(key, now);
     this.decay(t, now);

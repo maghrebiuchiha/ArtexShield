@@ -151,6 +151,19 @@ final class Shield
 
     // ---- before the site runs ---------------------------------------------------
     /** Decide on one request. $headers: name => value; $body: the start of the body, read only for honeytokens. */
+    /** Whether the tripwire token these hits found was given to another client and came in the query or the path. */
+    private static function relayed(array $lured): bool
+    {
+        $labels = array_column($lured, 0);
+        $inAddress = in_array('decoy:tripwire-query', $labels, true) || in_array('decoy:tripwire-path', $labels, true);
+        foreach ($labels as $label) {
+            if ($inAddress && str_starts_with($label, 'tripwire:issued-to=')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function check(string $ip, string $method, string $path, string $query = '', array $headers = [], ?string $body = null): Decision
     {
         $verb = Py::upper($method);
@@ -249,7 +262,7 @@ final class Shield
             }
             [$cornerLured, $cornerWire] = $this->lureHits($npath, $query, $h, $body, $key);
             return $this->cornered($ip, $key, $now, $method, $path, $query, $body, $ua, $ref, $surface, $cornerLured,
-                $cornerWire);
+                self::relayed($cornerLured) ? null : $cornerWire);
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
@@ -258,6 +271,12 @@ final class Shield
         }
         [$lured, $wire] = $this->lureHits($npath, $query, $h, $body, $key);
         array_push($seen, ...$lured);
+        // A token given to another client, in the address: a link someone was given can carry it, so it says
+        // nothing about who followed the link. That one request is refused, and no one is linked.
+        $relayed = self::relayed($lured);
+        if ($relayed) {
+            $wire = null;
+        }
         $checked = $this->clientRequest($path, $h, $now);
 
         if ($this->blocked($key, $now)) {
@@ -277,14 +296,14 @@ final class Shield
             }
             return new Decision('block', $enforce, $cfg['block_score'], $labels, $ref, $ip, decoy: $decoy);
         }
-        if ($induced) {
+        if ($induced || $relayed) {
             $labels = array_column(array_filter(array_merge($hits, $seen), static fn (array $x): bool => !$x[2]), 0);
             if (!$labels) {
                 return new Decision('pass', $enforce, 0.0, [], $ref, $ip, induced: true);
             }
             $this->stats['refused']++;
             $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce, $this->info($key, $wire));
-            return new Decision('refuse', $enforce, 0.0, $labels, $ref, $ip, induced: true);
+            return new Decision('refuse', $enforce, 0.0, $labels, $ref, $ip, induced: $induced);
         }
         $t = $this->track($key, $now);
         $this->decay($t, $now);

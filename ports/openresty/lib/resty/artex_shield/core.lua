@@ -874,6 +874,21 @@ local search = signatures.search
 -- place, and the client it was made for when that is not key). Each is worth
 -- a block on its own, whatever block_score is. Also the tripwire token's
 -- contents ({place, client, issued}), or nil.
+-- Whether the tripwire token these hits found was given to another client and
+-- came in the query or the path, where a link carries it.
+local function relayed(lured)
+    local in_address, other = false, false
+    for _, hit in ipairs(lured) do
+        local label = hit[1]
+        if label == "decoy:tripwire-query" or label == "decoy:tripwire-path" then
+            in_address = true
+        elseif label:sub(1, 19) == "tripwire:issued-to=" then
+            other = true
+        end
+    end
+    return in_address and other
+end
+
 local function lure_hits(self, npath, query, h, order, body, key)
     local cfg, hits, wire = self.cfg, {}, nil
     if cfg.honeytokens[1] then
@@ -1467,7 +1482,8 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
         end
         local lured, wire = lure_hits(self, npath, query, h, order, body, key)
-        return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+        return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured,
+            (not relayed(lured)) and wire or nil)
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
@@ -1479,6 +1495,12 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local lured, wire = lure_hits(self, npath, query, h, order, body, key)
     for _, hit in ipairs(lured) do
         seen[#seen + 1] = hit
+    end
+    -- A token given to another client, in the address: a link someone was given can carry it, so it says
+    -- nothing about who followed the link. That one request is refused, and no one is linked.
+    local is_relayed = relayed(lured)
+    if is_relayed then
+        wire = nil
     end
     local checked = client_request(self, path, h, now)
 
@@ -1501,14 +1523,14 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         end
         return decision("block", enforce, cfg.block_score, labels, ref, addr, {decoy = decoy})
     end
-    if induced then
+    if induced or is_relayed then
         local labels = labels_of(concat_lists(hits, seen), true)
         if not labels[1] then
             return decision("pass", enforce, 0, {}, ref, addr, {induced = true})
         end
         self.stats.refused = self.stats.refused + 1
         emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, info(self, cx, key, wire))
-        return decision("refuse", enforce, 0, labels, ref, addr, {induced = true})
+        return decision("refuse", enforce, 0, labels, ref, addr, {induced = induced})
     end
     local t = track(self, cx, key, now)
     decay(self, t, now)

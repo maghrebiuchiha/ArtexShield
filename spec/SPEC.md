@@ -107,8 +107,9 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
 6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
-   - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site`, a `Referer` from another host than `Host`.
+   - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site` and with a `Host`, an `Origin` that is `null` (stripped, any case), or an `Origin` or else a `Referer` whose host (after any `@`, lower case) is not `Host` (stripped, lower case). Each of the two is read in that order, and one that will not parse ends it: not induced.
    - What happens: no score and no tracking. Pass if no hard signal fired; otherwise `refuse`, score 0, with the hard signals as hits.
+   - **Relayed** tokens are handled the same way, whatever the headers: when the tripwire token step 5 found came in the query or the path (`decoy:tripwire-query` or `decoy:tripwire-path`) and was given to another client (a `tripwire:issued-to=` hit), it is `refuse` with the hard signals as hits, nothing is scored, and no one is linked. In step 4's decoy-surface form such a token links no one either.
    - `score_induced` turns this step off.
 8. **Score the client.**
    - Decay the score (below).
@@ -378,7 +379,7 @@ The vectors' `reply` and `openapi_callback` give them byte for byte.
 
 Off while `campaign_window` is 0. A campaign is an id, when it was created, when it was last linked, and up to 64 members (track keys, in the order they joined). A key is in at most one. The campaign *for* a key is the one it is in or, failing that, the one whose id is `c-<key>`. A campaign is forgotten once `linked + campaign_window ≤ now`; look for one only after that.
 
-**Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request. A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
+**Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request, nor a relayed token (step 7). A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
 - Neither: a new one, `c-<the token's client>`, created now.
 - One of them, or both the same: that one.
 - Two: the one created earlier keeps (on a tie, the smaller id by code point). The other's members join it in order, and the other is forgotten. The request's hits get `campaign:merged=<the other's id>`.

@@ -166,17 +166,29 @@ function _M.induced(h)
     if site ~= "" then
         return false
     end
-    local referer = h["referer"] or ""
     local host = py.lower(py.strip(h["host"] or ""))
-    if referer == "" or host == "" then
+    if host == "" then
         return false
     end
-    local origin = py.netloc(py.strip(referer))
-    if not origin then
-        return false
+    -- Browsers send Origin with a form a page posts, also over plain HTTP where there are no Sec-Fetch-*
+    -- headers and the page can withhold the Referer: "null" from an opaque origin, else the page's own.
+    local sent = py.lower(py.strip(h["origin"] or ""))
+    if sent == "null" then
+        return true
     end
-    origin = py.lower((py.after_last(origin, "@")))
-    return origin ~= "" and origin ~= host
+    for _, header in ipairs({sent, h["referer"] or ""}) do
+        if header ~= "" then
+            local origin = py.netloc(py.strip(header))
+            if not origin then
+                return false
+            end
+            origin = py.lower((py.after_last(origin, "@")))
+            if origin ~= "" and origin ~= host then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 -- Did a page of this site send it: a link followed, a form, the site's own

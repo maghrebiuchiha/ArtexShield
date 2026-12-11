@@ -95,17 +95,24 @@ function induced(h) {
     return !["", "document", "empty", "websocket"].includes(py.strip(h.get("sec-fetch-dest") || "").toLowerCase());
   }
   if (site) return false;
-  const referer = h.get("referer") || "";
   const host = py.strip(h.get("host") || "").toLowerCase();
-  if (!referer || !host) return false;
-  let origin;
-  try {
-    origin = py.netloc(py.strip(referer));
-  } catch {
-    return false;
+  if (!host) return false;
+  // Browsers send Origin with a form a page posts, also over plain HTTP where there are no Sec-Fetch-* headers
+  // and the page can withhold the Referer: "null" from an opaque origin, else the page's own.
+  const sent = py.strip(h.get("origin") || "").toLowerCase();
+  if (sent === "null") return true;
+  for (const header of [sent, h.get("referer") || ""]) {
+    if (!header) continue;
+    let origin;
+    try {
+      origin = py.netloc(py.strip(header));
+    } catch {
+      return false;
+    }
+    origin = origin.slice(origin.lastIndexOf("@") + 1).toLowerCase();
+    if (origin && origin !== host) return true;
   }
-  origin = origin.slice(origin.lastIndexOf("@") + 1).toLowerCase();
-  return Boolean(origin) && origin !== host;
+  return false;
 }
 
 /** Did a page of this site send it: a link followed, a form, the site's own

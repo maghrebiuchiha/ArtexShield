@@ -245,7 +245,7 @@ class Log:
                         self._union("@" + cid, "@" + old)
                         first_seen.setdefault("@" + old, (at, old))
                         merged_away.add(old)
-            if issued_to:
+            if issued_to and e.get("action") != "refuse":   # refused: a page or a link sent it, not the client
                 self._union(issued_to, key)
                 issuer_link.append((at, issued_to))
         groups: Dict[str, Set[str]] = {}
@@ -289,7 +289,7 @@ class Log:
         for at, e in self.events:
             labels = _labels(e)
             issued_to, key = _value(labels, "tripwire:issued-to="), client_key(e["ip"])
-            if not issued_to or _dns(e) or key not in members:
+            if not issued_to or _dns(e) or key not in members or e.get("action") == "refuse":
                 continue
             if e.get("action") == "callback":
                 via = _value(labels, "callback:") or "?"

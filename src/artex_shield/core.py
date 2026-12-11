@@ -498,6 +498,14 @@ class _Campaign:
         self.members: List[str] = []
 
 
+def _relayed(lured: List[_Hit]) -> bool:
+    """Whether the tripwire token these hits found was given to another
+    client and came in the query or the path, where a link carries it."""
+    labels = {label for label, _, _ in lured}
+    return (bool(labels & {"decoy:tripwire-query", "decoy:tripwire-path"})
+            and any(label.startswith("tripwire:issued-to=") for label in labels))
+
+
 def _ignored_param(name: str) -> bool:
     """A tracking tag or a cache-buster: never a guess."""
     low = name.lower()
@@ -707,7 +715,8 @@ class Shield:
                 cornered = True
         if cornered:
             lured, wire = self._lure_hits(npath, query, h, body, key)
-            return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+            return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured,
+                                  None if _relayed(lured) else wire)
 
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
@@ -716,6 +725,12 @@ class Shield:
             seen += self._cloud_hits(path, h)
         lured, wire = self._lure_hits(npath, query, h, body, key)
         seen += lured
+        # A token given to another client, in the address: a link someone was given can carry it, so it says
+        # nothing about who followed the link. That one request is refused, nothing is held against the address,
+        # and no one is linked.
+        relayed = _relayed(lured)
+        if relayed:
+            wire = None
         checked = self._client_request(path, h, now)
 
         with self._state():
@@ -741,13 +756,13 @@ class Shield:
             # A page made the browser send this, so it says nothing about the
             # visitor: no score, no track. If it carries a hard signal it is
             # refused, which also means a tool gains nothing by posing as one.
-            if induced:
+            if induced or relayed:
                 labels = [l for l, _, soft in hits + seen if not soft]
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
                 self.stats["refused"] += 1
                 self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, self._info(key, wire))
-                return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=True)
+                return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=induced)
 
             t = self._track(key, now)
             self._decay(t, now)

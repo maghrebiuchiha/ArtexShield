@@ -565,9 +565,16 @@ SIBLING_SITE_FETCH = dict(BROWSER, **{"Sec-Fetch-Site": "same-site", "Sec-Fetch-
 OWN_PAGE_IMAGE = dict(BROWSER, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "no-cors",
                                   "Sec-Fetch-Dest": "image", "Referer": "https://shop.example/thread/7"})
 OLD_BROWSER_FOREIGN_REFERER = dict(BROWSER, Referer="https://forum.example/post/9")    # no fetch metadata at all
+# A form another page posts over plain HTTP, where browsers send no Sec-Fetch-*
+# and the page can withhold the Referer: the Origin still names that page, or
+# says "null".
+PLAIN_HTTP_FOREIGN_FORM = dict(BROWSER, Origin="http://forum.example")
+PLAIN_HTTP_OPAQUE_FORM = dict(BROWSER, Origin="null")
 INDUCED = {"cross-site image": CROSS_SITE_IMAGE, "cross-site link": CROSS_SITE_LINK,
            "sibling-site fetch": SIBLING_SITE_FETCH, "image on the site's own page": OWN_PAGE_IMAGE,
-           "foreign Referer, old browser": OLD_BROWSER_FOREIGN_REFERER}
+           "foreign Referer, old browser": OLD_BROWSER_FOREIGN_REFERER,
+           "a form another site posts, plain HTTP": PLAIN_HTTP_FOREIGN_FORM,
+           "a form from an opaque origin, plain HTTP": PLAIN_HTTP_OPAQUE_FORM}
 # The person's own doing, as far as the browser says: typed or bookmarked, a
 # click inside the site, the site's own script. And a client that says nothing.
 DIRECT = {"typed": dict(BROWSER, **{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}),
@@ -577,6 +584,7 @@ DIRECT = {"typed": dict(BROWSER, **{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": 
           "the site's own script": dict(BROWSER, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors",
                                                     "Sec-Fetch-Dest": "empty", "Referer": "https://shop.example/"}),
           "own-site Referer, old browser": dict(BROWSER, Referer="https://shop.example/products"),
+          "own-site form, plain HTTP": dict(BROWSER, Origin="http://shop.example", Referer="http://shop.example/login"),
           "no context headers": BROWSER}
 
 
