@@ -73,11 +73,12 @@ def _time(value: object) -> Optional[float]:
 
 # Where an event can stand in a line: at its start, or after the logger's
 # prefix (a space or a colon before it); and what can follow it: nothing, a
-# quote (PHP-FPM's "child said into stderr"), or nginx's own suffix. A JSON
+# quote (PHP-FPM's "child said into stderr"), or nginx's own suffix (", client: ...",
+# ", context: ngx.timer, ...", " while logging request, ..."). A JSON
 # object anywhere else (inside a request line nginx quotes, a path in an
 # access log) was written by a client, not by the shield.
 _BEFORE = (" ", "\t", ":")
-_AFTER = re.compile(r'\s*"?\s*\Z|, client: | while [a-z ]{1,40}, client: ')
+_AFTER = re.compile(r'\s*"?\s*\Z|, [a-z_]{1,20}: | while [a-z ]{1,40}, [a-z_]{1,20}: ')
 
 
 def event_span(line: str) -> Optional[Tuple[dict, str]]:

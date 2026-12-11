@@ -100,6 +100,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(event_in(line), self.EVENT)
         self.assertEqual(event_in('WARNING: [pool www] child 9 said into stderr: "artex-shield: ' + text + '"'),
                          self.EVENT)
+        line = ("2027/01/15 08:00:00 [warn] 7#7: [lua] core.lua:585: artex-shield: " + text
+                + ", context: ngx.timer, client: 203.0.113.80, server: 0.0.0.0:8080")      # written from a timer
+        self.assertEqual(event_in(line), self.EVENT)
 
     def test_anything_else_is_passed_over(self):
         for line in ("", "nothing here", "{not json}", json.dumps({"ts": "x", "action": "block", "ip": X}),
