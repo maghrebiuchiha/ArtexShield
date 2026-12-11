@@ -43,6 +43,7 @@ final class Config
         'score_induced' => false,
         'induced_budget' => 60,          // induced misses per address per induced_window, each kind apart; 0: off
         'induced_window' => 600.0,
+        'event_budget' => 100,           // repeatable events per address per half_life; 0: no limit
         'max_blocks' => 100000,
         'strike_memory' => 604800.0,
         'max_strike_memory' => 100000,
@@ -170,7 +171,7 @@ final class Config
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
         'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory', 'induced_budget',
-        'script_rate_limit'];
+        'script_rate_limit', 'event_budget'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -198,7 +199,7 @@ final class Config
         foreach (['rate_limit' => 1, 'cadence_samples' => 2, 'enum_404_threshold' => 1, 'max_tracks' => 1, 'max_blocks' => 1,
                      'max_strike_memory' => 1,
                      'v6_escalate_after' => 0, 'slow_enum_budget' => 0, 'wordlist_threshold' => 0, 'induced_budget' => 0,
-                     'script_rate_limit' => 0,
+                     'script_rate_limit' => 0, 'event_budget' => 0,
                      'method_matrix_threshold' => 0, 'param_guess_threshold' => 0] as $name => $least) {
             if ($c[$name] < $least) {
                 throw new \InvalidArgumentException("$name must be at least $least");

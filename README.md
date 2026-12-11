@@ -239,7 +239,7 @@ app.wsgi_app = ShieldWSGI(app.wsgi_app, shield)            # Flask
 
 `ShieldASGI` checks WebSocket handshakes as well as HTTP requests: a blocked address cannot open a socket, and a handshake that would be stopped is closed before it is accepted. Messages sent over an open socket are not inspected.
 
-Events go to the `artex_shield` logger as one JSON object per line. They are written, and your `on_event` callback is called, after the shield's lock is released, so a slow log handler or callback delays only its own request. Every stopped request carries a short reference, also shown to the client, so a wrongly blocked user can quote it to you.
+Events go to the `artex_shield` logger as one JSON object per line. They are written, and your `on_event` callback is called, after the shield's lock is released, so a slow log handler or callback delays only its own request. One client cannot fill the log: the events that can come with every request it sends (`score`, `throttle`, `blocked` in monitor mode, `refuse`, `decoy`) are capped at `event_budget` (100) per address per half-life, and the first after the cap carries `held`, how many were left out. Blocks are always logged; `event_budget=0` lifts the cap. Every stopped request carries a short reference, also shown to the client, so a wrongly blocked user can quote it to you.
 
 ### Behind a proxy
 

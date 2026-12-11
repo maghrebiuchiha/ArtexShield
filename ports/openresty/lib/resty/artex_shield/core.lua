@@ -962,6 +962,32 @@ end
 -- shield planted is signed in there, so what it sends (the query and the
 -- start of the body, printable ASCII only) is logged too; a token given to
 -- another client links the two (campaign_window).
+-- Whether an event that can come with every request may be logged for track
+-- t (event_budget): nil to hold it back, else extra with "held" added on the
+-- first after a window in which some were held back.
+local function event_due(self, cx, t, key, now, extra)
+    local budget = self.cfg.event_budget
+    if budget == 0 or not t then
+        return extra or {}
+    end
+    cx.dirty[key] = true
+    local held = 0
+    if t.ev_at == 0 or now - t.ev_at >= self.cfg.half_life then
+        held = t.ev_held
+        t.ev_at, t.ev_n, t.ev_held = now, 0, 0
+    end
+    if t.ev_n >= budget then
+        t.ev_held = t.ev_held + 1
+        return nil
+    end
+    t.ev_n = t.ev_n + 1
+    extra = extra or {}
+    if held > 0 then
+        extra.held = held
+    end
+    return extra
+end
+
 local function cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
     local campaign, linked = link(self, cx, key, wire, now)
     local labels = concat_lists({"blocklist", "surface:" .. surface}, labels_of(lured), linked)
@@ -970,7 +996,10 @@ local function cornered(self, cx, addr, key, now, method, path, query, body, ua,
         local what = sent(query, body)
         extra.query, extra.body = what.query, what.body
     end
-    emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true, extra)
+    extra = event_due(self, cx, existing(self, cx, key), key, now, extra)
+    if extra then
+        emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true, extra)
+    end
     if campaign then
         fan_out(self, cx, campaign, key, now)
     end
@@ -1157,12 +1186,18 @@ local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref
             t.throttled_until = now + wait
         end
         self.stats.throttled = self.stats.throttled + 1
-        emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce, extra)
+        local due = event_due(self, cx, t, key, now, extra)
+        if due then
+            emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce, due)
+        end
         return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait, decoy = decoy})
     end
     t.throttled_until = 0
     if labels[1] then
-        emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce, extra)
+        local due = event_due(self, cx, t, key, now, extra)
+        if due then
+            emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce, due)
+        end
     end
     return decision("pass", enforce, score_of(t), labels, ref, addr, {decoy = decoy})
 end
@@ -1536,9 +1571,12 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         local campaign, linked = link(self, cx, key, wire, now)
         local labels = concat_lists({"blocklist"}, labels_of(all), linked)
         local loud = labels_of(all, true)[1] ~= nil
-        if loud or soft_due(self, track(self, cx, key, now), "blocked", now) then
-            emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce,
-                info(self, cx, key, wire))
+        local tb = track(self, cx, key, now)
+        if loud or soft_due(self, tb, "blocked", now) then
+            local due = event_due(self, cx, tb, key, now, info(self, cx, key, wire))
+            if due then
+                emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce, due)
+            end
         end
         if campaign then
             fan_out(self, cx, campaign, key, now)
@@ -1566,7 +1604,10 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             return decision("pass", enforce, 0, {}, ref, addr, {induced = true})
         end
         self.stats.refused = self.stats.refused + 1
-        emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, info(self, cx, key, wire))
+        local due = event_due(self, cx, track(self, cx, key, now), key, now, info(self, cx, key, wire))
+        if due then
+            emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, due)
+        end
         return decision("refuse", enforce, 0, labels, ref, addr, {induced = induced})
     end
     local t = track(self, cx, key, now)
@@ -1846,8 +1887,10 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
         block(self, cx, t, key, now)
         emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
     else
-        emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce",
-            info(self, cx, key))
+        local due = event_due(self, cx, t, key, now, info(self, cx, key))
+        if due then
+            emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce", due)
+        end
     end
 end
 

@@ -69,6 +69,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `script_rate_limit` | 960 (0: counted with the rest) | `induced_budget` / `induced_window` | 60 (0: off) / 600 s |
+| `event_budget` | 100 (0: no limit) | | |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
@@ -397,6 +398,10 @@ Off while `campaign_window` is 0. A campaign is an id, when it was created, when
 **Events.** Every event about a client whose score track is held carries `first`, the time of the track's first request, and one for a request that presented a tripwire token carries `issued`, when the token was issued. Both are written as the event's `ts` is (UTC, whole seconds, `+00:00`). `unidentified` events and the `block` events of IPv6 widening carry neither. Events are not in the vectors; the ports' tests check one case each: X loads `/login` at `t0`, Y loads `/` at `t0 + 40` and presents a `form` token made for X at `t0 + 5` at `t0 + 60`, which gives a `block` for Y with `first` `t0 + 40` and `issued` `t0 + 5`, then a `block` for X with `first` `t0` and no `issued`.
 
 The command `artex-shield timeline` (`src/artex_shield/timeline.py`) reads these events back from the logs. No port needs it.
+
+## Event budget
+
+Unless `event_budget` is 0, the events `score`, `throttle`, `blocked`, `refuse` and `decoy` are each first put to the client's track, when it has one (`refuse` and `blocked` make it): if its event window began never or `half_life` or more ago, it begins now, and the event carries `held`, the number held back in the window before, when that is not 0. Then, when the window has had `event_budget` events already, this one is held back (counted, not written); otherwise it counts and is written. `block`, `friendly`, `unidentified` and the campaign's fan-out blocks are always written. Held events change no decision.
 
 ## Event chain
 

@@ -162,6 +162,11 @@ class Config:
     # full of dead image links costs a visitor only those images. 0 is off.
     induced_budget: int = 60
     induced_window: float = 600.0
+    # Events that can come with every request a client sends (score,
+    # throttle, blocked in monitor mode, refuse, decoy): at most this many per
+    # address per half_life. The first one after a window carries how many
+    # were held back as "held". Blocks are always logged. 0 is no limit.
+    event_budget: int = 100
     max_blocks: int = 100000         # most blocks held; past it the ones nearest expiry go first
     # Each block doubles the next one's length (block_ttl, up to max_block_ttl).
     # An address's count of blocks is kept until this long after its last block
@@ -343,6 +348,7 @@ class Config:
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
                             ("max_blocks", 1), ("max_strike_memory", 1), ("v6_escalate_after", 0),
                             ("slow_enum_budget", 0), ("induced_budget", 0), ("script_rate_limit", 0),
+                            ("event_budget", 0),
                             ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
@@ -467,7 +473,7 @@ class _Track:
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
-                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n")
+                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -505,6 +511,9 @@ class _Track:
         self.ind_last = 0                # and the kind of the last one, for observe()
         self.script_at = 0.0             # when this rate_window of the site's own scripts' requests began (0: none),
         self.script_n = 0                # and how many came in it
+        self.ev_at = 0.0                 # when this half-life of its events began (0: none),
+        self.ev_n = 0                    # the events logged in it (Config.event_budget),
+        self.ev_held = 0                 # and those held back
 
     @property
     def score(self) -> float:
@@ -780,16 +789,19 @@ class Shield:
                 campaign, linked = self._link(key, wire, now)
                 labels = ["blocklist"] + [l for l, _, _ in hits + seen] + linked
                 loud = any(not soft for _, _, soft in hits + seen)
-                if loud or self._soft_due(self._track(key, now), "blocked", now):
-                    self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce,
-                               self._info(key, wire))
+                t = self._track(key, now)
+                if loud or self._soft_due(t, "blocked", now):
+                    due = self._event_due(t, now)
+                    if due is not None:
+                        self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce,
+                                   dict(self._info(key, wire), **due))
                 if campaign is not None:
                     self._fan_out(campaign, key, now)
                 return Decision("block", enforce, cfg.block_score, labels, ref, ip, decoy=decoy)
 
             # A page made the browser send this, so it says nothing about the
-            # visitor: no score, no track. If it carries a hard signal it is
-            # refused, which also means a tool gains nothing by posing as one.
+            # visitor: no score. If it carries a hard signal it is refused, and
+            # a client claiming every request is so gets only the induced budget.
             if induced or relayed:
                 labels = [l for l, _, soft in hits + seen if not soft]
                 if induced and cfg.induced_budget:
@@ -806,7 +818,9 @@ class Shield:
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
                 self.stats["refused"] += 1
-                self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, self._info(key, wire))
+                due = self._event_due(self._track(key, now), now)
+                if due is not None:
+                    self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, dict(self._info(key, wire), **due))
                 return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=induced)
 
             t = self._track(key, now)
@@ -954,7 +968,10 @@ class Shield:
                 self._block(t, key, now)
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
             else:
-                self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
+                due = self._event_due(t, now)
+                if due is not None:
+                    self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce",
+                               dict(self._info(key), **due))
 
     # ---- repository dumpers ------------------------------------------------------
     def _git_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:
@@ -1025,7 +1042,9 @@ class Shield:
             info = self._info(key, wire)
             if lured:
                 info.update(_sent(query, body))
-            self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True, info)
+            due = self._event_due(self._tracks.get(key), now)
+            if due is not None:
+                self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True, dict(info, **due))
             if campaign is not None:
                 self._fan_out(campaign, key, now)
             return Decision("block", True, self.cfg.block_score, labels, ref, ip, decoy=surface)
@@ -1486,11 +1505,15 @@ class Shield:
             if not decoy:                           # the decoy answers with no Retry-After: nothing to ignore
                 t.throttled_until = now + wait
             self.stats["throttled"] += 1
-            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, info)
+            due = self._event_due(t, now)
+            if due is not None:
+                self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, dict(info or {}, **due))
             return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait, decoy=decoy)
         t.throttled_until = 0.0
         if labels:
-            self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce, info)
+            due = self._event_due(t, now)
+            if due is not None:
+                self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce, dict(info or {}, **due))
         return Decision("pass", enforce, t.score, labels, ref, ip, decoy=decoy)
 
     def _block(self, t: _Track, key: str, now: float) -> None:
@@ -1634,6 +1657,25 @@ class Shield:
                        "-", "-", "", "-", enforce, self._info(member))
         if blocked:
             self._want_export()
+
+    def _event_due(self, t: Optional[_Track], now: float) -> Optional[Dict[str, int]]:
+        """Whether an event that can come with every request may be logged
+        for this track (Config.event_budget): None to hold it back, else what
+        it carries besides: {"held": n} on the first after a window in which
+        n were held back."""
+        budget = self.cfg.event_budget
+        if not budget or t is None:
+            return {}
+        out = {}
+        if not t.ev_at or now - t.ev_at >= self.cfg.half_life:
+            if t.ev_held:
+                out["held"] = t.ev_held
+            t.ev_at, t.ev_n, t.ev_held = now, 0, 0
+        if t.ev_n >= budget:
+            t.ev_held += 1
+            return None
+        t.ev_n += 1
+        return out
 
     def _info(self, key: str, wire: Optional[Tripwire] = None) -> Dict[str, str]:
         """What an event about a client carries besides its request: when the

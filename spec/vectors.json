@@ -8523,6 +8523,12 @@
   },
   {
    "config": {
+    "event_budget": -1
+   },
+   "error": "event_budget must be at least 0"
+  },
+  {
+   "config": {
     "event_chain_secret": "chain-key"
    },
    "error": "event_chain_secret needs event_chain"
@@ -34189,6 +34195,256 @@
       "hits": [],
       "score": 0
      }
+    }
+   ]
+  },
+  {
+   "id": "EventBudget/test_a_blocked_client_in_monitor_mode#1",
+   "steps": [
+    {
+     "repeat": 1000,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Host": "shop.example",
+         "User-Agent": "sqlmap/1.8"
+        },
+        "ip": "198.51.100.250",
+        "method": "GET",
+        "path": "/.env"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 1,
+       "each": [
+        {
+         "action": "block",
+         "hits": [
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "block",
+         "hits": [
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ],
+         "score": 160
+        }
+       ]
+      },
+      {
+       "times": 999,
+       "each": [
+        {
+         "action": "block",
+         "hits": [
+          "blocklist",
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "block",
+         "hits": [
+          "blocklist",
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ],
+         "score": 100
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 649.9999523162842,
+     "request": {
+      "ip": "198.51.100.250",
+      "method": "GET",
+      "path": "/.env",
+      "headers": {
+       "User-Agent": "sqlmap/1.8"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist",
+       "decoy:sensitive-file-probe",
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "EventBudget/test_blocks_are_always_logged_and_zero_is_no_limit#1",
+   "config": {
+    "event_budget": 0
+   },
+   "steps": [
+    {
+     "repeat": 1000,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Host": "shop.example",
+         "User-Agent": "sqlmap/1.8"
+        },
+        "ip": "198.51.100.250",
+        "method": "GET",
+        "path": "/.env"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 1,
+       "each": [
+        {
+         "action": "block",
+         "hits": [
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "block",
+         "hits": [
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ],
+         "score": 160
+        }
+       ]
+      },
+      {
+       "times": 999,
+       "each": [
+        {
+         "action": "block",
+         "hits": [
+          "blocklist",
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "block",
+         "hits": [
+          "blocklist",
+          "decoy:sensitive-file-probe",
+          "tool:sqlmap"
+         ],
+         "score": 100
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "EventBudget/test_refused_requests#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 1000,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.250",
+        "method": "GET",
+        "path": "/.env"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 59,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "decoy:sensitive-file-probe"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "decoy:sensitive-file-probe"
+         ],
+         "score": 0
+        }
+       ]
+      },
+      {
+       "times": 941,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget",
+          "decoy:sensitive-file-probe"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget",
+          "decoy:sensitive-file-probe"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
     }
    ]
   },

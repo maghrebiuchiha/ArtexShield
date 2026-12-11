@@ -800,6 +800,38 @@ class ArtifactProbes(unittest.TestCase):
                 Config(artifact_ignore_prefixes=bad)
 
 
+class EventBudget(unittest.TestCase):
+    """One client cannot fill the log: the events that can come with every
+    request it sends are capped per address per half-life (event_budget), and
+    the first after the cap says how many were held back."""
+
+    def run_events(self, mode, headers, path="/.env", n=1000, **kw):
+        events = []
+        s, c = shield(mode=mode, on_event=events.append, **kw)
+        for i in range(n):
+            c.t += 0.05
+            s.check("198.51.100.250", "GET", path, headers=dict(headers, Host="shop.example"))
+        return s, c, events
+
+    def test_a_blocked_client_in_monitor_mode(self):
+        s, c, events = self.run_events("monitor", {"User-Agent": "sqlmap/1.8"})
+        self.assertEqual([e["action"] for e in events], ["block"] + ["blocked"] * 100)
+        c.t += 600
+        s.check("198.51.100.250", "GET", "/.env", headers={"User-Agent": "sqlmap/1.8"})
+        self.assertEqual((events[-1]["action"], events[-1]["held"]), ("blocked", 899))
+
+    def test_refused_requests(self):
+        _, _, events = self.run_events("enforce", CROSS_SITE_IMAGE)
+        self.assertEqual(len(events), 100)
+        self.assertEqual({e["action"] for e in events}, {"refuse"})
+
+    def test_blocks_are_always_logged_and_zero_is_no_limit(self):
+        _, _, events = self.run_events("monitor", {"User-Agent": "sqlmap/1.8"}, event_budget=0)
+        self.assertEqual(len(events), 1000)
+        with self.assertRaises(ValueError):
+            Config(event_budget=-1)
+
+
 class OwnScripts(unittest.TestCase):
     """A page of widgets each refreshing every couple of seconds: the site's
     own scripts send more than rate_limit allows a person browsing. They are

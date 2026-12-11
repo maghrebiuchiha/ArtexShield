@@ -44,6 +44,9 @@ final class Track
     public int $indLast = 0;               // and the kind of the last one, for observe()
     public float $scriptAt = 0.0;          // when this rate_window of the site's own scripts' requests began (0: none),
     public int $scriptN = 0;               // and how many came in it
+    public float $evAt = 0.0;              // when this half-life of its events began (0: none),
+    public int $evN = 0;                   // the events logged in it (event_budget),
+    public int $evHeld = 0;                // and those held back
 
     public function __construct(float $now)
     {
@@ -81,7 +84,8 @@ final class Track
             'f' => $this->soft, 'k' => $this->strikes, 'ku' => $this->strikesUntil,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
             'fs' => $this->first, 'ia' => $this->indAt, 'in' => $this->indN, 'im' => $this->indMiss,
-            'il' => $this->indLast, 'sa' => $this->scriptAt, 'sn' => $this->scriptN];
+            'il' => $this->indLast, 'sa' => $this->scriptAt, 'sn' => $this->scriptN,
+            'ea' => $this->evAt, 'en' => $this->evN, 'eh' => $this->evHeld];
     }
 
     public static function fromArray(array $a): self
@@ -121,6 +125,9 @@ final class Track
         $t->indLast = (int) ($a['il'] ?? 0);
         $t->scriptAt = (float) ($a['sa'] ?? 0.0);                  // absent from tracks saved before it
         $t->scriptN = (int) ($a['sn'] ?? 0);
+        $t->evAt = (float) ($a['ea'] ?? 0.0);                      // absent from tracks saved before it
+        $t->evN = (int) ($a['en'] ?? 0);
+        $t->evHeld = (int) ($a['eh'] ?? 0);
         return $t;
     }
 }

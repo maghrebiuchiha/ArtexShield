@@ -121,6 +121,9 @@ class Track {
     this.indLast = 0;               // and the kind of the last one, for observe()
     this.scriptAt = 0;              // when this rateWindow of the site's own scripts' requests began (0: none),
     this.scriptN = 0;               // and how many came in it
+    this.evAt = 0;                  // when this half-life of its events began (0: none),
+    this.evN = 0;                   // the events logged in it (eventBudget),
+    this.evHeld = 0;                // and those held back
   }
 
   get score() { return this.hard + this.softPoints; }
@@ -327,8 +330,10 @@ class Shield {
       const [campaign, linked] = this.link(key, wire, now);
       const labels = ["blocklist"].concat(all.map(([l]) => l), linked);
       const loud = all.some(([, , soft]) => !soft);
-      if (loud || this.softDue(this.track(key, now), "blocked", now)) {
-        this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce, this.info(key, wire));
+      const tb = this.track(key, now);
+      if (loud || this.softDue(tb, "blocked", now)) {
+        const due = this.eventDue(tb, now);
+        if (due) this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce, { ...this.info(key, wire), ...due });
       }
       if (campaign) this.fanOut(campaign, key, now);
       return new Decision("block", enforce, cfg.blockScore, labels, ref, clientIp, { decoy });
@@ -352,7 +357,8 @@ class Shield {
       }
       if (!labels.length) return new Decision("pass", enforce, 0, [], ref, clientIp, { induced: true });
       this.stats.refused += 1;
-      this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, this.info(key, wire));
+      const due = this.eventDue(this.track(key, now), now);
+      if (due) this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, { ...this.info(key, wire), ...due });
       return new Decision("refuse", enforce, 0, labels, ref, clientIp, { induced });
     }
     const t = this.track(key, now);
@@ -479,7 +485,8 @@ class Shield {
       this.block(t, key, now);
       this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
     } else {
-      this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
+      const due = this.eventDue(t, now);
+      if (due) this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", { ...this.info(key), ...due });
     }
   }
 
@@ -544,8 +551,11 @@ class Shield {
   cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, lured, wire) {
     const [campaign, linked] = this.link(key, wire, now);
     const labels = ["blocklist", `surface:${surface}`].concat(lured.map(([l]) => l), linked);
-    this.emit("decoy", clientIp, this.cfg.blockScore, labels, method, path, ua, ref, true,
-      { ...this.info(key, wire), ...(lured.length ? sent(query, body) : {}) });
+    const due = this.eventDue(this.tracks.get(key), now);
+    if (due) {
+      this.emit("decoy", clientIp, this.cfg.blockScore, labels, method, path, ua, ref, true,
+        { ...this.info(key, wire), ...(lured.length ? sent(query, body) : {}), ...due });
+    }
     if (campaign) this.fanOut(campaign, key, now);
     return new Decision("block", true, this.cfg.blockScore, labels, ref, clientIp, { decoy: surface });
   }
@@ -999,11 +1009,15 @@ class Shield {
       const wait = Math.max(cfg.retryAfter, Math.ceil(decay) + 1);
       if (!decoy) t.throttledUntil = now + wait;       // the decoy answers with no Retry-After: nothing to ignore
       this.stats.throttled += 1;
-      this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, info);
+      const due = this.eventDue(t, now);
+      if (due) this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, { ...(info || {}), ...due });
       return new Decision("throttle", enforce, score, labels, ref, clientIp, { retryAfter: wait, decoy });
     }
     t.throttledUntil = 0;
-    if (labels.length) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce, info);
+    if (labels.length) {
+      const due = this.eventDue(t, now);
+      if (due) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce, { ...(info || {}), ...due });
+    }
     return new Decision("pass", enforce, t.score, labels, ref, clientIp, { decoy });
   }
 
@@ -1189,6 +1203,27 @@ class Shield {
       if (!c.members.length) this.campaigns.delete(c.id);
     }
     return this.covering(key, true).filter((k) => this.dropBlock(k)).length > 0;
+  }
+
+  /** Whether an event that can come with every request may be logged for
+   * track t (eventBudget): null to hold it back, else what it carries
+   * besides: {held: n} on the first after a window in which n were held. */
+  eventDue(t, now) {
+    const budget = this.cfg.eventBudget;
+    if (!budget || t === undefined || t === null) return {};
+    const out = {};
+    if (!t.evAt || now - t.evAt >= this.cfg.halfLife) {
+      if (t.evHeld) out.held = t.evHeld;
+      t.evAt = now;
+      t.evN = 0;
+      t.evHeld = 0;
+    }
+    if (t.evN >= budget) {
+      t.evHeld += 1;
+      return null;
+    }
+    t.evN += 1;
+    return out;
   }
 
   emit(action, clientIp, score, labels, method, path, ua, ref, enforced, extra = null) {

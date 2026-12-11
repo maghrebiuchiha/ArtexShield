@@ -48,6 +48,10 @@ const DEFAULTS = {
   // Never scored. 0 is off.
   inducedBudget: 60,
   inducedWindow: 600,
+  // Events that can come with every request (score, throttle, blocked in
+  // monitor mode, refuse, decoy): at most this many per address per halfLife;
+  // the first after a window carries "held". 0 is no limit.
+  eventBudget: 100,
   maxBlocks: 100000,
   strikeMemory: 7 * 86400,
   maxStrikeMemory: 100000,
@@ -189,7 +193,7 @@ function makeConfig(options = {}) {
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
     ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0], ["inducedBudget", 0],
-    ["scriptRateLimit", 0],
+    ["scriptRateLimit", 0], ["eventBudget", 0],
     ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }

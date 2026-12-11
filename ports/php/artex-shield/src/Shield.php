@@ -295,9 +295,13 @@ final class Shield
             [$campaign, $linked] = $this->link($key, $wire, $now);
             $labels = array_merge(['blocklist'], array_column($all, 0), $linked);
             $loud = (bool) array_filter($all, static fn (array $x): bool => !$x[2]);
-            if ($loud || $this->softDue($this->track($key, $now), 'blocked', $now)) {
-                $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce,
-                    $this->info($key, $wire));
+            $tb = $this->track($key, $now);
+            if ($loud || $this->softDue($tb, 'blocked', $now)) {
+                $due = $this->eventDue($tb, $key, $now);
+                if ($due !== null) {
+                    $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce,
+                        $this->info($key, $wire) + $due);
+                }
             }
             if ($campaign !== null) {
                 $this->fanOut($campaign, $key, $now);
@@ -327,7 +331,10 @@ final class Shield
                 return new Decision('pass', $enforce, 0.0, [], $ref, $ip, induced: true);
             }
             $this->stats['refused']++;
-            $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce, $this->info($key, $wire));
+            $due = $this->eventDue($this->track($key, $now), $key, $now);
+            if ($due !== null) {
+                $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce, $this->info($key, $wire) + $due);
+            }
             return new Decision('refuse', $enforce, 0.0, $labels, $ref, $ip, induced: $induced);
         }
         $t = $this->track($key, $now);
@@ -511,8 +518,11 @@ final class Shield
             $this->block($t, $key, $now);
             $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce', $this->info($key));
         } else {
-            $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
-                $this->info($key));
+            $due = $this->eventDue($t, $key, $now);
+            if ($due !== null) {
+                $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
+                    $this->info($key) + $due);
+            }
         }
     }
 
@@ -602,8 +612,11 @@ final class Shield
     {
         [$campaign, $linked] = $this->link($key, $wire, $now);
         $labels = array_merge(['blocklist', "surface:$surface"], array_column($lured, 0), $linked);
-        $this->emit('decoy', $ip, (float) $this->cfg['block_score'], $labels, $method, $path, $ua, $ref, true,
-            $this->info($key, $wire) + ($lured ? self::sent($query, $body) : []));
+        $due = $this->eventDue($this->existing($key), $key, $now);
+        if ($due !== null) {
+            $this->emit('decoy', $ip, (float) $this->cfg['block_score'], $labels, $method, $path, $ua, $ref, true,
+                $this->info($key, $wire) + ($lured ? self::sent($query, $body) : []) + $due);
+        }
         if ($campaign !== null) {
             $this->fanOut($campaign, $key, $now);
         }
@@ -1292,12 +1305,18 @@ final class Shield
                 $t->throttledUntil = $now + $wait;
             }
             $this->stats['throttled']++;
-            $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $info);
+            $due = $this->eventDue($t, $key, $now);
+            if ($due !== null) {
+                $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, ($info ?? []) + $due);
+            }
             return new Decision('throttle', $enforce, $score, $labels, $ref, $ip, retryAfter: $wait, decoy: $decoy);
         }
         $t->throttledUntil = 0.0;
         if ($labels) {
-            $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce, $info);
+            $due = $this->eventDue($t, $key, $now);
+            if ($due !== null) {
+                $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce, ($info ?? []) + $due);
+            }
         }
         return new Decision('pass', $enforce, $t->score(), $labels, $ref, $ip, decoy: $decoy);
     }
@@ -1563,6 +1582,35 @@ final class Shield
     }
 
     /** Recent events kept by the WordPress plugin go through here. */
+    /**
+     * Whether an event that can come with every request may be logged for this
+     * track (event_budget): null to hold it back, else what it carries besides:
+     * ['held' => n] on the first after a window in which n were held back.
+     */
+    private function eventDue(?Track $t, string $key, float $now): ?array
+    {
+        $budget = $this->cfg['event_budget'];
+        if (!$budget || $t === null) {
+            return [];
+        }
+        $this->dirty[$key] = true;
+        $out = [];
+        if (!$t->evAt || $now - $t->evAt >= $this->cfg['half_life']) {
+            if ($t->evHeld) {
+                $out['held'] = $t->evHeld;
+            }
+            $t->evAt = $now;
+            $t->evN = 0;
+            $t->evHeld = 0;
+        }
+        if ($t->evN >= $budget) {
+            $t->evHeld++;
+            return null;
+        }
+        $t->evN++;
+        return $out;
+    }
+
     private function emit(string $action, string $ip, float $score, array $labels, string $method, string $path, string $ua,
                           string $ref, bool $enforced, ?array $extra = null): void
     {
