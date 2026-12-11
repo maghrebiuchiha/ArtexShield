@@ -178,9 +178,12 @@ Soft signals cannot stop a request on their own, however many fire or however lo
 | Looks for parameters each route takes, from your JS and live traffic, then by trying more | `agent/discovery_gate.go`, `skills/api-recon/SKILL.md` | 12 names on one path within 10 minutes that your own pages never send score 40, hard (`behavior:parameter-guessing`). Tracking tags, cache-busters and searches never count |
 | Opening probe when the goal mentions a CTF or a console: the target, then `HEAD` on `/login`, `/signup`, `/app` and `/docs` inside 4 s, with Go's User-Agent | `server/target_fingerprint.go` | Recognised within 10 s: 40 points, soft alone, hard with any other signal (`artex:opening-probe`), so as ARTEX sends it, it is throttled at once |
 | Takes apart compiled artifacts it downloads (ELF, PE, Mach-O) with Ghidra, for endpoints, keys and debug flags | `skills/ghidra/SKILL.md` | A decoy debug build of a Windows agent, mentioned only in robots.txt, an HTML comment and your JS bundle: fetching it blocks at once, whatever `block_score` is (`decoy:debug-build`) |
+| Sends every paced request with a User-Agent of the operator's choosing (`ARTEX_TARGET_USER_AGENT`) | `egress/egress.go` | Nothing in the decoys or the behaviour sensors depends on the User-Agent; the signatures were always the weak layer |
+| Rotates its egress address through a pool of proxies | `server/proxy_pool.go` | Tripwire tokens and lures say what one client took and another used, which links the addresses (`campaign_window`); IPv6 block widening for /64s inside one /56 or /48 (`v6_escalate_after`) |
+| Its capture proxy's rewrite rules can set any request header but a short list (`Host`, `Content-Length`, the hop-by-hop headers, `Proxy-*`): `Sec-Fetch-Site` too, so every request can claim a page sent it | `docs/traffic-rewrite-rules.md` | Such requests are never scored, so the induced budget limits them: 60 misses (404s and refusals) per 10 minutes for each kind, then they are refused |
 | Resumes a paused or interrupted task where it left off, days later if need be | `server/engine.go`, `server/task_control.go`, `agent/planner.go` | An address's blocks are remembered for a week after the last one ends, also once its track is gone, so the resumed campaign gets the doubled block |
 
-Checked against ARTEX at [`fdc6e5a61431`](https://github.com/BaaRai/ARTEX/tree/fdc6e5a614316193369d54a776c3c1728afe901c) (3 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
+Checked against ARTEX at [`f2723d43a27d`](https://github.com/BaaRai/ARTEX/tree/f2723d43a27d422cf73dfbbd9941fa08025d8bd3) (10 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
 
 ## Keeping up with ARTEX
 
@@ -211,6 +214,7 @@ python tools/artex_watch.py baseline --artex /tmp/artex   # accept it
 ## Development
 
 ```bash
+pip install -e .                          # once: the tests and the simulation import the package
 python -m unittest discover -s tests      # the Python package, every case in spec/vectors.json, and the READMEs
 python examples/simulate.py               # a campaign among legitimate traffic; exits 1 if any visitor is stopped
 ```

@@ -1,5 +1,5 @@
 {
-  "artex_commit": "fdc6e5a614316193369d54a776c3c1728afe901c",
+  "artex_commit": "f2723d43a27d422cf73dfbbd9941fa08025d8bd3",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -9,6 +9,29 @@
     "browser.runtime_headless_default": {
       "file": "skills/api-recon/scripts/runtime_harvest.js",
       "value": true
+    },
+    "capture.rewrite_refused_headers": {
+      "file": "docs/traffic-rewrite-rules.md",
+      "value": [
+        "Connection",
+        "Content-Length",
+        "Expect",
+        "Host",
+        "Keep-Alive",
+        "Proxy-*",
+        "TE",
+        "Trailer",
+        "Transfer-Encoding",
+        "Upgrade"
+      ]
+    },
+    "egress.proxy_pool": {
+      "file": "server/proxy_pool.go",
+      "value": true
+    },
+    "egress.target_user_agent": {
+      "file": "egress/egress.go",
+      "value": "ARTEX_TARGET_USER_AGENT"
     },
     "gate.checks": {
       "file": "agent/discovery_gate.go",

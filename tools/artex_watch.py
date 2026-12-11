@@ -49,6 +49,8 @@ WORDLIST = "skills/api-recon/wordlists/api.txt"
 FINGERPRINT = "server/target_fingerprint.go"
 GATE = "agent/discovery_gate.go"
 GHIDRA = "skills/ghidra/SKILL.md"
+PROXY_POOL = "server/proxy_pool.go"
+REWRITE_DOC = "docs/traffic-rewrite-rules.md"
 GO_DEFAULT_UA = "Go-http-client/1.1"     # what Go's net/http sends when a request sets no User-Agent
 
 # Code that would hide a browser's automation from the page (and so from a
@@ -306,6 +308,19 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
         "func (g *Governor) backoff")
     put("pacing.jitter_source", EGRESS, _digest(_go_func(egress, "func (g *Governor) jitterBound(")),
         "func (g *Governor) jitterBound")
+    # A User-Agent of the operator's choosing on every paced request: signatures are the weak layer.
+    m = re.search(r'os\.Getenv\(\s*"(ARTEX_TARGET_USER_AGENT)"\s*\)', egress)
+    put("egress.target_user_agent", EGRESS, m and m.group(1), 'os.Getenv("ARTEX_TARGET_USER_AGENT")')
+    # Egress through a pool of proxies: addresses rotate, which campaigns and block widening answer.
+    pool = _read(root, PROXY_POOL)
+    put("egress.proxy_pool", PROXY_POOL, True if pool and re.search(r"\bproxy pool\b", pool, re.I) else None,
+        "the proxy pool")
+    # Headers the capture proxy's rewrite rules may not set. Any other, Sec-Fetch-* included, can be set on every
+    # request, which the induced budget answers.
+    doc = _read(root, REWRITE_DOC) or ""
+    m = re.search(r"These header targets are refused:(.*?)\.\s", doc, re.S)
+    put("capture.rewrite_refused_headers", REWRITE_DOC, m and sorted(set(re.findall(r"`([^`]+)`", m.group(1)))),
+        "These header targets are refused: ...")
 
     put("harvest.api_hint", HARVEST, _py_regex(_py_assign(harvest, "API_HINT")), "API_HINT = re.compile(...)")
     put("harvest.asset_ext", HARVEST, _py_regex(_py_assign(harvest, "ASSET_EXT")), "ASSET_EXT = re.compile(...)")

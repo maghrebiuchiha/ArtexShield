@@ -35,7 +35,12 @@ func label(ref *string) string {
 	return ua
 }
 ''',
+    "server/proxy_pool.go": "package server\n\n// --- proxy pool (#545) ---\n",
+    "docs/traffic-rewrite-rules.md": ("A rule can never change the scheme, the host or the port. These header targets are "
+                                      "refused: `Host`,\n`Content-Length`, `Connection` and every `Proxy-*` header. A "
+                                      "header value cannot contain a line break.\n"),
     "egress/egress.go": '''package egress
+func target() string { return strings.TrimSpace(os.Getenv("ARTEX_TARGET_USER_AGENT")) }
 const MaxJitter = 250 * time.Millisecond
 var Profiles = map[string]Profile{
 	"quiet":      {Name: "quiet", RPS: 2, Burst: 4, Jitter: 0.5, MaxDelay: time.Minute},
@@ -180,6 +185,10 @@ class Watch(unittest.TestCase):
         self.assertEqual(facts["probe.fingerprint_gate"]["value"]["env"], "ARTEX_FINGERPRINT_PROBES")
         self.assertEqual(facts["probe.fingerprint_timeouts"]["value"], {"whole_s": 4.0, "request_s": 3.0, "redirects": 4})
         self.assertEqual(facts["ua.fingerprint"]["value"], "Go-http-client/1.1")
+        self.assertEqual(facts["egress.target_user_agent"]["value"], "ARTEX_TARGET_USER_AGENT")
+        self.assertIs(facts["egress.proxy_pool"]["value"], True)
+        self.assertEqual(facts["capture.rewrite_refused_headers"]["value"],
+                         ["Connection", "Content-Length", "Host", "Proxy-*"])
 
     def test_an_unchanged_checkout_reports_nothing(self):
         self.assertEqual(self.check(), [])
