@@ -37,7 +37,7 @@ from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Text
 
 from .chain import ZERO, link
 from .timeline import (Campaign, Log, _iso, _labels, _value, client_key, event_span, render_campaign,
-                       render_client)
+                       render_client, shown)
 
 _ID = re.compile(r"[0-9a-f]{16}\Z")
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -316,12 +316,12 @@ def bundle(s: Scan, c: Campaign, out: str, now: float, keyed: bool = False, vers
 
 def _readme(c: Campaign, s: Scan, count: int, used: Dict[str, ChainReport], unsealed: List[int], keyed: bool,
             now: float, version: str) -> str:
-    what = f"campaign {c.id}" if len(c.members) > 1 else f"client {c.id}"
+    what = f"campaign {shown(c.id)}" if len(c.members) > 1 else f"client {shown(c.id)}"
     out = [f"artex-shield evidence: {what}", "",
            f"Made {_iso(now)} by artex-shield {version}".rstrip() + " from these event logs:"]
     for path, digest, lines in s.digests:
-        out.append(f"  {os.path.basename(path)}  {lines} lines  sha256 {digest}")
-    out += ["", f"Addresses ({len(c.members)}): " + ", ".join(c.members),
+        out.append(f"  {shown(os.path.basename(path))}  {lines} lines  sha256 {digest}")
+    out += ["", f"Addresses ({len(c.members)}): " + ", ".join(map(shown, c.members)),
             f"Activity: {_iso(c.start)} to {_iso(c.end)} (UTC)", "",
             "Files",
             f"  events.jsonl  the {count} events about these addresses, exactly as logged, in log order",

@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from .evidence import Scan
-from .timeline import Campaign, _iso, render_history
+from .timeline import Campaign, _iso, render_history, shown
 
 BOOTSTRAP = "https://data.iana.org/rdap/"      # holds ipv4.json and ipv6.json (RFC 9224)
 MAX_BYTES = 1 << 20
@@ -290,7 +290,7 @@ def _others(text: str, others: Iterable[str]) -> str:
     """`text` with the addresses in `others` (the campaign's addresses on other
     networks) written as "another address": a provider is told only of its own."""
     for other in others:
-        text = re.sub(r"(?<![0-9A-Za-z.:-])" + re.escape(other) + r"(?![0-9A-Za-z.:/])", "another address", text)
+        text = re.sub(r"(?<![0-9A-Za-z.:-])" + re.escape(shown(other)) + r"(?![0-9A-Za-z.:/])", "another address", text)
     return text
 
 
@@ -369,9 +369,9 @@ def _draft(s: Scan, c: Campaign, members: List[str], others: List[str], emails: 
     for m in members:
         net = found.get(m)
         if isinstance(net, Network):
-            lines.append(f"  {m}  {net.describe()}".rstrip())
+            lines.append(f"  {shown(m)}  {net.describe()}".rstrip())
         else:
-            lines.append(f"  {m}" + (f"  (no contact found: {net})" if net else ""))
+            lines.append(f"  {shown(m)}" + (f"  (no contact found: {shown(net)})" if net else ""))
     if others:
         lines.append("")
         lines += _wrap(f"{'They' if len(members) > 1 else 'It'} acted together with {len(others)} other "
@@ -379,7 +379,7 @@ def _draft(s: Scan, c: Campaign, members: List[str], others: List[str], emails: 
                        f"\"another address\".")
     lines += ["", "What each address did, from our logs (times are UTC):"]
     for m in members:
-        lines += ["", m] + history(s, m, others)
+        lines += ["", shown(m)] + history(s, m, others)
     nets = [found.get(m) for m in members]
     lookups = sorted({f"{n.registry} ({n.url.rsplit('/ip/', 1)[0]}/)" for n in nets if isinstance(n, Network)})
     close = ""
@@ -399,16 +399,16 @@ def _draft(s: Scan, c: Campaign, members: List[str], others: List[str], emails: 
 
 
 def index(c: Campaign, found: Dict[str, Union[Network, str]], made: List[Draft], now: float) -> str:
-    lines = [f"artex-shield report: {'campaign' if len(c.members) > 1 else 'client'} {c.id}, {_iso(now)}",
+    lines = [f"artex-shield report: {'campaign' if len(c.members) > 1 else 'client'} {shown(c.id)}, {_iso(now)}",
              "Nothing was sent. Each draft below is for you to read, finish and send, or not.", ""]
     for d in made:
         lines.append(f"{d.name}: " + (", ".join(d.emails) if d.emails else "no contact found"))
         for m in d.members:
             net = found.get(m)
             if isinstance(net, Network):
-                lines.append(f"  {m}  {net.describe()}  {net.url}".rstrip())
+                lines.append(f"  {shown(m)}  {net.describe()}  {shown(net.url)}".rstrip())
             else:
-                lines.append(f"  {m}  {net or 'not looked up (--no-lookup)'}")
+                lines.append(f"  {shown(m)}  {shown(net or 'not looked up (--no-lookup)')}")
     return "\n".join(lines) + "\n"
 
 

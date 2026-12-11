@@ -45,7 +45,7 @@ from .core import Config
 from .evidence import Scan, bundle, chain_state, default_name, find, render_verdict, scan
 from .proxy import _host_port
 from .report import BOOTSTRAP, Lookup, Network, RDAPError, drafts, index, write
-from .timeline import client_key, read_logs, render_campaign, render_client, render_list
+from .timeline import client_key, read_logs, render_campaign, render_client, render_list, shown
 
 SECRET_ENV = "ARTEX_SHIELD_EVENT_CHAIN_SECRET"
 
@@ -209,7 +209,7 @@ def _evidence(args: argparse.Namespace) -> int:
     except FileExistsError:
         raise SystemExit(f"artex-shield evidence: {out} is there already; it is never overwritten")
     print(f"artex-shield evidence: wrote {out}: {made['events']} event(s) about {len(c.members)} address(es) of "
-          f"{c.id}", file=sys.stderr)
+          f"{shown(c.id)}", file=sys.stderr)
     if made["chains"] == 0:
         print("artex-shield evidence: these events carry no hash chain (the log was written with event_chain off)",
               file=sys.stderr)
@@ -234,8 +234,8 @@ def _report(args: argparse.Namespace) -> int:
             except ValueError:
                 found[member] = "not an address"
             net = found[member]
-            print(f"artex-shield report: {member}: " + (", ".join(net.emails) or "no abuse contact" if
-                                                         isinstance(net, Network) else net), file=sys.stderr)
+            print(f"artex-shield report: {shown(member)}: " + (", ".join(net.emails) or "no abuse contact" if
+                                                         isinstance(net, Network) else shown(net)), file=sys.stderr)
     made = drafts(s, c, found, now, chain_state(s, c.members), __version__)
     out = args.out or "reports-" + default_name(c, now)[len("evidence-"):-len(".zip")]
     files = {d.name: d.text for d in made}

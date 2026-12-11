@@ -43,6 +43,18 @@ _WHERE = {"header": "a header", "cookie": "a cookie", "query": "the query", "pat
 _PROVENANCE = re.compile(r"\A(?:lure|tripwire|campaign|surface|callback):|\Adecoy:(?:honeytoken|tripwire)-|\Ablocklist\Z")
 
 
+def shown(value: object) -> str:
+    """`value` as one line of plain ASCII for a terminal or a text file: each
+    character outside printable ASCII, and the backslash, written as Python
+    writes it in a string (\\n, \\x1b, \\u2028). Log fields come from clients:
+    printed as they are, a path could start new lines in a report or send
+    escape sequences to the reader's terminal."""
+    text = value if isinstance(value, str) else str(value)
+    if text.isascii() and text.isprintable() and "\\" not in text:
+        return text
+    return text.encode("unicode_escape").decode("ascii")
+
+
 def _iso(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
 
@@ -270,9 +282,10 @@ class Log:
                 continue
             if e.get("action") == "callback":
                 via = _value(labels, "callback:") or "?"
-                what = f"{key} reached {e.get('host', '?')}, a callback name made for {issued_to} ({via})"
+                what = (f"{shown(key)} reached {shown(e.get('host', '?'))}, a callback name made for {shown(issued_to)} "
+                        f"({shown(via)})")
             else:
-                what = f"{key} sent back the {_place(labels)} token given to {issued_to}"
+                what = f"{shown(key)} sent back the {shown(_place(labels))} token given to {shown(issued_to)}"
             out.append(Entry(at, key, what, [], e))
         return sorted(out, key=lambda entry: entry.at)
 
@@ -297,7 +310,7 @@ class Log:
                 entry = self._entry(at, key, e, labels)
                 if e.get("ua") and e.get("ua") != ua and e.get("method") not in ("", "-", None):
                     ua = e["ua"]
-                    entry.details.append(f"user agent: {ua}")
+                    entry.details.append(f"user agent: {shown(ua)}")
                 out.append(entry)
             elif _value(labels, "tripwire:issued-to=") == key:
                 out.append(self._given(at, key, e, labels))
@@ -313,7 +326,7 @@ class Log:
         action, score = e.get("action"), e.get("score")
         linked_by = _value(labels, "campaign:linked-by=")
         if action == "block" and linked_by:
-            what = f"blocked with campaign {_campaign(labels)}, linked by {linked_by}"
+            what = f"blocked with campaign {shown(_campaign(labels))}, linked by {shown(linked_by)}"
         elif action == "block" and "behavior:network-rotation" in labels:
             what = "blocked: the whole prefix, for addresses rotated inside it"
         elif action in ("score", "throttle", "block"):
@@ -323,38 +336,40 @@ class Log:
         elif action == "refuse":
             what = "refused: a page made the browser send it"
         elif action == "decoy":
-            what = f"on the decoy {_value(labels, 'surface:') or 'surface'}"
+            what = f"on the decoy {shown(_value(labels, 'surface:') or 'surface')}"
         elif action == "friendly":
-            what = "verified assessment: " + (_value(labels, "iff:engagement=") or "")
+            what = "verified assessment: " + shown(_value(labels, "iff:engagement=") or "")
         elif action == "callback":
-            what = f"callback: reached {e.get('host', '?')} by {_value(labels, 'callback:') or '?'}"
+            what = f"callback: reached {shown(e.get('host', '?'))} by {shown(_value(labels, 'callback:') or '?')}"
         else:
-            what = str(action)
+            what = shown(action)
         if e.get("method") not in ("", "-", None):
-            what += f"  {e['method']} {e.get('path', '')}"
+            what += f"  {shown(e['method'])} {shown(e.get('path', ''))}"
         if e.get("ip") != key:
-            what += f"  (from {e['ip']})"
+            what += f"  (from {shown(e['ip'])})"
         if action == "callback":
-            details = [f"a name made for {e.get('issued_to', '?')} at {_place(labels)}, given {e.get('issued', '?')}"]
+            details = [f"a name made for {shown(e.get('issued_to', '?'))} at {shown(_place(labels))}, "
+                       f"given {shown(e.get('issued', '?'))}"]
         else:
             details = _provenance(e, labels, key)
         signals = [l for l in labels if not _PROVENANCE.match(l) and not l.startswith("iff:")
                    and l != "behavior:network-rotation"]
         if signals:
-            details.insert(0, "signals: " + ", ".join(signals))
+            details.insert(0, "signals: " + ", ".join(shown(l) for l in signals))
         if "query" in e or "body" in e:
-            details.append(f"sent: query {json.dumps(e.get('query', ''))}, body {json.dumps(e.get('body', ''))}")
+            details.append(f"sent: query {shown(json.dumps(e.get('query', '')))}, body {shown(json.dumps(e.get('body', '')))}")
         return Entry(at, key, what, details, e)
 
     def _given(self, at: float, key: str, e: dict, labels: List[str]) -> Entry:
         """Another client used something `key` was given."""
         if _dns(e):
-            what = f"its callback name {e.get('host', '?')} was looked up (by the resolver {e.get('ip')})"
+            what = f"its callback name {shown(e.get('host', '?'))} was looked up (by the resolver {shown(e.get('ip'))})"
         elif e.get("action") == "callback":
-            what = (f"its callback name {e.get('host', '?')} was reached by {client_key(e['ip'])} "
-                    f"({_value(labels, 'callback:') or '?'})")
+            what = (f"its callback name {shown(e.get('host', '?'))} was reached by {shown(client_key(e['ip']))} "
+                    f"({shown(_value(labels, 'callback:') or '?')})")
         else:
-            what = f"its {_place(labels)} token, given {e.get('issued', '?')}, was sent back by {client_key(e['ip'])}"
+            what = (f"its {shown(_place(labels))} token, given {shown(e.get('issued', '?'))}, was sent back by "
+                    f"{shown(client_key(e['ip']))}")
         return Entry(at, key, what, [], e)
 
 
@@ -376,16 +391,16 @@ def _provenance(e: dict, labels: List[str], key: str) -> List[str]:
     for label in labels:
         if label.startswith("decoy:honeytoken-"):
             where = _WHERE.get(label[len("decoy:honeytoken-"):], label)
-            out.append(f"lure planted at {lure}, sent in {where}" if lure else f"honeytoken, sent in {where}")
+            out.append(f"lure planted at {shown(lure)}, sent in {shown(where)}" if lure else f"honeytoken, sent in {shown(where)}")
         elif label.startswith("decoy:tripwire-"):
             where = _WHERE.get(label[len("decoy:tripwire-"):], label)
             to = _value(labels, "tripwire:issued-to=") or "this client"
             when = f" at {e['issued']}" if isinstance(e.get("issued"), str) else ""
-            out.append(f"tripwire token from {_place(labels)}, given to {to}{when}, sent in {where}")
+            out.append(f"tripwire token from {shown(_place(labels))}, given to {shown(to)}{shown(when)}, sent in {shown(where)}")
     cid = _campaign(labels)
     if cid and not _value(labels, "campaign:linked-by="):
         merged = [l[len("campaign:merged="):] for l in labels if l.startswith("campaign:merged=")]
-        out.append(f"campaign {cid}" + (f", which took in {', '.join(merged)}" if merged else ""))
+        out.append(f"campaign {shown(cid)}" + (f", which took in {', '.join(map(shown, merged))}" if merged else ""))
     return out
 
 
@@ -410,24 +425,24 @@ def render_history(log: Log, key: str, indent: str = "") -> Iterator[str]:
 
 
 def render_campaign(log: Log, c: Campaign) -> Iterator[str]:
-    yield (f"campaign {c.id}: {len(c.members)} addresses, {_iso(c.start)} to {_iso(c.end)}"
-           + (f" (the shield's name{'s' if len(c.names) > 1 else ''}: {', '.join(c.names)})"
+    yield (f"campaign {shown(c.id)}: {len(c.members)} addresses, {_iso(c.start)} to {_iso(c.end)}"
+           + (f" (the shield's name{'s' if len(c.names) > 1 else ''}: {', '.join(map(shown, c.names))})"
               if c.names and c.names != [c.id] else ""))
-    yield "  " + ", ".join(c.members)
+    yield "  " + ", ".join(map(shown, c.members))
     yield ""
     yield "links"
     for entry in log.links(c):
         yield f"  {_iso(entry.at)}  {entry.what}"
     for member in c.members:
         yield ""
-        yield member
+        yield shown(member)
         yield from render_history(log, member, "  ")
 
 
 def render_client(log: Log, key: str) -> Iterator[str]:
     c = log.campaign_of(key)
     others = [m for m in c.members if m != key] if c else []
-    yield key + (f" (campaign {c.id}, with {', '.join(others)})" if c else "")
+    yield shown(key) + (f" (campaign {shown(c.id)}, with {', '.join(map(shown, others))})" if c else "")
     yield from render_history(log, key)
 
 
@@ -436,4 +451,4 @@ def render_list(log: Log) -> Iterator[str]:
     if not found:
         yield "no campaigns in the log"
     for c in found.values():
-        yield f"{c.id}  {len(c.members)} addresses  {_iso(c.start)} to {_iso(c.end)}  {' '.join(c.members)}"
+        yield f"{shown(c.id)}  {len(c.members)} addresses  {_iso(c.start)} to {_iso(c.end)}  {' '.join(map(shown, c.members))}"
