@@ -556,6 +556,14 @@ def wsgi_site(s, real=("/", "/products", "/thread/7")):
 
 
 # What a browser adds when a page, not the person, made it send the request.
+def unscored(s, ip):
+    """What is held against `ip`: its score, 0 when it has no track. An
+    induced request makes a track for its budget (Config.induced_budget), and
+    never scores."""
+    t = s._tracks.get(ip)
+    return 0.0 if t is None else t.score
+
+
 CROSS_SITE_IMAGE = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
                                     "Sec-Fetch-Dest": "image", "Referer": "https://forum.example/"})
 CROSS_SITE_LINK = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
@@ -784,7 +792,7 @@ class ArtifactProbes(unittest.TestCase):
         forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"})
         for path in self.FILES + self.LISTINGS:
             self.assertEqual(self.ask(s, c, path, headers=forced).action, "pass", path)
-        self.assertNotIn(self.IP, s._tracks)
+        self.assertEqual(unscored(s, self.IP), 0.0)
 
     def test_config(self):
         for bad in ("/static/models", ["/"], ["static/models"]):
@@ -819,7 +827,7 @@ class InducedRequests(unittest.TestCase):
         self.assertEqual(events[-1]["action"], "refuse")
         self.assertEqual(s.stats["refused"], 1)
         self.assertEqual((s.stats["blocked"], s.stats["throttled"]), (0, 0))
-        self.assertNotIn("192.0.2.210", s._tracks)
+        self.assertEqual(unscored(s, "192.0.2.210"), 0.0)
 
     def test_nothing_another_page_forces_is_held_against_the_visitor(self):
         for name, headers in INDUCED.items():
@@ -834,10 +842,76 @@ class InducedRequests(unittest.TestCase):
                 c.t += 0.01
                 self.assertIn(visit(path, query, headers), (200, 403, 404), f"{name}: {path}")
             self.assertEqual(s.blocklist(), {}, name)
-            self.assertNotIn("192.0.2.200", s._tracks, name)
+            self.assertEqual(unscored(s, "192.0.2.200"), 0.0, name)
             for _ in range(5):
                 c.t += 1
                 self.assertEqual(visit("/products"), 200, name)
+
+    def test_a_client_that_says_a_page_sent_it_gets_a_budget_not_a_free_pass(self):
+        """Sec-Fetch-Site is the client's word. One that claims every request
+        came from another site is never scored, but it gets induced_budget
+        404s and refusals per induced_window; past that its induced requests
+        are refused, so it cannot guess paths or try payloads for ever."""
+        for name, headers in (("cross-site", CROSS_SITE_IMAGE), ("foreign Referer", OLD_BROWSER_FOREIGN_REFERER),
+                              ("the site's own page", OWN_PAGE_IMAGE)):
+            s, c = shield()
+            ip = "198.51.100.230"
+            answers = []
+            for i in range(80):
+                c.t += 1
+                d = s.check(ip, "GET", f"/guess-{i}", headers=dict(headers, Host="shop.example"))
+                answers.append(d.action)
+                if not d.stop:
+                    s.observe(ip, f"/guess-{i}", 404, d.induced, "", d.method)
+            self.assertEqual(answers[:60], ["pass"] * 60, name)
+            self.assertEqual(answers[60:], ["refuse"] * 20, name)
+            d = s.check(ip, "GET", "/products", headers=dict(headers, Host="shop.example"))
+            self.assertEqual((d.action, d.hits), ("refuse", ["behavior:induced-over-budget"]), name)
+            self.assertEqual((s.blocklist(), unscored(s, ip)), ({}, 0.0), name)
+            c.t += 600                                          # the window ends
+            self.assertEqual(s.check(ip, "GET", "/products", headers=dict(headers, Host="shop.example")).action, "pass")
+        s, c = shield()
+        for i in range(70):                                     # payloads, each refused: misses too
+            c.t += 1
+            d = s.check("198.51.100.231", "GET", "/item", f"id={i}' UNION SELECT null--",
+                        dict(CROSS_SITE_IMAGE, Host="shop.example"))
+        self.assertEqual(d.hits, ["payload:sqli", "behavior:induced-over-budget"])
+        self.assertEqual(s.blocklist(), {})
+
+    def test_the_budgets_for_the_sites_own_pages_and_for_other_sites_are_apart(self):
+        """A page elsewhere full of dead links to this site spends the budget
+        for requests other sites start; the site's own pages still load their
+        images, and the visitor's own browsing is never touched."""
+        s, c = shield()
+        ip = "198.51.100.232"
+        for i in range(120):
+            c.t += 0.05
+            d = s.check(ip, "GET", f"/dead-{i}.png", headers=dict(CROSS_SITE_IMAGE, Host="shop.example"))
+            if not d.stop:
+                s.observe(ip, f"/dead-{i}.png", 404, d.induced, "", d.method)
+        self.assertEqual(s.check(ip, "GET", "/logo.png", headers=dict(CROSS_SITE_IMAGE, Host="shop.example")).action,
+                         "refuse")
+        self.assertEqual(s.check(ip, "GET", "/logo.png", headers=dict(OWN_PAGE_IMAGE, Host="shop.example")).action,
+                         "pass")
+        self.assertEqual(s.check(ip, "GET", "/products", headers=dict(DIRECT["typed"], Host="shop.example")).action,
+                         "pass")
+
+    def test_twenty_times_the_budget_in_all(self):
+        s, c = shield(induced_budget=5)
+        actions = []
+        for i in range(105):
+            c.t += 0.1
+            actions.append(s.check("198.51.100.233", "GET", "/", headers=dict(CROSS_SITE_IMAGE, Host="shop.example")).action)
+        self.assertEqual(actions, ["pass"] * 100 + ["refuse"] * 5)
+        s, c = shield(induced_budget=0)                          # off
+        for i in range(200):
+            c.t += 0.1
+            self.assertEqual(s.check("198.51.100.234", "GET", f"/x{i}", headers=dict(CROSS_SITE_IMAGE, Host="shop.example")
+                                     ).action, "pass")
+        with self.assertRaises(ValueError):
+            Config(induced_budget=-1)
+        with self.assertRaises(ValueError):
+            Config(induced_window=0)
 
     def test_referer_carrying_a_callback_marker_does_not_block_the_visitor(self):
         s, c = shield()
@@ -913,7 +987,7 @@ class InducedRequests(unittest.TestCase):
         for i in range(40):
             self.assertEqual(asyncio.run(call(f"/junk-{i}", embedded)), 404)
         self.assertEqual(s.blocklist(), {})
-        self.assertNotIn("192.0.2.220", s._tracks)
+        self.assertEqual(unscored(s, "192.0.2.220"), 0.0)
 
 
 class MonitorMode(unittest.TestCase):

@@ -144,6 +144,17 @@ class Config:
     # signal that one request is refused. True: score it like any other, which
     # lets anyone who can show your visitors an image tag get them blocked.
     score_induced: bool = False
+    # A client can say a page made it send its requests (Sec-Fetch-Site:
+    # cross-site, a Referer from elsewhere) and so never be scored. Each
+    # address gets this many induced requests answered 404, or refused for a
+    # hard signal, per induced_window, counted apart for those that claim the
+    # site's own pages embed them (Sec-Fetch-Site: same-origin) and the rest;
+    # and 20 times as many induced requests in all. Past either, its induced
+    # requests of that kind are refused (behavior:induced-over-budget) until
+    # the window ends. Nothing is ever scored or blocked for it, so a page
+    # full of dead image links costs a visitor only those images. 0 is off.
+    induced_budget: int = 60
+    induced_window: float = 600.0
     max_blocks: int = 100000         # most blocks held; past it the ones nearest expiry go first
     # Each block doubles the next one's length (block_ttl, up to max_block_ttl).
     # An address's count of blocks is kept until this long after its last block
@@ -324,7 +335,7 @@ class Config:
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
                             ("max_blocks", 1), ("max_strike_memory", 1), ("v6_escalate_after", 0),
-                            ("slow_enum_budget", 0),
+                            ("slow_enum_budget", 0), ("induced_budget", 0),
                             ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
@@ -343,6 +354,7 @@ class Config:
         if not self.strike_memory >= 0:
             raise ValueError("strike_memory must be 0 or more")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
+                     "induced_window",
                      "method_matrix_window", "param_guess_window"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
@@ -447,7 +459,8 @@ class _Track:
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
-                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first")
+                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
+                 "ind_n", "ind_miss", "ind_last")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -479,6 +492,10 @@ class _Track:
         self.page_at: Optional[float] = None         # first HTML page served to this client (client check)
         self.checked_at: Optional[float] = None      # last time it completed the client check
         self.automation_at: Optional[float] = None   # last time that check reported automation
+        self.ind_at = 0.0                # when this induced_window began (0: none),
+        self.ind_n = [0, 0]              # induced requests in it (embedded by the site's own pages, the rest),
+        self.ind_miss = [0, 0]           # those answered 404 or refused for a hard signal,
+        self.ind_last = 0                # and the kind of the last one, for observe()
 
     @property
     def score(self) -> float:
@@ -758,6 +775,17 @@ class Shield:
             # refused, which also means a tool gains nothing by posing as one.
             if induced or relayed:
                 labels = [l for l, _, soft in hits + seen if not soft]
+                if induced and cfg.induced_budget:
+                    kind = 0 if h.get("sec-fetch-site", "").strip().lower() == "same-origin" else 1
+                    t = self._track(key, now)
+                    if not t.ind_at or now - t.ind_at >= cfg.induced_window:
+                        t.ind_at, t.ind_n, t.ind_miss = now, [0, 0], [0, 0]
+                    t.ind_n[kind] += 1
+                    t.ind_last = kind
+                    if labels:                          # refused for a hard signal: one more miss
+                        t.ind_miss[kind] += 1
+                    if t.ind_miss[kind] >= cfg.induced_budget or t.ind_n[kind] > 20 * cfg.induced_budget:
+                        labels.append("behavior:induced-over-budget")
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
                 self.stats["refused"] += 1
@@ -811,7 +839,14 @@ class Shield:
             self._client_page(ip)
         bit = self._matrix_bits.get(method.upper()) if method and cfg.method_matrix_threshold else None
         missing = status == 404
-        if induced or not (missing or bit):
+        if induced:                                 # never held against the address: counted in its induced budget
+            if missing and cfg.induced_budget:
+                with self._state():
+                    t = self._tracks.get(_track_key(ip))
+                    if t is not None and t.ind_at and self.clock() - t.ind_at < cfg.induced_window:
+                        t.ind_miss[t.ind_last] += 1
+            return
+        if not (missing or bit):
             return
         key = _track_key(ip)
         refused = status in _MATRIX_REFUSED

@@ -38,6 +38,10 @@ final class Track
     public ?float $pageAt = null;          // first HTML page served (client check)
     public ?float $checkedAt = null;       // last completed client check
     public ?float $automationAt = null;    // last check that reported automation
+    public float $indAt = 0.0;             // when this induced_window began (0: none),
+    public array $indN = [0, 0];           // induced requests in it (embedded by the site's own pages, the rest),
+    public array $indMiss = [0, 0];        // those answered 404 or refused for a hard signal,
+    public int $indLast = 0;               // and the kind of the last one, for observe()
 
     public function __construct(float $now)
     {
@@ -74,7 +78,8 @@ final class Track
             'oa' => $this->probeAt, 'os' => $this->probeSeen, 'ga' => $this->gitAt, 'gk' => $this->gitKinds,
             'f' => $this->soft, 'k' => $this->strikes, 'ku' => $this->strikesUntil,
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
-            'fs' => $this->first];
+            'fs' => $this->first, 'ia' => $this->indAt, 'in' => $this->indN, 'im' => $this->indMiss,
+            'il' => $this->indLast];
     }
 
     public static function fromArray(array $a): self
@@ -108,6 +113,10 @@ final class Track
         $t->checkedAt = $a['c'] === null ? null : (float) $a['c'];
         $t->automationAt = $a['a'] === null ? null : (float) $a['a'];
         $t->first = isset($a['fs']) ? (float) $a['fs'] : null;      // absent from tracks saved before it
+        $t->indAt = (float) ($a['ia'] ?? 0.0);                     // absent from tracks saved before it
+        $t->indN = array_map('intval', $a['in'] ?? [0, 0]);
+        $t->indMiss = array_map('intval', $a['im'] ?? [0, 0]);
+        $t->indLast = (int) ($a['il'] ?? 0);
         return $t;
     }
 }

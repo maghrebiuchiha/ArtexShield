@@ -1525,6 +1525,21 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     end
     if induced or is_relayed then
         local labels = labels_of(concat_lists(hits, seen), true)
+        if induced and cfg.induced_budget > 0 then
+            local kind = py.lower(py.strip(h["sec-fetch-site"] or "")) == "same-origin" and 1 or 2
+            local t = track(self, cx, key, now)
+            if t.ind_at == 0 or now - t.ind_at >= cfg.induced_window then
+                t.ind_at, t.ind_n, t.ind_miss = now, {0, 0}, {0, 0}
+            end
+            t.ind_n[kind] = t.ind_n[kind] + 1
+            t.ind_last = kind
+            if labels[1] then                         -- refused for a hard signal: one more miss
+                t.ind_miss[kind] = t.ind_miss[kind] + 1
+            end
+            if t.ind_miss[kind] >= cfg.induced_budget or t.ind_n[kind] > 20 * cfg.induced_budget then
+                labels[#labels + 1] = "behavior:induced-over-budget"
+            end
+        end
         if not labels[1] then
             return decision("pass", enforce, 0, {}, ref, addr, {induced = true})
         end
@@ -1689,7 +1704,17 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     end
     local flag = method ~= "" and cfg.method_matrix_threshold > 0 and self.matrix_bits[py.upper(method)] or nil
     local missing = status == 404
-    if induced or not (missing or flag) then
+    if induced then                                   -- never held against the address: counted in its induced budget
+        if missing and cfg.induced_budget > 0 then
+            local t = existing(self, cx, key)
+            if t and t.ind_at > 0 and self:now() - t.ind_at < cfg.induced_window then
+                t.ind_miss[t.ind_last] = t.ind_miss[t.ind_last] + 1
+                cx.dirty[key] = true
+            end
+        end
+        return
+    end
+    if not (missing or flag) then
         return
     end
     local refused = status == 404 or status == 405 or status == 501

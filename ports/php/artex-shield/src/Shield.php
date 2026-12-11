@@ -298,6 +298,23 @@ final class Shield
         }
         if ($induced || $relayed) {
             $labels = array_column(array_filter(array_merge($hits, $seen), static fn (array $x): bool => !$x[2]), 0);
+            if ($induced && $cfg['induced_budget']) {
+                $kind = Py::lower(Py::strip($h['sec-fetch-site'] ?? '')) === 'same-origin' ? 0 : 1;
+                $t = $this->track($key, $now);
+                if (!$t->indAt || $now - $t->indAt >= $cfg['induced_window']) {
+                    $t->indAt = $now;
+                    $t->indN = [0, 0];
+                    $t->indMiss = [0, 0];
+                }
+                $t->indN[$kind]++;
+                $t->indLast = $kind;
+                if ($labels) {                          // refused for a hard signal: one more miss
+                    $t->indMiss[$kind]++;
+                }
+                if ($t->indMiss[$kind] >= $cfg['induced_budget'] || $t->indN[$kind] > 20 * $cfg['induced_budget']) {
+                    $labels[] = 'behavior:induced-over-budget';
+                }
+            }
             if (!$labels) {
                 return new Decision('pass', $enforce, 0.0, [], $ref, $ip, induced: true);
             }
@@ -362,7 +379,17 @@ final class Shield
         $bit = ($method !== '' && $cfg['method_matrix_threshold'])
             ? ($this->matrixBits[Py::upper($method)] ?? null) : null;
         $missing = $status === 404;
-        if ($induced || !($missing || $bit)) {
+        if ($induced) {                             // never held against the address: counted in its induced budget
+            if ($missing && $cfg['induced_budget']) {
+                $t = $this->existing($key);
+                if ($t !== null && $t->indAt && $this->now() - $t->indAt < $cfg['induced_window']) {
+                    $t->indMiss[$t->indLast]++;
+                    $this->dirty[$key] = true;
+                }
+            }
+            return;
+        }
+        if (!($missing || $bit)) {
             return;
         }
         $refused = $status === 404 || $status === 405 || $status === 501;

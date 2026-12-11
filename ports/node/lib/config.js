@@ -38,6 +38,12 @@ const DEFAULTS = {
   enumIgnoreExtensions: ["js", "mjs", "css", "map", "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "woff",
     "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm"],
   scoreInduced: false,
+  // Induced requests answered 404 or refused, per inducedWindow, for each
+  // address: those the site's own pages embed and the rest apart; 20 times as
+  // many in all. Past either, its induced requests of that kind are refused.
+  // Never scored. 0 is off.
+  inducedBudget: 60,
+  inducedWindow: 600,
   maxBlocks: 100000,
   strikeMemory: 7 * 86400,
   maxStrikeMemory: 100000,
@@ -178,7 +184,7 @@ function makeConfig(options = {}) {
   const c = { ...DEFAULTS, ...options };
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
-    ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
+    ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0], ["inducedBudget", 0],
     ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }
@@ -192,7 +198,7 @@ function makeConfig(options = {}) {
   if (!(c.campaignWindow >= 0)) throw new Error("campaignWindow must be 0 (off) or positive");
   if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
-    "methodMatrixWindow", "paramGuessWindow"]) {
+    "methodMatrixWindow", "paramGuessWindow", "inducedWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");

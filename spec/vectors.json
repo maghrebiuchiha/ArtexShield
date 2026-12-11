@@ -2506,56 +2506,6 @@
   },
   {
    "config": {},
-   "path": "/junk-50",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-51",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-52",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-53",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-54",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-55",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-56",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-57",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-58",
-   "expect": null
-  },
-  {
-   "config": {},
-   "path": "/junk-59",
-   "expect": null
-  },
-  {
-   "config": {},
    "path": "/",
    "expect": null
   },
@@ -8654,6 +8604,18 @@
     "enum_404_threshold": 0
    },
    "error": "enum_404_threshold must be at least 1"
+  },
+  {
+   "config": {
+    "induced_budget": -1
+   },
+   "error": "induced_budget must be at least 0"
+  },
+  {
+   "config": {
+    "induced_window": 0
+   },
+   "error": "induced_window must be positive"
   },
   {
    "config": {
@@ -51320,6 +51282,576 @@
    ]
   },
   {
+   "id": "InducedRequests/test_a_client_that_says_a_page_sent_it_gets_a_budget_not_a_free_pass#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 60,
+     "at": 1,
+     "dt": [
+      1,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}"
+       }
+      },
+      {
+       "observe": {
+        "induced": true,
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}",
+        "status": 404
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 20,
+     "at": 61,
+     "dt": [
+      1
+     ],
+     "i_from": 60,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 20,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 80,
+     "request": {
+      "ip": "198.51.100.230",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image",
+       "Referer": "https://forum.example/",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 80,
+     "expect_blocklist": []
+    },
+    {
+     "at": 680,
+     "request": {
+      "ip": "198.51.100.230",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image",
+       "Referer": "https://forum.example/",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_a_client_that_says_a_page_sent_it_gets_a_budget_not_a_free_pass#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 60,
+     "at": 1,
+     "dt": [
+      1,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/post/9",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}"
+       }
+      },
+      {
+       "observe": {
+        "induced": true,
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}",
+        "status": 404
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 20,
+     "at": 61,
+     "dt": [
+      1
+     ],
+     "i_from": 60,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/post/9",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 20,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 80,
+     "request": {
+      "ip": "198.51.100.230",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Referer": "https://forum.example/post/9",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 80,
+     "expect_blocklist": []
+    },
+    {
+     "at": 680,
+     "request": {
+      "ip": "198.51.100.230",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Referer": "https://forum.example/post/9",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_a_client_that_says_a_page_sent_it_gets_a_budget_not_a_free_pass#3",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 60,
+     "at": 1,
+     "dt": [
+      1,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://shop.example/thread/7",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "same-origin",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}"
+       }
+      },
+      {
+       "observe": {
+        "induced": true,
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}",
+        "status": 404
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 20,
+     "at": 61,
+     "dt": [
+      1
+     ],
+     "i_from": 60,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://shop.example/thread/7",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "same-origin",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.230",
+        "method": "GET",
+        "path": "/guess-{i}"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 20,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 80,
+     "request": {
+      "ip": "198.51.100.230",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "same-origin",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image",
+       "Referer": "https://shop.example/thread/7",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 80,
+     "expect_blocklist": []
+    },
+    {
+     "at": 680,
+     "request": {
+      "ip": "198.51.100.230",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "same-origin",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image",
+       "Referer": "https://shop.example/thread/7",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_a_client_that_says_a_page_sent_it_gets_a_budget_not_a_free_pass#4",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 70,
+     "at": 1,
+     "dt": [
+      1
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.231",
+        "method": "GET",
+        "path": "/item",
+        "query": "id={i}' UNION SELECT null--"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 59,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "payload:sqli"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "payload:sqli"
+         ],
+         "score": 0
+        }
+       ]
+      },
+      {
+       "times": 11,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget",
+          "payload:sqli"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget",
+          "payload:sqli"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 70,
+     "expect_blocklist": []
+    }
+   ]
+  },
+  {
    "id": "InducedRequests/test_a_forged_marker_gets_no_attack_request_through#1",
    "config": {
     "mode": "enforce",
@@ -52867,6 +53399,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -52893,6 +53426,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -52919,6 +53453,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -52945,6 +53480,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -52970,6 +53506,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -52995,6 +53532,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -53020,6 +53558,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "tool:sqlmap"
       ],
       "score": 0
@@ -53608,6 +54147,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -53631,6 +54171,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -53654,6 +54195,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -53677,6 +54219,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -53700,6 +54243,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -53722,6 +54266,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -53744,6 +54289,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -53767,6 +54313,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -53790,6 +54337,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -53813,6 +54361,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -53836,6 +54385,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -53859,6 +54409,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -53881,6 +54432,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -53903,6 +54455,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -53926,6 +54479,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -53949,6 +54503,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -53972,6 +54527,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -53995,6 +54551,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -54018,6 +54575,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54040,6 +54598,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54062,6 +54621,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -54084,6 +54644,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "tool:sqlmap"
       ],
       "score": 0
@@ -54107,6 +54668,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -54130,6 +54692,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -54153,6 +54716,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -54176,6 +54740,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -54199,6 +54764,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54221,6 +54787,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54243,6 +54810,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -54266,6 +54834,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -54289,6 +54858,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -54312,6 +54882,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -54335,6 +54906,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -54358,6 +54930,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54380,6 +54953,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54402,6 +54976,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -54425,6 +55000,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -54448,6 +55024,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -54471,6 +55048,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -54494,6 +55072,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -54517,6 +55096,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54539,6 +55119,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54561,6 +55142,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -54583,6 +55165,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "tool:sqlmap"
       ],
       "score": 0
@@ -54606,6 +55189,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -54629,6 +55213,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -54652,6 +55237,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -54675,6 +55261,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -54698,6 +55285,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54720,6 +55308,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54742,6 +55331,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -54765,6 +55355,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -54788,6 +55379,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -54811,6 +55403,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -54834,6 +55427,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -54857,6 +55451,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54879,6 +55474,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -54901,6 +55497,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -54924,6 +55521,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:sqli"
       ],
       "score": 0
@@ -54947,6 +55545,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:xss"
       ],
       "score": 0
@@ -54970,6 +55569,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:traversal"
       ],
       "score": 0
@@ -54993,6 +55593,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "payload:cmdi",
        "payload:traversal"
       ],
@@ -55016,6 +55617,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -55038,6 +55640,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:sensitive-file-probe"
       ],
       "score": 0
@@ -55060,6 +55663,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "decoy:canary-path"
       ],
       "score": 0
@@ -55082,6 +55686,7 @@
      "expect": {
       "action": "refuse",
       "hits": [
+       "behavior:induced-over-budget",
        "tool:sqlmap"
       ],
       "score": 0
@@ -56742,7 +57347,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -56780,7 +57385,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -56800,11 +57405,260 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://forum.example/"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -56824,16 +57678,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -56841,18 +57685,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -57326,7 +58172,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -57364,7 +58210,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -57384,11 +58230,260 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "cross-site",
+       "SEC-FETCH-MODE": "navigate",
+       "SEC-FETCH-DEST": "document",
+       "SEC-FETCH-USER": "?1"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -57408,16 +58503,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -57425,18 +58510,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -57910,7 +58997,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -57948,7 +59035,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -57968,11 +59055,260 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-site",
+       "SEC-FETCH-MODE": "cors",
+       "SEC-FETCH-DEST": "empty",
+       "ORIGIN": "https://users.shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -57992,16 +59328,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -58009,18 +59335,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -58494,7 +59822,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -58532,7 +59860,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -58552,11 +59880,260 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "SEC-FETCH-SITE": "same-origin",
+       "SEC-FETCH-MODE": "no-cors",
+       "SEC-FETCH-DEST": "image",
+       "REFERER": "https://shop.example/thread/7"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -58576,16 +60153,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -58593,18 +60160,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -59048,7 +60617,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -59083,7 +60652,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -59103,11 +60672,230 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "REFERER": "https://forum.example/post/9"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -59124,16 +60912,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -59141,18 +60919,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -59596,7 +61376,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -59631,7 +61411,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -59651,11 +61431,230 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "http://forum.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -59672,16 +61671,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -59689,18 +61678,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -60144,7 +62135,7 @@
      }
     },
     {
-     "repeat": 60,
+     "repeat": 50,
      "at": 0.1099998950958252,
      "dt": [
       0.009999990463256836,
@@ -60179,7 +62170,7 @@
      ],
      "expect": [
       {
-       "times": 60,
+       "times": 50,
        "each": [
         {
          "action": "pass",
@@ -60199,11 +62190,230 @@
      ]
     },
     {
+     "at": 0.609999418258667,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-50",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6199994087219238,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-51",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6299993991851807,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-52",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6399993896484375,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-53",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6499993801116943,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-54",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6599993705749512,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-55",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.669999361038208,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-56",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6799993515014648,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-57",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6899993419647217,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-58",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 0.6999993324279785,
+     "request": {
+      "ip": "192.0.2.200",
+      "method": "GET",
+      "path": "/junk-59",
+      "headers": {
+       "HOST": "shop.example",
+       "USER-AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "ACCEPT": "text/html",
+       "ACCEPT-LANGUAGE": "en-US,en;q=0.9",
+       "ORIGIN": "null"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
      "repeat": 600,
      "at": 0.7099993228912354,
      "dt": [
-      0.009999990463256836,
-      0
+      0.009999990463256836
      ],
      "i_from": 0,
      "steps": [
@@ -60220,16 +62430,6 @@
         "method": "GET",
         "path": "/"
        }
-      },
-      {
-       "observe": {
-        "content_type": "text/plain",
-        "induced": true,
-        "ip": "192.0.2.200",
-        "method": "GET",
-        "path": "/",
-        "status": 200
-       }
       }
      ],
      "expect": [
@@ -60237,18 +62437,20 @@
        "times": 600,
        "each": [
         {
-         "action": "pass",
-         "hits": []
-        },
-        null
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
        ],
        "last": [
         {
-         "action": "pass",
-         "hits": [],
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
          "score": 0
-        },
-        null
+        }
        ]
       }
      ]
@@ -60551,6 +62753,190 @@
      "expect_blocklist": [
       "192.0.2.200"
      ]
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_the_budgets_for_the_sites_own_pages_and_for_other_sites_are_apart#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "repeat": 60,
+     "at": 0.04999995231628418,
+     "dt": [
+      0.04999995231628418,
+      0
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.232",
+        "method": "GET",
+        "path": "/dead-{i}.png"
+       }
+      },
+      {
+       "observe": {
+        "induced": true,
+        "ip": "198.51.100.232",
+        "method": "GET",
+        "path": "/dead-{i}.png",
+        "status": 404
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        },
+        null
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        },
+        null
+       ]
+      }
+     ]
+    },
+    {
+     "repeat": 60,
+     "at": 3.049997091293335,
+     "dt": [
+      0.04999995231628418
+     ],
+     "i_from": 60,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.232",
+        "method": "GET",
+        "path": "/dead-{i}.png"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 60,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "at": 5.999994277954102,
+     "request": {
+      "ip": "198.51.100.232",
+      "method": "GET",
+      "path": "/logo.png",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image",
+       "Referer": "https://forum.example/",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "behavior:induced-over-budget"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 5.999994277954102,
+     "request": {
+      "ip": "198.51.100.232",
+      "method": "GET",
+      "path": "/logo.png",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "same-origin",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image",
+       "Referer": "https://shop.example/thread/7",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 5.999994277954102,
+     "request": {
+      "ip": "198.51.100.232",
+      "method": "GET",
+      "path": "/products",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "none",
+       "Sec-Fetch-Mode": "navigate",
+       "Sec-Fetch-Dest": "document",
+       "Host": "shop.example"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
     }
    ]
   },
@@ -61152,6 +63538,134 @@
          "score": 0
         },
         null
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_twenty_times_the_budget_in_all#1",
+   "config": {
+    "mode": "enforce",
+    "induced_budget": 5
+   },
+   "steps": [
+    {
+     "repeat": 105,
+     "at": 0.09999990463256836,
+     "dt": [
+      0.09999990463256836
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.233",
+        "method": "GET",
+        "path": "/"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 100,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
+       ]
+      },
+      {
+       "times": 5,
+       "each": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ]
+        }
+       ],
+       "last": [
+        {
+         "action": "refuse",
+         "hits": [
+          "behavior:induced-over-budget"
+         ],
+         "score": 0
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "InducedRequests/test_twenty_times_the_budget_in_all#2",
+   "config": {
+    "mode": "enforce",
+    "induced_budget": 0
+   },
+   "steps": [
+    {
+     "repeat": 200,
+     "at": 0.09999990463256836,
+     "dt": [
+      0.09999990463256836
+     ],
+     "i_from": 0,
+     "steps": [
+      {
+       "request": {
+        "headers": {
+         "Accept": "text/html",
+         "Accept-Language": "en-US,en;q=0.9",
+         "Host": "shop.example",
+         "Referer": "https://forum.example/",
+         "Sec-Fetch-Dest": "image",
+         "Sec-Fetch-Mode": "no-cors",
+         "Sec-Fetch-Site": "cross-site",
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "ip": "198.51.100.234",
+        "method": "GET",
+        "path": "/x{i}"
+       }
+      }
+     ],
+     "expect": [
+      {
+       "times": 200,
+       "each": [
+        {
+         "action": "pass",
+         "hits": []
+        }
+       ],
+       "last": [
+        {
+         "action": "pass",
+         "hits": [],
+         "score": 0
+        }
        ]
       }
      ]

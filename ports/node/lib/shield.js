@@ -115,6 +115,10 @@ class Track {
     this.pageAt = null;             // first HTML page served (client check)
     this.checkedAt = null;          // last completed client check
     this.automationAt = null;       // last check that reported automation
+    this.indAt = 0;                 // when this inducedWindow began (0: none),
+    this.indN = [0, 0];             // induced requests in it (embedded by the site's own pages, the rest),
+    this.indMiss = [0, 0];          // those answered 404 or refused for a hard signal,
+    this.indLast = 0;               // and the kind of the last one, for observe()
   }
 
   get score() { return this.hard + this.softPoints; }
@@ -322,6 +326,21 @@ class Shield {
     }
     if (induced || isRelayed) {
       const labels = hits.concat(seen).filter(([, , soft]) => !soft).map(([l]) => l);
+      if (induced && cfg.inducedBudget) {
+        const kind = py.strip(h.get("sec-fetch-site") || "").toLowerCase() === "same-origin" ? 0 : 1;
+        const t = this.track(key, now);
+        if (!t.indAt || now - t.indAt >= cfg.inducedWindow) {
+          t.indAt = now;
+          t.indN = [0, 0];
+          t.indMiss = [0, 0];
+        }
+        t.indN[kind] += 1;
+        t.indLast = kind;
+        if (labels.length) t.indMiss[kind] += 1;           // refused for a hard signal: one more miss
+        if (t.indMiss[kind] >= cfg.inducedBudget || t.indN[kind] > 20 * cfg.inducedBudget) {
+          labels.push("behavior:induced-over-budget");
+        }
+      }
       if (!labels.length) return new Decision("pass", enforce, 0, [], ref, clientIp, { induced: true });
       this.stats.refused += 1;
       this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, this.info(key, wire));
@@ -360,7 +379,14 @@ class Shield {
     }
     const bit = method && cfg.methodMatrixThreshold ? this.matrixBits.get(String(method).toUpperCase()) : undefined;
     const missing = status === 404;
-    if (induced || !(missing || bit)) return;
+    if (induced) {                   // never held against the address: counted in its induced budget
+      if (missing && cfg.inducedBudget) {
+        const t = this.tracks.get(ip.trackKey(clientIp));
+        if (t !== undefined && t.indAt && this.clock() - t.indAt < cfg.inducedWindow) t.indMiss[t.indLast] += 1;
+      }
+      return;
+    }
+    if (!(missing || bit)) return;
     const key = ip.trackKey(clientIp);
     const refused = status === 404 || status === 405 || status === 501;
     if (!refused) {
