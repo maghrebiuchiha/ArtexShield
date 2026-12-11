@@ -349,6 +349,7 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `backend_idle_timeout` | 4 s | How long an idle backend connection is reused. Keep it below the backend's own keep-alive timeout |
 | `max_idle_backend` | 32 | Idle backend connections kept open |
 | `max_header_bytes` | 65536 | Larger request heads are answered 431 |
+| `max_target_bytes` | 8192 | Longer request targets (the path and the query) are answered 414, as nginx and Apache do by default. Every byte of a query is scanned, so a long one costs every other visitor time |
 | `buffer_requests` | true | Read a request's whole body before the site is asked. `false` streams bodies to the site as they arrive, for a site that needs that, and gives up the protection below |
 | `body_buffer_bytes` | 1048576 | A body is held in memory up to this size, past it in a temporary file (in `TMPDIR`) |
 | `max_body_bytes` | 104857600 | Larger request bodies are answered 413. `0` for no limit |

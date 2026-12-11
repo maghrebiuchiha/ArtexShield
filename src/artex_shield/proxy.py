@@ -68,6 +68,7 @@ _TARGET = re.compile(rb"[\x21-\x7e]+")
 _CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]{1,16}")
 _READ = 65536
 _REASONS = {400: "Bad Request", 408: "Request Timeout", 405: "Method Not Allowed", 413: "Content Too Large",
+            414: "URI Too Long",
             431: "Request Header Fields Too Large", 503: "Service Unavailable",
             501: "Not Implemented", 502: "Bad Gateway", 504: "Gateway Timeout", 505: "HTTP Version Not Supported"}
 
@@ -96,6 +97,7 @@ class Settings:
     idle_timeout: float = 75.0            # a client's keep-alive connection between requests
     header_timeout: float = 10.0          # a new connection's first request head must be in within this
     max_header_bytes: int = 65536
+    max_target_bytes: int = 8192          # longer request targets (path and query) are answered 414, as nginx does
     max_idle_backend: int = 32            # pooled backend connections kept open
     buffer_requests: bool = True          # read a request's whole body before the backend is asked
     body_buffer_bytes: int = 1048576      # a body is held in memory up to this, past it in a temporary file
@@ -122,6 +124,8 @@ class Settings:
                 raise ValueError(f"{name} must be positive")
         if self.max_header_bytes < 1024:
             raise ValueError("max_header_bytes must be at least 1024")
+        if self.max_target_bytes < 256:
+            raise ValueError("max_target_bytes must be at least 256")
         for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections", "max_client_connections",
                      "max_buffered_bytes"):
             if getattr(self, name) < 0:
@@ -664,6 +668,10 @@ class Proxy:
                     self.waiting.pop(task, None)
                 first = False
                 try:
+                    target = data[:data.find(b"\r\n")].split(b" ", 2)[1:2]
+                    if target and len(target[0]) > self.settings.max_target_bytes:
+                        raise ClientError(414, f"a request target over max_target_bytes "
+                                               f"({self.settings.max_target_bytes})")
                     head = _parse_head(data, request=True)
                     keep = await self._request(head, reader, writer, peer, trusted)
                 except ClientError as e:

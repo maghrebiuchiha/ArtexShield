@@ -776,6 +776,12 @@ class SlowVisitors(ProxyTest):
             self.assertTrue(await c.closed())
             self.assertLess(time.monotonic() - started, 2)
 
+    async def test_a_request_target_over_max_target_bytes_is_answered_414(self):
+        r = await self.fetch(get("/x?" + "&a" * 4100))
+        self.assertEqual(r.status, 414)
+        self.assertEqual(self.decisions, [])                            # never scanned
+        self.assertEqual((await self.fetch(get("/x?" + "&a" * 4000))).status, 200)
+
     async def test_bodies_held_at_once_are_capped(self):
         self.proxy.settings.max_buffered_bytes = 1500
         async with self.client() as a:

@@ -247,6 +247,8 @@ def _param_names(query: str) -> List[str]:
 def _decode(text: str) -> str:
     """Undo up to two layers of URL encoding so %2527-style double encoding
     does not hide a payload."""
+    if "%" not in text and "+" not in text:     # nothing to undo: most query parts, and a query of thousands is cheap
+        return text
     for _ in range(2):
         nxt = urllib.parse.unquote_plus(text)
         if nxt == text:
@@ -290,8 +292,7 @@ def _url_text(path: str, query: str) -> str:
     for pair in query.split("&"):
         if pair:
             name, _, value = pair.partition("=")
-            parts.append(_decode(name))
-            parts.append(_decode(value))
+            parts += (_decode(name), _decode(value))
     return "\x00".join(parts)
 
 
