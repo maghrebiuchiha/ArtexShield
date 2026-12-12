@@ -28,7 +28,9 @@ putenv("ARTEX_TEST_CONTENT=$content");
 function site(array $settings = [], array $options = []): void
 {
     global $optionsFile, $content;
-    file_put_contents($optionsFile, json_encode(['artex_shield_settings' => $settings + ['secret' => SECRET]] + $options));
+    // The decoys are off on a new install; most checks here run with them on, as a site that turned them on.
+    file_put_contents($optionsFile, json_encode(['artex_shield_settings' => $settings + ['secret' => SECRET, 'decoys' => true,
+        'honeytokens' => true]] + $options));
     exec('rm -rf ' . escapeshellarg("$content/artex-shield-data"));
 }
 
@@ -126,6 +128,11 @@ check('the decoys are planted, and a canary blocks', function () {
     truthy(str_contains($page, "var __debugBuild = \"{$b[1]}\";"), 'the script constant');
     site(['mode' => 'enforce']);
     same(403, http('GET', $b[1])[0]);
+});
+
+check('a new install plants no decoys until they are turned on', function () {
+    same(false, ArtexShield\WordPress\Plugin::DEFAULTS['decoys']);
+    same(false, ArtexShield\WordPress\Plugin::DEFAULTS['honeytokens']);
 });
 
 check('decoys off plants nothing', function () {

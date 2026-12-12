@@ -151,6 +151,27 @@ final class Shield
 
     // ---- before the site runs ---------------------------------------------------
     /** Decide on one request. $headers: name => value; $body: the start of the body, read only for honeytokens. */
+    /** A request the site's own script made, as the browser says: fetch or XHR from one of its pages. */
+    private static function ownScript(array $h): bool
+    {
+        $get = static fn (string $name): string => Py::lower(Py::strip($h[$name] ?? ''));
+        return $get('sec-fetch-site') === 'same-origin' && in_array($get('sec-fetch-mode'), ['cors', 'same-origin'], true)
+            && $get('sec-fetch-dest') === 'empty';
+    }
+
+    /** Whether the tripwire token these hits found was given to another client and came in the query or the path. */
+    private static function relayed(array $lured): bool
+    {
+        $labels = array_column($lured, 0);
+        $inAddress = in_array('decoy:tripwire-query', $labels, true) || in_array('decoy:tripwire-path', $labels, true);
+        foreach ($labels as $label) {
+            if ($inAddress && str_starts_with($label, 'tripwire:issued-to=')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function check(string $ip, string $method, string $path, string $query = '', array $headers = [], ?string $body = null): Decision
     {
         $verb = Py::upper($method);
@@ -249,7 +270,7 @@ final class Shield
             }
             [$cornerLured, $cornerWire] = $this->lureHits($npath, $query, $h, $body, $key);
             return $this->cornered($ip, $key, $now, $method, $path, $query, $body, $ua, $ref, $surface, $cornerLured,
-                $cornerWire);
+                self::relayed($cornerLured) ? null : $cornerWire);
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
@@ -258,6 +279,12 @@ final class Shield
         }
         [$lured, $wire] = $this->lureHits($npath, $query, $h, $body, $key);
         array_push($seen, ...$lured);
+        // A token given to another client, in the address: a link someone was given can carry it, so it says
+        // nothing about who followed the link. That one request is refused, and no one is linked.
+        $relayed = self::relayed($lured);
+        if ($relayed) {
+            $wire = null;
+        }
         $checked = $this->clientRequest($path, $h, $now);
 
         if ($this->blocked($key, $now)) {
@@ -268,23 +295,47 @@ final class Shield
             [$campaign, $linked] = $this->link($key, $wire, $now);
             $labels = array_merge(['blocklist'], array_column($all, 0), $linked);
             $loud = (bool) array_filter($all, static fn (array $x): bool => !$x[2]);
-            if ($loud || $this->softDue($this->track($key, $now), 'blocked', $now)) {
-                $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce,
-                    $this->info($key, $wire));
+            $tb = $this->track($key, $now);
+            if ($loud || $this->softDue($tb, 'blocked', $now)) {
+                $due = $this->eventDue($tb, $key, $now);
+                if ($due !== null) {
+                    $this->emit('blocked', $ip, $cfg['block_score'], $labels, $method, $path, $ua, $ref, $enforce,
+                        $this->info($key, $wire) + $due);
+                }
             }
             if ($campaign !== null) {
                 $this->fanOut($campaign, $key, $now);
             }
             return new Decision('block', $enforce, $cfg['block_score'], $labels, $ref, $ip, decoy: $decoy);
         }
-        if ($induced) {
+        if ($induced || $relayed) {
             $labels = array_column(array_filter(array_merge($hits, $seen), static fn (array $x): bool => !$x[2]), 0);
+            if ($induced && $cfg['induced_budget']) {
+                $kind = Py::lower(Py::strip($h['sec-fetch-site'] ?? '')) === 'same-origin' ? 0 : 1;
+                $t = $this->track($key, $now);
+                if (!$t->indAt || $now - $t->indAt >= $cfg['induced_window']) {
+                    $t->indAt = $now;
+                    $t->indN = [0, 0];
+                    $t->indMiss = [0, 0];
+                }
+                $t->indN[$kind]++;
+                $t->indLast = $kind;
+                if ($labels) {                          // refused for a hard signal: one more miss
+                    $t->indMiss[$kind]++;
+                }
+                if ($t->indMiss[$kind] >= $cfg['induced_budget'] || $t->indN[$kind] > 20 * $cfg['induced_budget']) {
+                    $labels[] = 'behavior:induced-over-budget';
+                }
+            }
             if (!$labels) {
                 return new Decision('pass', $enforce, 0.0, [], $ref, $ip, induced: true);
             }
             $this->stats['refused']++;
-            $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce, $this->info($key, $wire));
-            return new Decision('refuse', $enforce, 0.0, $labels, $ref, $ip, induced: true);
+            $due = $this->eventDue($this->track($key, $now), $key, $now);
+            if ($due !== null) {
+                $this->emit('refuse', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce, $this->info($key, $wire) + $due);
+            }
+            return new Decision('refuse', $enforce, 0.0, $labels, $ref, $ip, induced: $induced);
         }
         $t = $this->track($key, $now);
         $this->decay($t, $now);
@@ -294,11 +345,14 @@ final class Shield
         if ($verb !== '' && $verb !== 'GET' && $verb !== 'HEAD' && $cfg['method_matrix_threshold']) {
             $this->matrixRecord($t, $npath, $now, true);
         }
-        $hits = array_merge($hits, $this->radar($t, $now, $seen), $this->clientHits($t, $now, $checked));
+        $script = $cfg['script_rate_limit'] && self::ownScript($h);
+        $hits = array_merge($hits, $this->radar($t, $now, $seen, $script), $this->clientHits($t, $now, $checked));
         $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
         $hits = array_merge($hits, $this->gitHits($t, $npath, $now));
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
-        Track::push($t->times, $now, $this->history);
+        if (!$script) {
+            Track::push($t->times, $now, $this->history);
+        }
         if ($enforce && $t->throttledUntil > $now) {
             $hits[] = ['behavior:ignored-retry-after', $cfg['ignored_throttle_points'], false];
         }
@@ -343,7 +397,17 @@ final class Shield
         $bit = ($method !== '' && $cfg['method_matrix_threshold'])
             ? ($this->matrixBits[Py::upper($method)] ?? null) : null;
         $missing = $status === 404;
-        if ($induced || !($missing || $bit)) {
+        if ($induced) {                             // never held against the address: counted in its induced budget
+            if ($missing && $cfg['induced_budget']) {
+                $t = $this->existing($key);
+                if ($t !== null && $t->indAt && $this->now() - $t->indAt < $cfg['induced_window']) {
+                    $t->indMiss[$t->indLast]++;
+                    $this->dirty[$key] = true;
+                }
+            }
+            return;
+        }
+        if (!($missing || $bit)) {
             return;
         }
         $refused = $status === 404 || $status === 405 || $status === 501;
@@ -454,8 +518,11 @@ final class Shield
             $this->block($t, $key, $now);
             $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce', $this->info($key));
         } else {
-            $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
-                $this->info($key));
+            $due = $this->eventDue($t, $key, $now);
+            if ($due !== null) {
+                $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
+                    $this->info($key) + $due);
+            }
         }
     }
 
@@ -545,8 +612,11 @@ final class Shield
     {
         [$campaign, $linked] = $this->link($key, $wire, $now);
         $labels = array_merge(['blocklist', "surface:$surface"], array_column($lured, 0), $linked);
-        $this->emit('decoy', $ip, (float) $this->cfg['block_score'], $labels, $method, $path, $ua, $ref, true,
-            $this->info($key, $wire) + ($lured ? self::sent($query, $body) : []));
+        $due = $this->eventDue($this->existing($key), $key, $now);
+        if ($due !== null) {
+            $this->emit('decoy', $ip, (float) $this->cfg['block_score'], $labels, $method, $path, $ua, $ref, true,
+                $this->info($key, $wire) + ($lured ? self::sent($query, $body) : []) + $due);
+        }
         if ($campaign !== null) {
             $this->fanOut($campaign, $key, $now);
         }
@@ -1150,10 +1220,23 @@ final class Shield
         return $hits;
     }
 
-    private function radar(Track $t, float $now, array $seen): array
+    private function radar(Track $t, float $now, array $seen, bool $script = false): array
     {
         $cfg = $this->cfg;
         $hits = array_values(array_filter($seen, fn (array $x): bool => !$x[2] || $this->softDue($t, $x[0], $now)));
+        if ($script) {                              // the site's own script: counted apart, against script_rate_limit
+            if (!$t->scriptAt || $now - $t->scriptAt > $cfg['rate_window']) {
+                $t->scriptAt = $now;
+                $t->scriptN = 0;
+            }
+            $t->scriptN++;
+            if ($t->scriptN > $cfg['script_rate_limit']) {
+                $hits[] = ['behavior:request-flood', 30.0, false];
+                $t->scriptAt = $now;
+                $t->scriptN = 0;
+            }
+            return $hits;
+        }
         $recent = 0;
         foreach ($t->times as $x) {
             if ($now - $x <= $cfg['rate_window']) {
@@ -1222,12 +1305,18 @@ final class Shield
                 $t->throttledUntil = $now + $wait;
             }
             $this->stats['throttled']++;
-            $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, $info);
+            $due = $this->eventDue($t, $key, $now);
+            if ($due !== null) {
+                $this->emit('throttle', $ip, $score, $labels, $method, $path, $ua, $ref, $enforce, ($info ?? []) + $due);
+            }
             return new Decision('throttle', $enforce, $score, $labels, $ref, $ip, retryAfter: $wait, decoy: $decoy);
         }
         $t->throttledUntil = 0.0;
         if ($labels) {
-            $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce, $info);
+            $due = $this->eventDue($t, $key, $now);
+            if ($due !== null) {
+                $this->emit('score', $ip, $t->score(), $labels, $method, $path, $ua, $ref, $enforce, ($info ?? []) + $due);
+            }
         }
         return new Decision('pass', $enforce, $t->score(), $labels, $ref, $ip, decoy: $decoy);
     }
@@ -1493,6 +1582,35 @@ final class Shield
     }
 
     /** Recent events kept by the WordPress plugin go through here. */
+    /**
+     * Whether an event that can come with every request may be logged for this
+     * track (event_budget): null to hold it back, else what it carries besides:
+     * ['held' => n] on the first after a window in which n were held back.
+     */
+    private function eventDue(?Track $t, string $key, float $now): ?array
+    {
+        $budget = $this->cfg['event_budget'];
+        if (!$budget || $t === null) {
+            return [];
+        }
+        $this->dirty[$key] = true;
+        $out = [];
+        if (!$t->evAt || $now - $t->evAt >= $this->cfg['half_life']) {
+            if ($t->evHeld) {
+                $out['held'] = $t->evHeld;
+            }
+            $t->evAt = $now;
+            $t->evN = 0;
+            $t->evHeld = 0;
+        }
+        if ($t->evN >= $budget) {
+            $t->evHeld++;
+            return null;
+        }
+        $t->evN++;
+        return $out;
+    }
+
     private function emit(string $action, string $ip, float $score, array $labels, string $method, string $path, string $ua,
                           string $ref, bool $enforced, ?array $extra = null): void
     {

@@ -877,6 +877,9 @@ def awkward(shield, clock, tally, canaries, rng):
     tripwire_visitors(shield, clock, tally, rng)
     cloud_visitors(shield, clock, tally, rng)
     staff(shield, clock, tally, rng)
+    shared_links(shield, clock, tally, canaries, rng)
+    developer_searches(shield, clock, tally, rng)
+    dashboards(shield, clock, tally)
 
     # A hostile page shows visitors image tags that point here: at a canary, a
     # dotfile, attack URLs, admin paths, a pile of dead links. Their browsers
@@ -900,6 +903,61 @@ def awkward(shield, clock, tally, canaries, rng):
                 tally.forced[0] += 1
                 tally.forced[1] += status in (403, 429)
             browse(shield, clock, tally, kind, ip, rng, sessions=4, pause=(5, 60))
+
+
+# An attacker whose own hidden-field token is spread in links, by mail, chat or
+# a forum post. It never sends a request of its own here.
+LINK_SPREADER = "203.0.113.90"
+OPENED = dict(BROWSER, **{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
+FOREIGN_IMAGE = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image",
+                                 "Referer": "https://forum.example/t/1", "Accept": "image/avif,image/webp,*/*"})
+# A page's own script, as browsers mark it.
+OWN_SCRIPT = dict(FETCH, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"})
+
+
+def shared_links(shield, clock, tally, canaries, rng):
+    """People who open a link someone spread: a planted key in its query, or
+    the attacker's own tripwire token in its query or path. Their browsers
+    say the link was opened outside any page (Sec-Fetch-Site: none). Others
+    only load it in an <img> on a forum. That one request may be refused;
+    nobody is blocked, nobody is put in the attacker's campaign, and their
+    own browsing carries on."""
+    token = re.search(r'value="([0-9a-f]{44})"', shield.tripwire_field(LINK_SPREADER)).group(1)
+    links = [("/", "utm_source=mail&s=" + token), (f"/r/{token}", ""), ("/", "s=svc_" + token)]
+    for n, (path, query) in enumerate(links):
+        for copy in range(3):
+            kind, ip = "opened a link someone spread", f"198.19.40.{10 * n + copy + 1}"
+            tally.client(kind)
+            send(shield, clock, ip, path, OPENED, query=query, gap=rng.uniform(5, 60))      # may be refused
+            tally.forced[0] += 1
+            browse(shield, clock, tally, kind, ip, rng, sessions=2, pause=(5, 30))
+    for copy in range(3):
+        ip = f"198.19.41.{copy + 1}"
+        send(shield, clock, ip, "/", FOREIGN_IMAGE, query="s=" + token, gap=rng.uniform(1, 10))
+        tally.forced[0] += 1
+
+
+def developer_searches(shield, clock, tally, rng):
+    """A developer forum's search box: questions that quote what attacks contain."""
+    phrases = ["169.254.169.254 metadata timeout", "permission denied /etc/passwd", "enable xp_cmdshell sql server 2019",
+               "where is win.ini on windows 11", "what is /proc/self/environ", "what is $IFS in bash"]
+    for copy in range(3):
+        kind, ip = "developer forum search", f"198.19.42.{copy + 1}"
+        tally.client(kind)
+        for text in phrases:
+            tally.count(kind, send(shield, clock, ip, "/search", NAVIGATE, query="q=" + urllib.parse.quote_plus(text),
+                                   gap=rng.uniform(20, 60)))
+
+
+def dashboards(shield, clock, tally):
+    """A dashboard of twelve widgets, each refreshing every two seconds (360
+    requests a minute, over rate_limit), for ten minutes."""
+    for copy in range(2):
+        kind, ip = "dashboard, 12 widgets", f"198.19.43.{copy + 1}"
+        tally.client(kind)
+        for i in range(3600):
+            tally.count(kind, send(shield, clock, ip, f"/api/widgets/{i % 12}", OWN_SCRIPT, query="range=5m",
+                                   gap=1 / 6, answer=200))
 
 
 def forms_and_uploads(shield, clock, tally, rng):
@@ -1191,8 +1249,14 @@ def main():
     intact = evidence(written, clock)
     surfaced = sum(not ip.startswith("203.0.113.") for ip in SURFACED)
     print(f"requests from anyone outside the campaign answered by a decoy surface: {surfaced}")
+    # Nobody who only opened or loaded a link may be in a campaign: not on the shield, nor in the log read back.
+    read_back = Log()
+    read_back.read(written)
+    joined = sorted({m for c in read_back.campaigns().values() for m in c.members if not m.startswith("203.0.113.")}
+                    | {k for k in shield._campaign_of if not k.startswith("203.0.113.")})
+    print(f"visitors put in a campaign, by the shield or by the log read back: {len(joined)}")
     print(f"legitimate traffic: {tally.total(1)} requests from {tally.total(0)} clients, {stopped} stopped")
-    return stopped + surfaced + (0 if intact else 1)
+    return stopped + surfaced + len(joined) + (0 if intact else 1)
 
 
 def evidence(lines, clock, campaign="203.0.113.35"):

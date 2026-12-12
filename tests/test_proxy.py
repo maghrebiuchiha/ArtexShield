@@ -718,19 +718,83 @@ class SlowVisitors(ProxyTest):
         r = await self.fetch(b"POST /up HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 1000\r\n\r\n" + b"x" * 1000)
         self.assertEqual(r.status, 200)
 
-    async def test_past_max_connections_a_visitor_is_told_to_come_back(self):
+    async def test_past_max_connections_the_longest_idle_connection_makes_room(self):
         self.proxy.max_connections = 2
         async with self.client() as a, self.client() as b:
             self.assertEqual((await a.ask(get())).status, 200)
-            self.assertEqual((await b.ask(get())).status, 200)       # both kept alive, both counted
+            self.assertEqual((await b.ask(get())).status, 200)       # both kept alive and idle
+            async with self.client() as c:
+                self.assertEqual((await c.ask(get())).status, 200)    # a, idle longest, was closed for it
+                self.assertTrue(await a.closed())
+                self.assertEqual((await b.ask(get())).status, 200)
+
+    async def test_silent_connections_cannot_keep_visitors_out(self):
+        self.proxy.max_connections, self.proxy.settings.max_client_connections = 4, 0
+        held = [await asyncio.open_connection("127.0.0.1", self.proxy.port) for _ in range(12)]
+        try:
+            for _ in range(3):
+                self.assertEqual((await self.fetch(get())).status, 200)
+        finally:
+            for _, w in held:
+                w.close()
+
+    async def test_past_max_connections_with_every_one_busy_a_visitor_is_told_to_come_back(self):
+        self.proxy.max_connections = 2
+        async with self.client() as a, self.client() as b:
+            for c in (a, b):                                            # each part-way through a body: busy
+                await c.send(b"POST /form HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 10\r\n\r\nhello")
+            await asyncio.sleep(0.2)
             async with self.client() as c:
                 r = await read_response(c.reader)                       # answered without asking anything
                 self.assertEqual((r.status, r.one("Retry-After"), r.one("Connection")), (503, "5", "close"))
+            self.assertEqual((await a.ask(b"world")).status, 200)
         for _ in range(100):                                            # until the proxy has seen them go
             if len(self.proxy.connections) < 2:
                 break
             await asyncio.sleep(0.02)
         self.assertEqual((await self.fetch(get())).status, 200)
+
+    async def test_one_address_holds_only_so_many_connections(self):
+        self.proxy.settings.max_client_connections = 3
+        held = [await asyncio.open_connection("127.0.0.1", self.proxy.port) for _ in range(3)]
+        await asyncio.sleep(0.1)
+        async with self.client() as c:
+            self.assertEqual((await read_response(c.reader)).status, 503)
+        held.pop()[1].close()
+        for _ in range(100):
+            if self.proxy.per_client.get("127.0.0.1", 0) < 3:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual((await self.fetch(get())).status, 200)
+        for _, w in held:
+            w.close()
+
+    async def test_a_connection_that_sends_no_request_is_closed_after_header_timeout(self):
+        self.proxy.settings.header_timeout = 0.3
+        async with self.client() as c:
+            started = time.monotonic()
+            self.assertTrue(await c.closed())
+            self.assertLess(time.monotonic() - started, 2)
+
+    async def test_a_request_target_over_max_target_bytes_is_answered_414(self):
+        r = await self.fetch(get("/x?" + "&a" * 4100))
+        self.assertEqual(r.status, 414)
+        self.assertEqual(self.decisions, [])                            # never scanned
+        self.assertEqual((await self.fetch(get("/x?" + "&a" * 4000))).status, 200)
+
+    async def test_bodies_held_at_once_are_capped(self):
+        self.proxy.settings.max_buffered_bytes = 1500
+        async with self.client() as a:
+            await a.send(b"POST /form HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 1000\r\n\r\n" + b"x" * 999)
+            await asyncio.sleep(0.2)
+            for framing in (b"Content-Length: 1000\r\n\r\n" + b"x" * 1000,
+                            b"Transfer-Encoding: chunked\r\n\r\n3e8\r\n" + b"x" * 1000 + b"\r\n0\r\n\r\n"):
+                r = await self.fetch(b"POST /up HTTP/1.1\r\nHost: x\r\n" + BROWSER + framing)
+                self.assertEqual(r.status, 503, framing[:30])
+            self.assertEqual((await a.ask(b"x")).status, 200)
+        self.assertEqual(self.proxy.buffered, 0)                          # each spool gave its bytes back
+        r = await self.fetch(b"POST /up HTTP/1.1\r\nHost: x\r\n" + BROWSER + b"Content-Length: 1000\r\n\r\n" + b"x" * 1000)
+        self.assertEqual(r.status, 200)
 
 
 # ---- honeytokens and the client check -----------------------------------------------------------------
@@ -1340,20 +1404,24 @@ class Smuggling(ProxyTest):
 
     async def test_conflicting_or_malformed_lengths(self):
         for cl in (b"Content-Length: 5\r\nContent-Length: 6\r\n", b"Content-Length: 5, 6\r\n",
+                   b"Content-Length: 5, 5\r\n", b"Content-Length: 5\r\nContent-Length: 5\r\n",
+                   b"Content-Length: \xa05\r\n", b"Content-Length: 5\xa0\r\n",
                    b"Content-Length: -1\r\n", b"Content-Length: +5\r\n", b"Content-Length: 0x5\r\n",
                    b"Content-Length: 99999999999999999999\r\n"):
             await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\n" + cl + b"\r\nhello" + self.HIDDEN)
         self.assertEqual(self.origin.seen, [])
 
     async def test_codings_other_than_chunked(self):
-        for te in (b"chunked, gzip", b"gzip", b"xchunked", b"chunked, chunked"):
+        for te in (b"chunked, gzip", b"gzip", b"xchunked", b"chunked, chunked", b"\xa0chunked", b"chunked\xa0"):
             await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: %s\r\n\r\n0\r\n\r\n" % te + self.HIDDEN,
                                status=501)
         await self.refused(b"POST / HTTP/1.0\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" + self.HIDDEN)
+        await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: \x0bchunked\r\n\r\n0\r\n\r\n" + self.HIDDEN)
 
     async def test_malformed_chunks(self):
         for body in (b"zz\r\nhello\r\n0\r\n\r\n", b"5\r\nhelloXX0\r\n\r\n", b"-5\r\nhello\r\n0\r\n\r\n",
-                     b"5 5\r\nhello\r\n0\r\n\r\n"):
+                     b"5 5\r\nhello\r\n0\r\n\r\n", b"5;a=b\nxx\r\nhello\r\n0\r\n\r\n",
+                     b"5;a\rb\r\nhello\r\n0\r\n\r\n", b"5\r\nhello\r\n0\r\nX: a\nb\r\n\r\n"):
             await self.refused(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n" + body + self.HIDDEN)
 
     async def test_malformed_heads(self):
@@ -1373,6 +1441,24 @@ class Smuggling(ProxyTest):
         await self.refused(b"GET / HTTP/2.0\r\n\r\n", status=505)
         self.assertEqual(self.origin.seen, [])
 
+    async def test_an_absolute_target_names_a_host_and_nothing_else(self):
+        for target in (b"http://a:b@internal:8500/v1/kv", b"http://user@shop.example/", b"http://shop example/",
+                       b"http://shop.example:port/", b"http:///x"):
+            await self.refused(b"GET " + target + b" HTTP/1.1\r\nHost: shop.example\r\n\r\n")
+        r = await self.fetch(b"GET http://shop.example:8080/x?y=1 HTTP/1.1\r\nHost: other\r\n" + BROWSER + b"\r\n")
+        self.assertEqual((r.status, self.origin.seen[-1].one("Host")), (200, "shop.example:8080"))
+
+    async def test_a_clients_forwarding_headers_never_reach_the_site_however_spelled(self):
+        r = await self.fetch(get(extra=b"X_Forwarded_For: 10.0.0.1\r\nX_FORWARDED_PROTO: https\r\nX-Real-IP: 10.0.0.2\r\n"
+                                       b"X_Real_IP: 10.0.0.3\r\nForwarded: for=10.0.0.4\r\n"))
+        self.assertEqual(r.status, 200)
+        names = [k.lower().replace("_", "-") for k, _ in self.origin.seen[-1].headers]
+        self.assertEqual(names.count("x-forwarded-for"), 1)
+        self.assertEqual(names.count("x-forwarded-proto"), 1)
+        self.assertNotIn("x-real-ip", names)
+        self.assertNotIn("forwarded", names)
+        self.assertEqual(self.origin.seen[-1].one("X-Forwarded-For"), "127.0.0.1")
+
     async def test_an_oversized_head(self):
         await self.refused(b"GET / HTTP/1.1\r\nX-Big: " + b"a" * 70000 + b"\r\n\r\n", status=431)
 
@@ -1386,16 +1472,38 @@ class Configuration(unittest.TestCase):
         for limit, cap in ((1024, (1024 - 64 - 32) // 2), (100, 16), (10 ** 7, 10000), (resource.RLIM_INFINITY, 10000)):
             with mock.patch("resource.getrlimit", return_value=(limit, limit)):
                 self.assertEqual(_connection_cap(Settings(**base)), cap, limit)
-        for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections"):
+        for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections", "max_client_connections",
+                     "max_buffered_bytes"):
             with self.assertRaises(ValueError, msg=name):
                 Settings(**base, **{name: -1})
+
+    def test_short_decoy_secrets_are_refused(self):
+        for name in ("CANARY", "HONEYTOKEN", "LURE"):
+            with self.assertRaises(ValueError, msg=name):
+                load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", f"ARTEX_SHIELD_{name}_SECRET": "your-secret"})
+
+    def test_check_config_prints_no_secret(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123456789",
+               "ARTEX_SHIELD_EVENT_CHAIN": "1", "ARTEX_SHIELD_EVENT_CHAIN_SECRET": "chain-secret-kept-apart",
+               "ARTEX_SHIELD_CLIENT_CHECK_SECRET": "client-check-secret-0123", "ARTEX_SHIELD_GIT_DECOY_SECRET": "git-secret-01",
+               "ARTEX_SHIELD_HONEYTOKEN_SECRET": "honeytoken-secret-hs", "ARTEX_SHIELD_LURE_SECRET": "lure-secret-ls-0123"}
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), redirect_stdout(out):
+            self.assertEqual(main(["--check-config"]), 0)
+        shown = json.loads(out.getvalue())["shield"]
+        for value in ("tripwire-secret-0123456789", "chain-secret-kept-apart", "client-check-secret-0123", "git-secret-01",
+                      *make_honeytokens("honeytoken-secret-hs"), *lure_tokens(make_lures("lure-secret-ls-0123"))):
+            self.assertNotIn(value, out.getvalue())
+        self.assertEqual((shown["tripwire_secret"], shown["event_chain_secret"]), ("<set>", "<set>"))
+        self.assertTrue(shown["honeytokens"].startswith("<set: "))
 
     def test_environment_variables(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://wordpress:80", "ARTEX_SHIELD_LISTEN": "8081",
                "ARTEX_SHIELD_MODE": "enforce", "ARTEX_SHIELD_TRUSTED_PROXIES": "10.0.0.0/8, 172.16.0.0/12",
                "ARTEX_SHIELD_SCORE_INDUCED": "yes", "ARTEX_SHIELD_HALF_LIFE": "300", "ARTEX_SHIELD_RETRY_AFTER": "60",
                "ARTEX_SHIELD_TLS_HEADER": "X-JA4", "ARTEX_SHIELD_READ_TIMEOUT": "5", "ARTEX_SHIELD_ACCESS_LOG": "on",
-               "ARTEX_SHIELD_CANARY_SECRET": "s3cret", "ARTEX_SHIELD_CANARY_COUNT": "2",
+               "ARTEX_SHIELD_CANARY_SECRET": "s3cret-0123456789", "ARTEX_SHIELD_CANARY_COUNT": "2",
                "ARTEX_SHIELD_ENGAGEMENTS": json.dumps([{"reference": "ENG-1", "cidrs": ["198.51.100.0/24"],
                                                         "start": "2026-01-01T00:00:00Z", "end": "2026-02-01T00:00:00Z"}]),
                "HOME": "/root"}
@@ -1409,18 +1517,18 @@ class Configuration(unittest.TestCase):
         self.assertEqual(c.engagements[0].reference, "ENG-1")
 
     def test_honeytokens_from_a_secret(self):
-        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_HONEYTOKEN_SECRET": "hs",
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_HONEYTOKEN_SECRET": "honeytoken-secret-hs",
                                "ARTEX_SHIELD_HONEYTOKEN_COUNT": "3"})
-        self.assertEqual(s.shield.honeytokens, tuple(make_honeytokens("hs", 3)))
+        self.assertEqual(s.shield.honeytokens, tuple(make_honeytokens("honeytoken-secret-hs", 3)))
 
     def test_lures_from_a_secret_and_lure_tokens_as_json(self):
         env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
         self.assertEqual(load_settings(env=env).shield.lure_tokens, {})          # off unless set
-        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls"))
-        self.assertEqual(s.shield.lure_tokens, lure_tokens(make_lures("ls")))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123"))
+        self.assertEqual(s.shield.lure_tokens, lure_tokens(make_lures("lure-secret-ls-0123")))
         mine = {"api_live_" + "q" * 32: "pricing-page"}
-        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls", ARTEX_SHIELD_LURE_TOKENS=json.dumps(mine)))
-        self.assertEqual(s.shield.lure_tokens, {**lure_tokens(make_lures("ls")), **mine})
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123", ARTEX_SHIELD_LURE_TOKENS=json.dumps(mine)))
+        self.assertEqual(s.shield.lure_tokens, {**lure_tokens(make_lures("lure-secret-ls-0123")), **mine})
         for bad in ("not json", '["api_live_qqqqqqqqqqqq"]'):
             with self.assertRaises(ValueError):
                 load_settings(env=dict(env, ARTEX_SHIELD_LURE_TOKENS=bad))
@@ -1428,8 +1536,8 @@ class Configuration(unittest.TestCase):
     def test_print_decoys(self):
         from contextlib import redirect_stdout
         from io import StringIO
-        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs",
-               "ARTEX_SHIELD_HONEYTOKEN_SECRET": "hs", "ARTEX_SHIELD_CLIENT_CHECK": "on"}
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "canary-secret-cs-0123",
+               "ARTEX_SHIELD_HONEYTOKEN_SECRET": "honeytoken-secret-hs", "ARTEX_SHIELD_CLIENT_CHECK": "on"}
         out = StringIO()
         root = logging.getLogger()
         handlers, level = root.handlers[:], root.level
@@ -1439,7 +1547,7 @@ class Configuration(unittest.TestCase):
         finally:
             root.handlers[:], root.level = handlers, level
         text = out.getvalue()
-        tokens, build = make_honeytokens("hs"), make_debug_build("cs")
+        tokens, build = make_honeytokens("honeytoken-secret-hs"), make_debug_build("canary-secret-cs-0123")
         for snippet in ("Disallow: /api/v1/internal/audit-", tokens.api_keys[0], tokens.passwords[1],
                         '<script src="/_artex/check.js" async></script>', f"Disallow: {build}\n",
                         debug_build_html(build), debug_build_js(build)):
@@ -1447,11 +1555,11 @@ class Configuration(unittest.TestCase):
         self.assertNotIn("Lures", text)                                         # off unless set
         out = StringIO()
         try:
-            with mock.patch.dict(os.environ, dict(env, ARTEX_SHIELD_LURE_SECRET="ls")), redirect_stdout(out):
+            with mock.patch.dict(os.environ, dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123")), redirect_stdout(out):
                 self.assertEqual(main(["--print-decoys"]), 0)
         finally:
             root.handlers[:], root.level = handlers, level
-        lures = make_lures("ls")
+        lures = make_lures("lure-secret-ls-0123")
         for snippet in (lure_html(lures), lure_js(lures), lure_robots(lures), lure_config(lures).rstrip()):
             self.assertIn(snippet, out.getvalue())
         self.assertNotIn("decoy .git/", out.getvalue())
@@ -1506,14 +1614,14 @@ class Configuration(unittest.TestCase):
         s = load_settings(env=dict(env, ARTEX_SHIELD_GIT_DUMPER_WINDOW="3600", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
         self.assertEqual((s.git_dumper_window, s.git_decoy_secret), (3600.0, "gs"))
         self.assertEqual(s.lure_tokens, lure_tokens(make_lures("gs", GIT_DECOY_PLACES)))
-        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="ls", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
-        self.assertEqual(s.lure_tokens, {**lure_tokens(make_lures("ls")),
+        s = load_settings(env=dict(env, ARTEX_SHIELD_LURE_SECRET="lure-secret-ls-0123", ARTEX_SHIELD_GIT_DECOY_SECRET="gs")).shield
+        self.assertEqual(s.lure_tokens, {**lure_tokens(make_lures("lure-secret-ls-0123")),
                                          **lure_tokens(make_lures("gs", GIT_DECOY_PLACES))})
 
     def test_the_canary_secret_also_makes_the_decoy_debug_build(self):
-        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs"})
-        self.assertEqual(s.shield.debug_build_paths, [make_debug_build("cs")])
-        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "cs",
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "canary-secret-cs-0123"})
+        self.assertEqual(s.shield.debug_build_paths, [make_debug_build("canary-secret-cs-0123")])
+        s = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_CANARY_SECRET": "canary-secret-cs-0123",
                                "ARTEX_SHIELD_DEBUG_BUILD_PATHS": "/downloads/mine.zip"})
         self.assertEqual(s.shield.debug_build_paths, ["/downloads/mine.zip"])
 
@@ -1546,7 +1654,7 @@ class Configuration(unittest.TestCase):
     def test_a_toml_file_then_the_environment(self):
         with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
             f.write('[proxy]\nbackend = "http://127.0.0.1:8000"\nlisten = "127.0.0.1:8080"\nidle_timeout = 30\n\n'
-                    '[shield]\nmode = "enforce"\ntrusted_proxies = ["10.0.0.0/8"]\ncanary_secret = "s3cret"\n\n'
+                    '[shield]\nmode = "enforce"\ntrusted_proxies = ["10.0.0.0/8"]\ncanary_secret = "s3cret-0123456789"\n\n'
                     '[[shield.engagements]]\nreference = "ENG-7"\ncidrs = ["198.51.100.0/24"]\n'
                     'start = 2026-03-01T00:00:00Z\nend = 2026-03-15T00:00:00+01:00\n')
         try:

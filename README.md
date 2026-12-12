@@ -44,7 +44,7 @@ pip install .                                             # from a copy of this 
 ```python
 from artex_shield import Config, Shield, ShieldASGI, ShieldWSGI, make_canaries
 
-shield = Shield(Config(mode="monitor", canary_paths=make_canaries("your-secret")))
+shield = Shield(Config(mode="monitor", canary_paths=make_canaries("a-long-random-string-you-keep")))
 app.wsgi_app = ShieldWSGI(app.wsgi_app, shield)               # Flask
 # application = ShieldWSGI(get_wsgi_application(), shield)   # Django, in wsgi.py
 # app.add_middleware(ShieldASGI, shield=shield)               # FastAPI, Starlette
@@ -58,7 +58,7 @@ Events go to the `artex_shield` logger. See "Quick start".
 cd ports/php && zip -r artex-shield.zip artex-shield
 ```
 
-Upload `artex-shield.zip` under Plugins → Add New Plugin → Upload Plugin, and activate it. It makes a secret, plants the decoys and starts in monitor mode. Settings → ARTEX Shield sets trusted proxies, lists events and blocks, and switches to Enforce. See [ports/php/README.md](ports/php/README.md).
+Upload `artex-shield.zip` under Plugins → Add New Plugin → Upload Plugin, and activate it. It makes a secret and starts in monitor mode, with every decoy off. Settings → ARTEX Shield sets trusted proxies, turns on the decoys (canaries and honeytokens) and the rest, lists events and blocks, and switches to Enforce. See [ports/php/README.md](ports/php/README.md).
 
 **A Node app** (Node 20 or newer)
 
@@ -68,7 +68,7 @@ npm install /path/to/ArtexShield/ports/node
 
 ```js
 const { Shield, artexShield, makeCanaries } = require("artex-shield");
-app.use(artexShield(new Shield({ mode: "monitor", canaryPaths: makeCanaries("your-secret") })));   // before other middleware
+app.use(artexShield(new Shield({ mode: "monitor", canaryPaths: makeCanaries("a-long-random-string-you-keep") })));   // before other middleware
 ```
 
 Events go to stderr. For plain `http` servers and the decoys, see [ports/node/README.md](ports/node/README.md).
@@ -86,7 +86,7 @@ Set `ARTEX_SHIELD_SECRET` in PHP's environment, and restart PHP-FPM. Events go t
 **A static site** (Docker, from a copy of this repository)
 
 ```bash
-docker run -d -p 80:8080 -e ARTEX_SHIELD_CANARY_SECRET='your-secret' \
+docker run -d -p 80:8080 -e ARTEX_SHIELD_CANARY_SECRET='a-long-random-string-you-keep' \
   -v "$PWD/ports/openresty/lib:/opt/artex-shield/lib:ro" \
   -v "$PWD/ports/openresty/examples/artex_settings.lua:/opt/artex-shield/artex_settings.lua:ro" \
   -v "$PWD/ports/openresty/examples/static.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro" \
@@ -107,7 +107,7 @@ http {
     lua_shared_dict artex_shield        64m;
     lua_shared_dict artex_shield_blocks 16m;
     lua_package_path "/opt/artex-shield/lib/?.lua;;";
-    init_by_lua_block { require("resty.artex_shield").configure({mode = "monitor", canary_secret = "your-secret"}) }
+    init_by_lua_block { require("resty.artex_shield").configure({mode = "monitor", canary_secret = "a-long-random-string-you-keep"}) }
 
     server {
         access_by_lua_block { require("resty.artex_shield").access() }
@@ -178,9 +178,12 @@ Soft signals cannot stop a request on their own, however many fire or however lo
 | Looks for parameters each route takes, from your JS and live traffic, then by trying more | `agent/discovery_gate.go`, `skills/api-recon/SKILL.md` | 12 names on one path within 10 minutes that your own pages never send score 40, hard (`behavior:parameter-guessing`). Tracking tags, cache-busters and searches never count |
 | Opening probe when the goal mentions a CTF or a console: the target, then `HEAD` on `/login`, `/signup`, `/app` and `/docs` inside 4 s, with Go's User-Agent | `server/target_fingerprint.go` | Recognised within 10 s: 40 points, soft alone, hard with any other signal (`artex:opening-probe`), so as ARTEX sends it, it is throttled at once |
 | Takes apart compiled artifacts it downloads (ELF, PE, Mach-O) with Ghidra, for endpoints, keys and debug flags | `skills/ghidra/SKILL.md` | A decoy debug build of a Windows agent, mentioned only in robots.txt, an HTML comment and your JS bundle: fetching it blocks at once, whatever `block_score` is (`decoy:debug-build`) |
+| Sends every paced request with a User-Agent of the operator's choosing (`ARTEX_TARGET_USER_AGENT`) | `egress/egress.go` | Nothing in the decoys or the behaviour sensors depends on the User-Agent; the signatures were always the weak layer |
+| Rotates its egress address through a pool of proxies | `server/proxy_pool.go` | Tripwire tokens and lures say what one client took and another used, which links the addresses (`campaign_window`); IPv6 block widening for /64s inside one /56 or /48 (`v6_escalate_after`) |
+| Its capture proxy's rewrite rules can set any request header but a short list (`Host`, `Content-Length`, the hop-by-hop headers, `Proxy-*`): `Sec-Fetch-Site` too, so every request can claim a page sent it | `docs/traffic-rewrite-rules.md` | Such requests are never scored, so the induced budget limits them: 60 misses (404s and refusals) per 10 minutes for each kind, then they are refused |
 | Resumes a paused or interrupted task where it left off, days later if need be | `server/engine.go`, `server/task_control.go`, `agent/planner.go` | An address's blocks are remembered for a week after the last one ends, also once its track is gone, so the resumed campaign gets the doubled block |
 
-Checked against ARTEX at [`fdc6e5a61431`](https://github.com/BaaRai/ARTEX/tree/fdc6e5a614316193369d54a776c3c1728afe901c) (3 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
+Checked against ARTEX at [`f2723d43a27d`](https://github.com/BaaRai/ARTEX/tree/f2723d43a27d422cf73dfbbd9941fa08025d8bd3) (10 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
 
 ## Keeping up with ARTEX
 
@@ -211,6 +214,7 @@ python tools/artex_watch.py baseline --artex /tmp/artex   # accept it
 ## Development
 
 ```bash
+pip install -e .                          # once: the tests and the simulation import the package
 python -m unittest discover -s tests      # the Python package, every case in spec/vectors.json, and the READMEs
 python examples/simulate.py               # a campaign among legitimate traffic; exits 1 if any visitor is stopped
 ```
@@ -239,7 +243,7 @@ app.wsgi_app = ShieldWSGI(app.wsgi_app, shield)            # Flask
 
 `ShieldASGI` checks WebSocket handshakes as well as HTTP requests: a blocked address cannot open a socket, and a handshake that would be stopped is closed before it is accepted. Messages sent over an open socket are not inspected.
 
-Events go to the `artex_shield` logger as one JSON object per line. They are written, and your `on_event` callback is called, after the shield's lock is released, so a slow log handler or callback delays only its own request. Every stopped request carries a short reference, also shown to the client, so a wrongly blocked user can quote it to you.
+Events go to the `artex_shield` logger as one JSON object per line. They are written, and your `on_event` callback is called, after the shield's lock is released, so a slow log handler or callback delays only its own request. One client cannot fill the log: the events that can come with every request it sends (`score`, `throttle`, `blocked` in monitor mode, `refuse`, `decoy`) are capped at `event_budget` (100) per address per half-life, and the first after the cap carries `held`, how many were left out. Blocks are always logged; `event_budget=0` lifts the cap. Every stopped request carries a short reference, also shown to the client, so a wrongly blocked user can quote it to you.
 
 ### Behind a proxy
 
@@ -259,14 +263,15 @@ A request for an exempt path is never scored, but it does not lift a block: a cl
 
 Canary paths are public by design: they sit in `robots.txt` and in your JavaScript. So anyone can put `<img src="https://your-site/that-canary">` on a page of their own, or in a forum post on yours, and every visitor's browser will request it. If that counted against the visitor, any stranger could have your visitors blocked. The same goes for attack-looking URLs, admin paths and piles of dead links.
 
-Browsers say when a page, not the person, started a request (the `Sec-Fetch-*` headers; the `Referer` on browsers too old to send them). The shield treats a request as induced when it was started from another site, or is something a page of your own site embeds, such as an image or a frame. An induced request:
+Browsers say when a page, not the person, started a request (the `Sec-Fetch-*` headers; without them, on plain HTTP or an old browser, the `Origin` a posted form carries and the `Referer`). The shield treats a request as induced when it was started from another site, or is something a page of your own site embeds, such as an image or a frame. An induced request:
 
 - is never held against the visitor: no score, no 404 counted, no block;
-- is refused on its own, with a 403, if it trips a hard signal (a canary, a dotfile, a payload, a scanner User-Agent). It never reaches your app. The decision's action is `refuse`.
+- is refused on its own, with a 403, if it trips a hard signal (a canary, a dotfile, a payload, a scanner User-Agent). It never reaches your app. The decision's action is `refuse`;
+- counts against the address's induced budget: `induced_budget` (60) of these answered 404 or refused, per `induced_window` (10 minutes), and 20 times as many in all. Past either, the address's induced requests of that kind are refused (`behavior:induced-over-budget`) until the window ends. Those that claim one of your own pages embeds them (`Sec-Fetch-Site: same-origin`) have a budget of their own, so a page elsewhere full of dead links to your site costs its visitors those links and never your own pages' images. Nothing is ever scored or blocked for it. `induced_budget=0` turns it off.
 
 An address typed or bookmarked, a click inside your site, your site's own scripts, and any client that sends none of these headers are scored as before.
 
-The cost: these headers are the client's word. A tool that marks its requests as induced keeps its address clean. Each of its requests that trips a hard signal is still refused, but the address is never blocked for it, so the tool can try one payload after another until one gets past the signatures, where a client that does not pretend is blocked after one or two. It can also look for paths and send volume without being scored. Set `score_induced=True` to score these requests like any other; your visitors can then be blocked by a page they merely looked at.
+The cost: these headers are the client's word. A tool that marks its requests as induced keeps its address clean: it is never blocked for them. The budget is what holds it: 60 paths it guesses that miss, or 60 payloads refused, every 10 minutes for each of the two kinds, and then its induced requests are refused until the window ends. A client that does not pretend is blocked after one or two payloads. Set `score_induced=True` to score these requests like any other; your visitors can then be blocked by a page they merely looked at.
 
 If you call `check()` and `observe()` yourself, pass the decision's flag and method on, with the answer's Content-Type: `shield.observe(ip, path, status, decision.induced, content_type, decision.method)`. The method matrix (see "Scoring") needs the method, and the decision leaves it empty for a CORS preflight, which must never count.
 
@@ -345,26 +350,33 @@ Every setting has an environment variable named `ARTEX_SHIELD_` plus the setting
 | `backend_tls_verify` | true | For an `https://` backend |
 | `connect_timeout` / `read_timeout` | 10 / 60 s | `read_timeout` covers waiting on the backend, and on a visitor part-way through a request |
 | `idle_timeout` | 75 s | A visitor's kept-alive connection between requests |
+| `header_timeout` | 10 s | A new connection must send its first request head within this, or it is closed |
 | `backend_idle_timeout` | 4 s | How long an idle backend connection is reused. Keep it below the backend's own keep-alive timeout |
 | `max_idle_backend` | 32 | Idle backend connections kept open |
 | `max_header_bytes` | 65536 | Larger request heads are answered 431 |
+| `max_target_bytes` | 8192 | Longer request targets (the path and the query) are answered 414, as nginx and Apache do by default. Every byte of a query is scanned, so a long one costs every other visitor time |
 | `buffer_requests` | true | Read a request's whole body before the site is asked. `false` streams bodies to the site as they arrive, for a site that needs that, and gives up the protection below |
 | `body_buffer_bytes` | 1048576 | A body is held in memory up to this size, past it in a temporary file (in `TMPDIR`) |
 | `max_body_bytes` | 104857600 | Larger request bodies are answered 413. `0` for no limit |
 | `min_body_rate` | 500 | Bytes a second a visitor must average while sending a body: it gets `read_timeout`, plus a second for every 500 bytes it has sent. Slower is answered 408. `0` for no minimum |
-| `max_connections` | automatic | Visitors' connections at once; past it, new ones are answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
+| `max_connections` | automatic | Visitors' connections at once. Past it, the connection that has waited longest for a request is closed to make room, so idle sockets cannot keep visitors out; only when every connection is busy are new ones answered 503 with `Retry-After`. `0`, the default, takes half the open-file limit (`ulimit -n`), up to 10,000 |
+| `max_client_connections` | 32 | Connections one address (an IPv6 /64) may hold at once; more are answered 503. Your own trusted proxies are not limited. `0` for no limit |
+| `max_buffered_bytes` | 268435456 | Request bodies held at once, in memory and in temporary files together; a body that would go over is answered 503. `0` for no limit |
 | `access_log` | false | One line per request on stderr |
 
-Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep: `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). `event_chain` (and `event_chain_secret`) make the event log tamper-evident (see "Evidence and abuse reports"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
+`artex-shield-proxy --check-config` prints the settings in effect, with every secret, and the values planted from them, shown as `<set>`.
+
+Under `[shield]` goes any `Config` field from "Scoring" and the sections above (`mode`, `trusted_proxies`, `exempt_paths`, `allow_cidrs`, the thresholds, `client_check` and its settings, and the rest). Three more make decoys from a secret you keep, each 16 bytes or more (a shorter one is refused at start-up, since the decoys made from it could be worked out): `canary_secret` (and `canary_count`, default 3) for canary paths, `honeytoken_secret` (and `honeytoken_count`, default 2) for credential honeytokens, and `lure_secret` for lure credentials, one set per place (off unless set; see "Lure credentials"). `lure_tokens` is a table, or `ARTEX_SHIELD_LURE_TOKENS` a JSON object, of planted value to place. `git_dumper_window` and `git_decoy_secret` turn on the repository-dumper sensor and the decoy `.git/`, which the proxy answers itself (see "Repository dumpers"). `artifact_probes` and `artifact_ignore_prefixes` turn on the artifact sensor (see "Pickles, compiled modules and backup listings"). `tripwire_secret` and `tripwire_openapi_paths` turn on the hidden-field tripwire and the fake openapi.json, which the proxy answers itself (see "A hidden-field tripwire"). `cloud_probes`, `cloud_ignore_prefixes` and `cloud_ignore_hosts` turn on the cloud-credential sensor (see "Storage credentials and S3 clients"). `decoy_surfaces` turns on the decoy surfaces, which the proxy answers itself (see "Decoy surfaces"). `callback_domain` makes the fake openapi.json and the decoy surfaces name hosts under that domain, one per client (see "Callback names"). `campaign_window` links the addresses a tripwire token passes between into one campaign and blocks them all (see "Campaigns"). `event_chain` (and `event_chain_secret`) make the event log tamper-evident (see "Evidence and abuse reports"). Authorised assessments are `[[shield.engagements]]` tables with `reference`, `cidrs`, `start` and `end`. Events go to stderr as JSON lines, as from the middleware.
 
 A site behind the proxy may not be written in Python, so it cannot call the helpers that make the snippets to plant. `artex-shield-proxy --print-decoys` prints them for the settings in effect: the `robots.txt` lines, a hidden link and a JS constant for the canaries, the fake credentials for a JS bundle and an HTML comment, the client check's `<script>` tag, and with the tripwire on, how to print each visitor's hidden field. Paste them into your theme or templates. On WordPress, a child theme's `footer.php` or a header-and-footer plugin will do.
 
 ### What it does with HTTP
 
-- **Client addresses.** From an untrusted peer, `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host` and `Forwarded` are thrown away and replaced: the site receives the peer's address and `http`. From a peer in `trusted_proxies` they are kept, and the peer is appended to `X-Forwarded-For`.
+- **Client addresses.** From an untrusted peer, `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `Forwarded` and `X-Real-IP` are thrown away and replaced: the site receives the peer's address and `http`. So are the same names spelled with `_` (`X_Forwarded_For`), which CGI, FastCGI and WSGI servers read as the same variable. From a peer in `trusted_proxies` they are kept, and the peer is appended to `X-Forwarded-For`.
 - **Request bodies are read whole before the site is asked**, as nginx does by default: in memory up to `body_buffer_bytes`, then in a temporary file that is deleted afterwards. A visitor that sends slowly, on purpose or not, holds a connection of the proxy's and never one of the site's, so a few slow uploads cannot take every PHP or app worker. The site receives the body with a `Content-Length`, even when the visitor sent it chunked. A body sent more slowly than `min_body_rate` is answered 408, one over `max_body_bytes` 413. `buffer_requests = false` streams bodies to the site instead, as they arrive.
 - **Answers stream back**, sized or chunked, and are never held whole; one of 64 KiB or less with a `Content-Length` is sent out together with its head. With honeytokens set, the first `honeytoken_body_limit` bytes (64 KiB) of a request body are read before the shield decides. `Expect: 100-continue` is answered by the proxy once the shield has allowed the request, or, with honeytokens set and a body coming, before reading it. Interim answers such as `103 Early Hints` are passed on.
-- **Too many visitors at once.** Past `max_connections`, a new connection is answered 503 with `Retry-After: 5` and closed, and the log says so once a minute.
+- **Ambiguous framing is refused.** A request whose length two servers could read differently is answered 400 (or 501 for a coding other than chunked): `Content-Length` with `Transfer-Encoding`, more than one `Content-Length` or a list of them (`5, 5` too), a length or coding with anything but spaces and tabs around it (a no-break space), a bare CR or LF in a chunk line or trailer, folded headers. An absolute target (`GET http://host/path`) must name a host and port and nothing else.
+- **Too many visitors at once.** Past `max_connections`, the connection that has waited longest for a request is closed to make room. When every connection is busy, a new one is answered 503 with `Retry-After: 5` and closed, and the log says so once a minute. One address may hold `max_client_connections`; a new connection has `header_timeout` to send its first request; request bodies held at once are capped by `max_buffered_bytes`; and a request target over `max_target_bytes` is answered 414.
 - **The client check**, when on, is answered by the proxy: it serves the script at `/_artex/check.js` and the check at `/_artex/check`, and neither reaches the site. The cookie is marked `Secure` when a trusted proxy in front says the visitor used HTTPS. Each answer's `Content-Type` is passed to the shield, which is how it knows which clients were served HTML pages. Put the tag on your pages (see `--print-decoys`) and set `client_check_secret`, so cookies survive a restart.
 - **Keep-alive.** Visitors' connections are kept open between requests, and pipelined requests are answered in order, each checked by the shield. Connections to the site are pooled. A `GET`, `HEAD` or other idempotent request without a body, sent on a pooled connection the site had just closed, is retried once on a new one. A `POST` never is.
 - **WebSockets.** The handshake is checked like any other request. After the site answers `101`, bytes pass both ways untouched; messages on the socket are not inspected.
@@ -407,7 +419,7 @@ Settings are the ones above in camelCase (`throttleScore`, `trustedProxies`, `cl
 
 `ports/php/artex-shield` is a WordPress plugin, with a dependency-free PHP port of the shield inside it, for PHP 8.1 or newer. CI holds it to the same cases, `spec/vectors.json`, and runs it on real WordPress 7.
 
-Activate it, and it checks each request as soon as it loads, before themes and most plugins run. It plants the decoys on your pages itself. It keeps scores and blocks in the object cache when that is persistent, otherwise in files, so every PHP worker sees the same ones. Settings → ARTEX Shield sets the mode, the secret, trusted proxies, the allowlist and exempt paths, and lists blocks and recent events. See [ports/php/README.md](ports/php/README.md).
+Activate it, and it checks each request as soon as it loads, before themes and most plugins run. It plants the decoys on your pages itself once you turn them on (Settings → ARTEX Shield → Decoys and Honeytokens; off on a new install, like every deception feature). It keeps scores and blocks in the object cache when that is persistent, otherwise in files, so every PHP worker sees the same ones. Settings → ARTEX Shield sets the mode, the secret, trusted proxies, the allowlist and exempt paths, and lists blocks and recent events. See [ports/php/README.md](ports/php/README.md).
 
 Any other PHP site runs the same shield before every script through PHP's `auto_prepend_file`, with `ports/php/examples/prepend.php`. The site's code does not change, and scores and blocks are kept in files every PHP worker shares. CI runs it in front of a stand-in site under PHP's built-in server.
 
@@ -726,7 +738,8 @@ To see who does, use either or both of these:
   - It logs every HTTP request whose `Host` (or absolute target) is one of the names.
   - Every HTTP request gets `204 No Content` and nothing else, and anything that is not HTTP is closed.
   - It never connects anywhere, never passes a request on and serves no content.
-  - It reads at most 16 KB of request head, gives each connection 10 seconds, and handles up to 256 connections at once (`--max-connections`).
+  - It reads at most 16 KB of request head, gives each connection 10 seconds for its handshake and the whole head (not 10 seconds a read, so a client sending a byte now and then is cut off too), and handles up to 256 connections at once (`--max-connections`).
+  - It logs one event a minute for each address, name and way (`http`, `https`, `tls`); the next one says how many came in between (`repeats`). A client calling a name in a loop costs a line a minute.
   - For HTTPS, add `--tls-listen 0.0.0.0:8443 --tls-cert cert.pem --tls-key key.pem`. With any certificate, even a self-signed one, the name a client asks for in its handshake is logged (`callback:tls`) when it then refuses the certificate. With a certificate the client trusts (a wildcard for `*.cb.example.com`), the request is logged too (`callback:https`, with its `sni`).
 - **A DNS query log**: if you run the domain's authoritative DNS server, log its queries and read the log with `artex-shield callbacks read` (a file, `-` for standard input, or `--follow` to keep reading a file as it grows and rotates). This also sees clients that only look a name up. Turning the log on:
   - CoreDNS: the `log` plugin in the zone's server block.
@@ -776,7 +789,7 @@ Off unless you set `campaign_window` (seconds; 86400 is a good start), and it ne
 - Every other address in the campaign is blocked until the sender's block ends. Each one gets a `block` event with `campaign:<id>` and `campaign:linked-by=<the sender>`.
 - Two campaigns merge when an address in one sends back a token made for an address in the other. The older campaign keeps its name, and the event adds `campaign:merged=<the other>`.
 
-Only a token given within `campaign_window` links anyone. A campaign holds up to 64 addresses, and it is forgotten `campaign_window` after its last link. Allowlisted addresses are never linked. A request a web page made the browser send never links anyone either, nor does a client already blocked in enforce mode (unless a decoy surface answers it). `unblock()` takes the address out of its campaign. If the address a token was given to is shared (a carrier-grade NAT, an office's proxy, a VPN exit), everyone behind it is blocked with the campaign. That is why it is off by default, and why the window should be no longer than you need.
+Only a token given within `campaign_window` links anyone. A campaign holds up to 64 addresses, and it is forgotten `campaign_window` after its last link. Allowlisted addresses are never linked. A token given to another client that comes in the query or the path links no one, on the shield or in `timeline`, and blocks no one: a link can carry it, and anyone can be talked into opening a link. That one request is refused (`refuse`). A token in a header, a cookie or the body links as above, and so does a client's own token in the query (a GET form a tool copied). A request a web page made the browser send never links anyone either, nor does a client already blocked in enforce mode (unless a decoy surface answers it). `unblock()` takes the address out of its campaign. If the address a token was given to is shared (a carrier-grade NAT, an office's proxy, a VPN exit), everyone behind it is blocked with the campaign. That is why it is off by default, and why the window should be no longer than you need.
 
 Every event about a client carries `first`, the time of its first request (while its track is held). An event for a request that presented a tripwire token also carries `issued`, when that token was given.
 
@@ -831,14 +844,18 @@ Three tools for when you want to show what happened, or tell the network it came
 
 **A tamper-evident log.** Off unless you set `event_chain`. Each event line then carries three more fields, last: `chain` (its writer's chain, 16 hex digits), `seq` (0, 1, 2, ...) and `prev`, the SHA-256 of the event line before it in that chain (all zeros for the first). A line changed, added, taken out or repeated breaks the chain at that point. Each process has a chain of its own: each Python, Node or proxy process, and each nginx worker. The PHP port keeps one chain in its store for all its workers. Lines of several chains can share a file in any order.
 
-A plain hash shows that the log is consistent, not who wrote it: whoever can rewrite the file can work the hashes out again from the line they changed. So keep each chain's last hash somewhere else (`verify-log` prints it), or set `event_chain_secret`. Then `prev` is an HMAC-SHA256 under that secret, which nobody without it can make or check. Keep the secret away from the logs.
+A chain shows that the lines agree with each other, not who wrote them: whoever can write to the file can add a chain of their own, take a whole chain out, or cut lines off either end, and the rest still checks out. A secret does not change that. So keep where each chain starts and ends somewhere else: `verify-log --save-anchors FILE` writes it, and `--anchors FILE` later checks the logs against it. Set `event_chain_secret` as well and `prev` is an HMAC-SHA256 under that secret, which nobody without it can make or check, so nobody can rewrite a line inside a chain either. Keep the secret and the anchors away from the logs.
 
 ```sh
 artex-shield verify-log /var/log/artex-shield.log.1.gz /var/log/artex-shield.log
 ARTEX_SHIELD_EVENT_CHAIN_SECRET=... artex-shield verify-log shield.log           # a log written with the secret
+artex-shield verify-log --save-anchors /secure/anchors-2027-01-15 shield.log      # keep where each chain ends
+artex-shield verify-log --anchors /secure/anchors-2027-01-15 shield.log          # later: nothing added, cut or taken out
 ```
 
-`verify-log` puts each chain in `seq` order, wherever its lines are, and names every `seq` that is missing or repeated and every line whose `prev` is not the hash of the one before, by file and line. It exits 0 when every chain is intact and 1 otherwise. Events with no chain fields count against it, unless you add `--allow-unchained` (for lines from before you turned it on). A chain that starts partway, because an older rotation was not given, is noted but does not fail. It cannot tell whether lines were cut off the end of a chain: compare the last hash it prints with the one you kept. The secret is read from `ARTEX_SHIELD_EVENT_CHAIN_SECRET` only, never from the command line.
+`verify-log` puts each chain in `seq` order, wherever its lines are, and names every `seq` that is missing or repeated and every line whose `prev` is not the hash of the one before, by file and line. It exits 0 when every chain is intact and 1 otherwise. Events with no chain fields count against it, unless you add `--allow-unchained` (for lines from before you turned it on). A chain that starts partway, because an older rotation was not given, is noted but does not fail. Without anchors it cannot tell lines cut off either end, a chain left out, or one somebody added. With `--anchors`, each chain kept there must be in the files from its first `seq` to its last, with the same last hash, and a chain not kept there fails unless you add `--allow-unanchored` (chains begun since you saved them). `--save-anchors` writes a new file, and only from logs that are intact. The secret is read from `ARTEX_SHIELD_EVENT_CHAIN_SECRET` only, never from the command line.
+
+The tools read an event only where a logger writes one: at the start of a line or after its prefix, with nothing after it but nginx's own suffix. A JSON object anywhere else in a line, such as a path in an access log, was written by a client and is passed over. The proxy's access log quotes the request target for the same reason.
 
 A chain also breaks when nobody tampered with anything:
 - a logger set to drop the shield's events (keep it at WARNING or lower);
@@ -858,7 +875,7 @@ A zip of plain text files about one campaign, or one address:
 - `README.txt`: the addresses, the times, and each log file's SHA-256;
 - `SHA256SUMS`.
 
-Events about other clients are left out. The hashes let anyone check that each event in the bundle is a line of the chain, and that consecutive ones follow each other. With a secret, only you can check that. It never overwrites a file, and it warns loudly when the chain is not intact.
+Events about other clients are left out. The hashes let anyone check that each event in the bundle is a line of the chain, and that consecutive ones follow each other. With a secret, only you can check that. Give `--anchors` and `chain.json` says whether each chain reached the end you kept. It never overwrites a file, and it warns loudly when the chain is not intact.
 
 **Abuse-report drafts.**
 
@@ -872,6 +889,8 @@ It then writes into a new folder:
 - one draft per contact, holding only that network's addresses, what each did and when, and `<...>` blanks for what only you know (your site, that you did not authorize the testing, how to reach you);
 - `no-contact.txt` for addresses with no contact found, with the reason;
 - `index.txt`.
+
+Everything a client sent (its path, its User-Agent, an address it gave) is shown as one line of plain ASCII, here and in `timeline` and the evidence bundle, with anything else escaped (`\n`, `\x1b`), so it cannot add lines to a draft or reach your terminal. A draft says the log's chain checks out only when you give `--anchors` and every event in it reaches the end you kept.
 
 **It sends nothing.** Every draft starts with lines that say so. Read each one, check it against your own logs, fill in or delete the blanks, and send it yourself if you decide to. `--no-lookup` asks no one and writes one draft with the contact left blank. Laws differ between countries: before you send abuse reports, get legal advice where you are.
 
@@ -932,7 +951,7 @@ A User-Agent is self-declared, so the label alone is never trusted. ARTEX's own 
 | 12 different query parameter names on one path within 10 minutes that the site's own pages do not use | 40 | per path |
 | Listing of `/backup/`, `/debug/` or `/static/models/` that returned 404 (`artifact_probes`, off by default) | 40 | every hit |
 | ARTEX's opening probe: a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within 10 s | 40: soft alone, hard with any other signal | once per half-life when soft |
-| More than 240 requests in 60 s | 30 | per window |
+| More than 240 requests in 60 s (`rate_limit`); for the site's own scripts' calls, counted apart, more than 960 (`script_rate_limit`) | 30 | per window |
 | TRACE, TRACK, CONNECT, DEBUG | 30 | every hit |
 | PROPFIND | 30 | once per half-life |
 | Recon path that returned 404 (`/admin` at the root; `swagger.json`, `openapi.json`, `graphql`, `actuator`, `wp-login.php` and the like at any depth) | 25 | every hit |
@@ -1022,10 +1041,10 @@ For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `
 
 - **There is no list of ARTEX addresses.** It is self-hosted, so it arrives from wherever its operator runs it. Addresses are blocked for behaviour, and an operator with fresh addresses starts each one from zero. On IPv6 that includes every fresh /64 inside one /56 or /48, unless you turn on block widening (`v6_escalate_after`, off by default; see "IPv6 block widening"). Even with it on, an operator with addresses in unrelated prefixes starts from zero in each.
 - **Signatures are the weak layer.** Every User-Agent here can be changed with one flag. The decoys and behaviour sensors are what hold against a careful operator, and a patient one running slowly, with full browser headers, avoiding guesswork, can still get through. This reduces what automated tooling finds cheaply. It does not fix vulnerabilities.
-- **`Sec-Fetch-Site` is the client's word.** A request is taken as induced, and so never scored, when its `Sec-Fetch-Site` header says `cross-site` or `same-site`, when it says `same-origin` and `Sec-Fetch-Dest` names something a page embeds, or, without those headers, when the `Referer` is from another host. Real browsers set these and a page cannot forge them, which is what protects your visitors from being blocked by a page they merely looked at. A tool can send them too. Every induced request that trips a hard signal is refused, but its address is never blocked for one, so it can keep trying payloads until one gets past the signatures, where a client that does not pretend is blocked after one or two. It can also guess paths and send volume without its address being scored: the 404, recon, slow-guessing and flood sensors do not see it. `score_induced=True` closes that gap and reopens the other one.
+- **`Sec-Fetch-Site` is the client's word.** A request is taken as induced, and so never scored, when its `Sec-Fetch-Site` header says `cross-site` or `same-site`, when it says `same-origin` and `Sec-Fetch-Dest` names something a page embeds, or, without those headers, when the `Origin` or the `Referer` is from another host (or the `Origin` is `null`). Real browsers set these and a page cannot forge them, which is what protects your visitors from being blocked by a page they merely looked at. A tool can send them too, and its address is never blocked for what it sends that way. The induced budget limits what it gets: 60 misses (404s, and requests refused for a hard signal) every 10 minutes for each of the two kinds, about 720 an hour, and 1,200 requests of each kind in all; past that its induced requests are refused. `score_induced=True` closes the gap and reopens the other one.
 - **A link someone is talked into opening** is not induced as far as the browser can tell if it is pasted or opened from a mail client (`Sec-Fetch-Site: none`), so a canary link sent by e-mail still blocks the person who opens it.
 - **About 60 guessed paths an hour per address are still free**, and 14 a minute until that allowance is spent; from ARTEX's own wordlist, 7 every 10 minutes. Trying methods is free up to 3 on a path, or 4 spread over more than 5 minutes; guessing parameter names, 11 on a path every 10 minutes, and any number from a client that claims, by its headers, to be a page of the site. Guessing values of one query parameter (`/item?id=1`, `?id=2`) is not counted at all, because the path is the same.
-- **Payload patterns are a net, not a parser.** A bare `;id` or `|id` is not scored, because it reads the same as a list. Injection sent only in a `Referer`, cookie or other header is not scored, apart from JNDI lookups and callback domains. Encodings a pattern does not expect get through. To let search text through, some payload forms are not scored: a bare `<script>` tag with no code, a lone `<svg>` or `<iframe>`, a number left dangling after `OR` (`' or 1`), `UNION SELECT` after a plain word with a one-word list (`x union select a`), and two levels of `../` to a file with no server-side extension. And a search that is itself a payload (`sleep(5)`, `{{7*7}}`, `' or 1=1--`) still scores.
+- **Payload patterns are a net, not a parser.** A bare `;id` or `|id` is not scored, because it reads the same as a list. Injection sent only in a `Referer`, cookie or other header is not scored, apart from JNDI lookups and callback domains. Encodings a pattern does not expect get through. To let search text through, some payload forms are not scored: a bare `<script>` tag with no code, a lone `<svg>` or `<iframe>`, a number left dangling after `OR` (`' or 1`), `UNION SELECT` after a plain word with a one-word list (`x union select a`), two levels of `../` to a file with no server-side extension, and the names attacks reach for when they stand in a sentence (`permission denied /etc/passwd`, `where is win.ini`, `enable xp_cmdshell`, `169.254.169.254 timeout`): they count where a value or a path starts with them, after `../` or `file://`, or for the metadata service in a URL (`//169.254.169.254`, `//2852039166`, `//[::ffff:a9fe:a9fe]`, or with a path or port after it). And a search that is itself a payload (`sleep(5)`, `{{7*7}}`, `' or 1=1--`) still scores.
 - **The client check is a speed bump, not a lock.** Anyone who reads this README can call `/_artex/check?f=0` and get a clean cookie, and a stealth plugin can hide `navigator.webdriver` (ARTEX ships none today). It catches clients that do not know it is there, and only ever as soft evidence.
 - **Request bodies are inspected only for honeytokens**, and only their first 64 KB; attack payloads in a body are not scored. Nor are messages on an open WebSocket inspected, by the middleware or the proxy, and nmap port scans never reach a web app at all. Keep your firewall and, if you have one, your WAF. [docs/port-scans.md](docs/port-scans.md) has an optional firewall snippet that logs and drops the SYNs raw-packet scanners build, on the ports your site does not use.
 - **An exposed dump that really exists is served.** The shield cannot tell `db-backup.sql` from `employee-handbook.zip` until the app answers, so it waits for the 404.

@@ -32,7 +32,7 @@ It is a port of the open-source artex-shield Python package and is held to the s
 == Installation ==
 
 1. Upload the `artex-shield` folder to `wp-content/plugins/`, or the zip under Plugins → Add New.
-2. Activate it. It makes a random secret, plants the decoys and starts in monitor mode.
+2. Activate it. It makes a random secret and starts in monitor mode, with the decoys off. Turn them on under Settings → ARTEX Shield.
 3. Behind a load balancer, proxy or CDN, list its address ranges under Settings → ARTEX Shield → Trusted proxies. Otherwise every visitor looks like the proxy.
 4. Watch "Recent events" on the same page for a week. When it shows no visitor you would have stopped, choose Enforce. Blocks recorded in monitor mode then take effect, except one on the address you saved from, which is lifted so that you are not shut out.
 

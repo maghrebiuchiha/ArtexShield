@@ -874,6 +874,32 @@ local search = signatures.search
 -- place, and the client it was made for when that is not key). Each is worth
 -- a block on its own, whatever block_score is. Also the tripwire token's
 -- contents ({place, client, issued}), or nil.
+-- A request the site's own script made, as the browser says: fetch or XHR
+-- from one of its pages.
+local function own_script(h)
+    local function get(name)
+        return py.lower(py.strip(h[name] or ""))
+    end
+    local mode = get("sec-fetch-mode")
+    return get("sec-fetch-site") == "same-origin" and (mode == "cors" or mode == "same-origin")
+        and get("sec-fetch-dest") == "empty"
+end
+
+-- Whether the tripwire token these hits found was given to another client and
+-- came in the query or the path, where a link carries it.
+local function relayed(lured)
+    local in_address, other = false, false
+    for _, hit in ipairs(lured) do
+        local label = hit[1]
+        if label == "decoy:tripwire-query" or label == "decoy:tripwire-path" then
+            in_address = true
+        elseif label:sub(1, 19) == "tripwire:issued-to=" then
+            other = true
+        end
+    end
+    return in_address and other
+end
+
 local function lure_hits(self, npath, query, h, order, body, key)
     local cfg, hits, wire = self.cfg, {}, nil
     if cfg.honeytokens[1] then
@@ -936,6 +962,32 @@ end
 -- shield planted is signed in there, so what it sends (the query and the
 -- start of the body, printable ASCII only) is logged too; a token given to
 -- another client links the two (campaign_window).
+-- Whether an event that can come with every request may be logged for track
+-- t (event_budget): nil to hold it back, else extra with "held" added on the
+-- first after a window in which some were held back.
+local function event_due(self, cx, t, key, now, extra)
+    local budget = self.cfg.event_budget
+    if budget == 0 or not t then
+        return extra or {}
+    end
+    cx.dirty[key] = true
+    local held = 0
+    if t.ev_at == 0 or now - t.ev_at >= self.cfg.half_life then
+        held = t.ev_held
+        t.ev_at, t.ev_n, t.ev_held = now, 0, 0
+    end
+    if t.ev_n >= budget then
+        t.ev_held = t.ev_held + 1
+        return nil
+    end
+    t.ev_n = t.ev_n + 1
+    extra = extra or {}
+    if held > 0 then
+        extra.held = held
+    end
+    return extra
+end
+
 local function cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
     local campaign, linked = link(self, cx, key, wire, now)
     local labels = concat_lists({"blocklist", "surface:" .. surface}, labels_of(lured), linked)
@@ -944,7 +996,10 @@ local function cornered(self, cx, addr, key, now, method, path, query, body, ua,
         local what = sent(query, body)
         extra.query, extra.body = what.query, what.body
     end
-    emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true, extra)
+    extra = event_due(self, cx, existing(self, cx, key), key, now, extra)
+    if extra then
+        emit(self, "decoy", addr, self.cfg.block_score, labels, method, path, ua, ref, true, extra)
+    end
     if campaign then
         fan_out(self, cx, campaign, key, now)
     end
@@ -1022,13 +1077,24 @@ local function scan(self, method, npath, query, h, order, ua)
     return hits
 end
 
-local function radar(self, t, now, seen)
+local function radar(self, t, now, seen, script)
     local cfg = self.cfg
     local hits = {}
     for _, x in ipairs(seen) do
         if not x[3] or soft_due(self, t, x[1], now) then
             hits[#hits + 1] = x
         end
+    end
+    if script then                                    -- the site's own script: counted apart, against script_rate_limit
+        if t.script_at == 0 or now - t.script_at > cfg.rate_window then
+            t.script_at, t.script_n = now, 0
+        end
+        t.script_n = t.script_n + 1
+        if t.script_n > cfg.script_rate_limit then
+            hits[#hits + 1] = {"behavior:request-flood", 30, false}
+            t.script_at, t.script_n = now, 0
+        end
+        return hits
     end
     local recent = 0
     for _, x in ipairs(t.times) do
@@ -1120,12 +1186,18 @@ local function engage(self, cx, t, key, addr, now, labels, method, path, ua, ref
             t.throttled_until = now + wait
         end
         self.stats.throttled = self.stats.throttled + 1
-        emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce, extra)
+        local due = event_due(self, cx, t, key, now, extra)
+        if due then
+            emit(self, "throttle", addr, score, labels, method, path, ua, ref, enforce, due)
+        end
         return decision("throttle", enforce, score, labels, ref, addr, {retry_after = wait, decoy = decoy})
     end
     t.throttled_until = 0
     if labels[1] then
-        emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce, extra)
+        local due = event_due(self, cx, t, key, now, extra)
+        if due then
+            emit(self, "score", addr, score_of(t), labels, method, path, ua, ref, enforce, due)
+        end
     end
     return decision("pass", enforce, score_of(t), labels, ref, addr, {decoy = decoy})
 end
@@ -1467,7 +1539,8 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
         end
         local lured, wire = lure_hits(self, npath, query, h, order, body, key)
-        return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+        return cornered(self, cx, addr, key, now, method, path, query, body, ua, ref, surface, lured,
+            (not relayed(lured)) and wire or nil)
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
@@ -1479,6 +1552,12 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local lured, wire = lure_hits(self, npath, query, h, order, body, key)
     for _, hit in ipairs(lured) do
         seen[#seen + 1] = hit
+    end
+    -- A token given to another client, in the address: a link someone was given can carry it, so it says
+    -- nothing about who followed the link. That one request is refused, and no one is linked.
+    local is_relayed = relayed(lured)
+    if is_relayed then
+        wire = nil
     end
     local checked = client_request(self, path, h, now)
 
@@ -1492,23 +1571,44 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         local campaign, linked = link(self, cx, key, wire, now)
         local labels = concat_lists({"blocklist"}, labels_of(all), linked)
         local loud = labels_of(all, true)[1] ~= nil
-        if loud or soft_due(self, track(self, cx, key, now), "blocked", now) then
-            emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce,
-                info(self, cx, key, wire))
+        local tb = track(self, cx, key, now)
+        if loud or soft_due(self, tb, "blocked", now) then
+            local due = event_due(self, cx, tb, key, now, info(self, cx, key, wire))
+            if due then
+                emit(self, "blocked", addr, cfg.block_score, labels, method, path, ua, ref, enforce, due)
+            end
         end
         if campaign then
             fan_out(self, cx, campaign, key, now)
         end
         return decision("block", enforce, cfg.block_score, labels, ref, addr, {decoy = decoy})
     end
-    if induced then
+    if induced or is_relayed then
         local labels = labels_of(concat_lists(hits, seen), true)
+        if induced and cfg.induced_budget > 0 then
+            local kind = py.lower(py.strip(h["sec-fetch-site"] or "")) == "same-origin" and 1 or 2
+            local t = track(self, cx, key, now)
+            if t.ind_at == 0 or now - t.ind_at >= cfg.induced_window then
+                t.ind_at, t.ind_n, t.ind_miss = now, {0, 0}, {0, 0}
+            end
+            t.ind_n[kind] = t.ind_n[kind] + 1
+            t.ind_last = kind
+            if labels[1] then                         -- refused for a hard signal: one more miss
+                t.ind_miss[kind] = t.ind_miss[kind] + 1
+            end
+            if t.ind_miss[kind] >= cfg.induced_budget or t.ind_n[kind] > 20 * cfg.induced_budget then
+                labels[#labels + 1] = "behavior:induced-over-budget"
+            end
+        end
         if not labels[1] then
             return decision("pass", enforce, 0, {}, ref, addr, {induced = true})
         end
         self.stats.refused = self.stats.refused + 1
-        emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, info(self, cx, key, wire))
-        return decision("refuse", enforce, 0, labels, ref, addr, {induced = true})
+        local due = event_due(self, cx, track(self, cx, key, now), key, now, info(self, cx, key, wire))
+        if due then
+            emit(self, "refuse", addr, 0, labels, method, path, ua, ref, enforce, due)
+        end
+        return decision("refuse", enforce, 0, labels, ref, addr, {induced = induced})
     end
     local t = track(self, cx, key, now)
     decay(self, t, now)
@@ -1525,10 +1625,13 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             watch = matrix_watching(self, t, npath, now)
         end
     end
-    hits = concat_lists(hits, radar(self, t, now, seen), client_hits(self, t, now, checked))
+    local script = cfg.script_rate_limit > 0 and own_script(h)
+    hits = concat_lists(hits, radar(self, t, now, seen, script), client_hits(self, t, now, checked))
     hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now), git_hits(self, t, npath, now))
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
-    push(t.times, now, self.history)
+    if not script then
+        push(t.times, now, self.history)
+    end
     if enforce and t.throttled_until > now then
         hits[#hits + 1] = {"behavior:ignored-retry-after", cfg.ignored_throttle_points, false}
     end
@@ -1667,7 +1770,17 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     end
     local flag = method ~= "" and cfg.method_matrix_threshold > 0 and self.matrix_bits[py.upper(method)] or nil
     local missing = status == 404
-    if induced or not (missing or flag) then
+    if induced then                                   -- never held against the address: counted in its induced budget
+        if missing and cfg.induced_budget > 0 then
+            local t = existing(self, cx, key)
+            if t and t.ind_at > 0 and self:now() - t.ind_at < cfg.induced_window then
+                t.ind_miss[t.ind_last] = t.ind_miss[t.ind_last] + 1
+                cx.dirty[key] = true
+            end
+        end
+        return
+    end
+    if not (missing or flag) then
         return
     end
     local refused = status == 404 or status == 405 or status == 501
@@ -1774,8 +1887,10 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
         block(self, cx, t, key, now)
         emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
     else
-        emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce",
-            info(self, cx, key))
+        local due = event_due(self, cx, t, key, now, info(self, cx, key))
+        if due then
+            emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce", due)
+        end
     end
 end
 

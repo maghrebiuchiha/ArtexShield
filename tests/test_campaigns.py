@@ -47,6 +47,53 @@ def present(s, ip, tok, path="/login", headers=None):
     return s.check(ip, "GET", path, "", dict(headers or BROWSER, **{"X-State": tok}))
 
 
+class Links(unittest.TestCase):
+    """A token in a link: the attacker mails, posts or chats a URL with its own
+    token in the query or the path. Whoever opens it sends a token given to
+    another client, and that says nothing about them."""
+    OPENED = dict(BROWSER, **{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
+
+    def test_a_token_given_to_another_client_in_the_address_refuses_that_request_and_links_no_one(self):
+        s, c, events = shield()
+        for i, (query, path) in enumerate(((f"utm_source=mail&s={token(X)}", "/"), ("", f"/r/{token(X)}"),
+                                           (f"s=svc_{token(X, place='openapi')}", "/"))):
+            ip = f"198.51.100.{i + 1}"
+            d = s.check(ip, "GET", path, query, self.OPENED)
+            self.assertEqual(d.action, "refuse", (query, path))
+            self.assertFalse(d.induced)
+            self.assertIn(f"tripwire:issued-to={X}", d.hits)
+            self.assertFalse(any(h.startswith("campaign:") for h in d.hits))
+            c.t += 60
+            self.assertEqual(s.check(ip, "GET", "/products", "", self.OPENED).action, "pass")    # and goes on
+        self.assertEqual(s.blocklist(), {})
+        self.assertEqual(s._campaigns, {})
+        self.assertEqual([e["action"] for e in events], ["refuse"] * 3)
+
+    def test_its_own_token_in_the_address_still_blocks(self):
+        s, _, _ = shield()
+        d = s.check(X, "GET", "/login", f"__state={token(X)}", BROWSER)        # a GET form, copied by a tool
+        self.assertEqual(d.action, "block")
+        self.assertEqual(set(s.blocklist()), {X})
+
+    def test_another_clients_token_in_a_header_or_the_body_still_links(self):
+        s, _, _ = shield()
+        self.assertEqual(present(s, Y, token(X)).action, "block")
+        d = s.check(Z, "POST", "/login", "", BROWSER, f"user=a&__state={token(X)}".encode())
+        self.assertEqual(d.action, "block")
+        self.assertEqual(set(s.blocklist()), {X, Y, Z})
+
+    def test_the_log_tools_link_no_one_on_a_refused_request(self):
+        from artex_shield.timeline import Log
+        s, _, events = shield()
+        for ip in (Y, Z):
+            s.check(ip, "GET", "/", f"s={token(X)}", self.OPENED)                # links someone opened
+            s.check(ip, "GET", "/", f"s={token(X)}", dict(BROWSER, **{"Sec-Fetch-Site": "cross-site",
+                                                                     "Sec-Fetch-Dest": "image"}))   # an <img>
+        log = Log()
+        log.read(json.dumps(e) for e in events)
+        self.assertEqual(log.campaigns(), {})
+
+
 class Linking(unittest.TestCase):
     def test_off_by_default(self):
         self.assertEqual(Config().campaign_window, 0.0)

@@ -28,6 +28,10 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
     $env = static fn (string $name): string => (string) (getenv("ARTEX_SHIELD_$name") ?: '');
     $list = static fn (string $name): array => array_values(array_filter(preg_split('/[\s,]+/', $env($name)) ?: []));
     $secret = $env('SECRET');                      // a long random string you keep: decides the decoys
+    if ($secret !== '' && strlen($secret) < 16) {  // a short one lets anyone work the decoys out: none, and say so
+        error_log('artex-shield: ARTEX_SHIELD_SECRET must be at least 16 bytes; the decoys are off until it is');
+        $secret = '';
+    }
     $on = static fn (string $name): bool => in_array($env($name), ['1', 'true', 'yes', 'on'], true);
     $settings = [
         'mode' => $env('MODE') ?: 'monitor',

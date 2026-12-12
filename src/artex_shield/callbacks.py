@@ -31,13 +31,16 @@ import ssl
 import threading
 import time
 from datetime import datetime, timezone
+from collections import OrderedDict
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, TextIO, Tuple
 
 from .chain import Chain
 from .decoys import Tripwire, read_tripwire
 
 HEAD_LIMIT = 16384                   # bytes of request head read, at most
-TIMEOUT = 10.0                       # seconds a client gets for its handshake and its request head
+TIMEOUT = 10.0                       # seconds a client gets for its handshake and its request head, all of it
+REPEAT_WINDOW = 60.0                 # one event a minute per address, name and way it came; the rest are counted
+REPEAT_MEMORY = 10000                # (address, name, way) remembered for that, the least recently seen let go
 MAX_CONNECTIONS = 256                # connections handled at once; more are closed at once
 NAMES_PER_TEXT = 8                   # callback-shaped names read per request or log line, at most
 _ANSWER = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
@@ -113,13 +116,41 @@ def json_lines(out: TextIO, chain: Optional[Chain] = None) -> Sink:
 
 
 # ---- DNS query logs --------------------------------------------------------------
+class Repeats:
+    """One event per window for each (way, address, name); the requests in
+    between are counted, and the next event logged carries how many as
+    `repeats`. A client that calls a name in a loop costs one line a minute."""
+
+    def __init__(self, window: float = REPEAT_WINDOW, memory: int = REPEAT_MEMORY,
+                 clock: Callable[[], float] = time.monotonic):
+        self.window, self.memory, self.clock = window, memory, clock
+        self.lock = threading.Lock()
+        self.seen: "OrderedDict[Tuple[str, str, str], List[float]]" = OrderedDict()    # key -> [last logged, held]
+
+    def admit(self, key: Tuple[str, str, str]) -> Optional[int]:
+        """None to leave this one out; else how many were left out before it."""
+        now = self.clock()
+        with self.lock:
+            entry = self.seen.get(key)
+            if entry is not None and now - entry[0] < self.window:
+                entry[1] += 1
+                self.seen.move_to_end(key)
+                return None
+            held = int(entry[1]) if entry is not None else 0
+            self.seen[key] = [now, 0]
+            self.seen.move_to_end(key)
+            while len(self.seen) > self.memory:
+                self.seen.popitem(last=False)
+            return held
+
+
 def first_address(line: str, skip: str = "") -> str:
     """The first IP address written in `line` (as CoreDNS, BIND and dnsmasq
     write the address that asked: 192.0.2.7:53513, [2001:db8::7]:53513,
     192.0.2.7#53513, from 192.0.2.7), leaving out the text `skip`; an
     IPv4-mapped IPv6 address as its IPv4 address; "" for none."""
-    if skip:
-        line = line.replace(skip, " ")
+    if skip:                                    # the name is matched in any case: so is what is left out
+        line = re.sub(re.escape(skip), " ", line, flags=re.I)
     for part in _ADDRESS_PART.findall(line):
         part = part.rstrip(".:")
         if part.startswith(":") and not part.startswith("::"):
@@ -232,12 +263,14 @@ class Receiver:
 
     def __init__(self, reader: Reader, sink: Sink, listen: Optional[Tuple[str, int]] = ("0.0.0.0", 8080),
                  tls_listen: Optional[Tuple[str, int]] = None, tls_context: Optional[ssl.SSLContext] = None,
-                 timeout: float = TIMEOUT, max_connections: int = MAX_CONNECTIONS):
+                 timeout: float = TIMEOUT, max_connections: int = MAX_CONNECTIONS,
+                 repeats: Optional[Repeats] = None):
         if tls_listen is not None and tls_context is None:
             raise ValueError("tls_listen needs a certificate and key (tls_context)")
         if listen is None and tls_listen is None:
             raise ValueError("nothing to listen on")
         self.reader, self.sink, self.timeout = reader, sink, timeout
+        self.repeats = repeats if repeats is not None else Repeats()
         self._slots = threading.BoundedSemaphore(max(1, max_connections))
         self._local = threading.local()
         self.servers: List[_Server] = []
@@ -269,8 +302,17 @@ class Receiver:
         self._local.sni = name or ""
         return None
 
+    def _log(self, via: str, ip: str, found: Tuple[str, Tripwire], *args: str, **extra: object) -> None:
+        held = self.repeats.admit((via, ip, found[0]))
+        if held is None:
+            return
+        if held:
+            extra["repeats"] = held
+        self.sink(callback_event(via, ip, found[0], found[1], *args, **extra))
+
     def _handle(self, sock: socket.socket, ip: str, tls: Optional[ssl.SSLContext]) -> None:
         ip = _plain_address(ip)
+        deadline = time.monotonic() + self.timeout
         sock.settimeout(self.timeout)
         sni = ""
         if tls is not None:
@@ -281,17 +323,17 @@ class Receiver:
                 sni = self._local.sni
                 found = self.reader.find(sni) if sni else None
                 if found:                       # it asked for the name, then gave up on the certificate
-                    self.sink(callback_event("tls", ip, found[0], found[1]))
+                    self._log("tls", ip, found)
                 return
             sni = self._local.sni
         try:
-            head = _read_head(sock)
+            head = _read_head(sock, deadline)
             request = _parse(head) if head is not None else None
             via = "http" if tls is None else "https"
             if request is None:
                 found = self.reader.find(sni) if sni else None
                 if found:
-                    self.sink(callback_event("tls", ip, found[0], found[1]))
+                    self._log("tls", ip, found)
                 return
             method, target, host, ua = request
             path, target_host = _split_target(target)
@@ -299,7 +341,7 @@ class Receiver:
                      or (self.reader.find(sni) if sni else None))
             if found:
                 extra = {"sni": sni} if sni else {}
-                self.sink(callback_event(via, ip, found[0], found[1], method, path, ua, **extra))
+                self._log(via, ip, found, method, path, ua, **extra)
             sock.sendall(_ANSWER)
         except OSError:
             pass
@@ -320,14 +362,21 @@ def _plain_address(ip: str) -> str:
     return str(addr)
 
 
-def _read_head(sock: socket.socket) -> Optional[bytes]:
+def _read_head(sock: socket.socket, deadline: Optional[float] = None) -> Optional[bytes]:
     """The request head, up to its blank line; None if the client sends more
-    than HEAD_LIMIT bytes without one, closes, or runs out of time."""
+    than HEAD_LIMIT bytes without one, closes, or runs out of time. The time
+    is for the whole head (by `deadline`), not each read: a byte now and then
+    must not hold a slot for hours."""
     data = b""
     while b"\r\n\r\n" not in data and b"\n\n" not in data:
         if len(data) >= HEAD_LIMIT:
             return None
         try:
+            if deadline is not None:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return None
+                sock.settimeout(left)
             chunk = sock.recv(HEAD_LIMIT - len(data))
         except (OSError, ValueError):
             return None

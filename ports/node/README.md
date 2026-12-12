@@ -23,7 +23,7 @@ const app = express();
 app.use(artexShield(shield));            // first: before body parsers, routers and static files
 ```
 
-`examples/express.js` plants every decoy: canaries in `robots.txt`, a hidden link and a JS bundle, honeytokens, and the client check.
+`examples/express.js` plants every decoy: canaries in `robots.txt`, a hidden link and a JS bundle, honeytokens, and the client check. Both examples need `ARTEX_SECRET`, a long random string you keep (16 bytes or more), and refuse to start without it.
 
 ## Plain `http`
 

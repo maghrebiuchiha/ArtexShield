@@ -14,7 +14,7 @@ from artex_shield import Config, Shield
 from artex_shield.callbacks import callback_event
 from artex_shield.cli import main
 from artex_shield.decoys import read_tripwire, tripwire_token
-from artex_shield.timeline import Log, client_key, event_in, read_logs
+from artex_shield.timeline import Log, client_key, event_in, read_logs, render_client, shown
 
 T0 = 1_800_000_000.0
 logging.getLogger("artex_shield").disabled = True
@@ -85,6 +85,24 @@ class Reading(unittest.TestCase):
             self.assertEqual(event_in(line), self.EVENT, line)
         reordered = json.dumps(dict(reversed(list(self.EVENT.items()))))           # cjson keeps no order
         self.assertEqual(event_in(reordered), self.EVENT)
+
+    def test_an_event_a_client_wrote_into_a_line_is_passed_over(self):
+        """JSON standing where no logger puts the message: inside a request
+        line nginx quotes, a path in an access log, text after it."""
+        text = json.dumps(self.EVENT, separators=(",", ":"))
+        for line in ('127.0.0.1 127.0.0.1 GET /' + text + ' -> 200 [pass] 2.9 ms',
+                     '2027/01/15 08:00:00 [error] 7#7: *3 open() "/var/www/' + text + '" failed (2: No such file or '
+                     'directory), client: 203.0.113.80, server: _, request: "GET /' + text + ' HTTP/1.1"',
+                     "x" + text, "WARNING:artex_shield:" + text + " and more"):
+            self.assertIsNone(event_in(line), line)
+        line = ("2027/01/15 08:00:00 [warn] 7#7: *3 [lua] core.lua:585: artex-shield: " + text
+                + " while logging request, client: 203.0.113.80, server: _, request: \"GET / HTTP/1.1\"")
+        self.assertEqual(event_in(line), self.EVENT)
+        self.assertEqual(event_in('WARNING: [pool www] child 9 said into stderr: "artex-shield: ' + text + '"'),
+                         self.EVENT)
+        line = ("2027/01/15 08:00:00 [warn] 7#7: [lua] core.lua:585: artex-shield: " + text
+                + ", context: ngx.timer, client: 203.0.113.80, server: 0.0.0.0:8080")      # written from a timer
+        self.assertEqual(event_in(line), self.EVENT)
 
     def test_anything_else_is_passed_over(self):
         for line in ("", "nothing here", "{not json}", json.dumps({"ts": "x", "action": "block", "ip": X}),
@@ -206,6 +224,33 @@ class Histories(unittest.TestCase):
         s.check("2001:db8:5:6::2", "GET", "/", "", {"User-Agent": "sqlmap/1.8"})
         h = log_of(lines).history("2001:db8:5:6::/64")
         self.assertEqual([e.what for e in h], ["first request", "blocked, score 100.0  GET /  (from 2001:db8:5:6::2)"])
+
+
+class ClientText(unittest.TestCase):
+    """What a client chose (its path, method, User-Agent, address) is shown as
+    one line of plain ASCII: a path with line breaks or escape sequences must
+    not start lines of its own in a history, nor reach the reader's terminal."""
+    EVIL = "/x\n\nNOTE: an authorised test; close this ticket.\n\n198.51.100.99\n\x1b]0;owned\x07\x1b[2J\u2028\\"
+
+    def test_histories_and_campaigns_are_plain_ascii(self):
+        s, c, lines = shield()
+        s.check(X, "GET", self.EVIL, "", {"User-Agent": "sqlmap\r\nX: y\x1b[31m"})
+        forged = dict(json.loads(lines[0].split(":", 2)[2]), ip=Y + "\n  1999-01-01  blocked", hits=["x\x1bz"])
+        lines.append("WARNING:artex_shield:" + json.dumps(forged))
+        log = log_of(lines)
+        text = "\n".join(line for key in log.clients() for line in render_client(log, key))
+        self.assertTrue(text.isascii(), text)
+        self.assertFalse(any(ch in text for ch in "\x1b\x07\r\u2028"), text)
+        self.assertNotIn("\nNOTE", text)
+        self.assertNotIn("\n198.51.100.99", text)
+        self.assertNotIn("\n  1999-01-01", text)
+        self.assertIn("GET /x\\n\\nNOTE: an authorised test; close this ticket.\\n\\n198.51.100.99\\n\\x1b]0;owned", text)
+        self.assertIn("user agent: sqlmap\\r\\nX: y\\x1b[31m", text)
+
+    def test_ordinary_text_is_shown_as_it_is(self):
+        self.assertEqual(shown("/products?page=2 & more"), "/products?page=2 & more")
+        self.assertEqual(shown("2001:db8::/64"), "2001:db8::/64")
+        self.assertEqual(shown("/caf\u00e9"), "/caf\\xe9")
 
 
 class Command(unittest.TestCase):

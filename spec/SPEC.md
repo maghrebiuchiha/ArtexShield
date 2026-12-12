@@ -68,6 +68,8 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `wordlist_threshold` / `wordlist_window` | 8 (0: off) / 600 s | `method_matrix_threshold` / `method_matrix_window` | 4 (0: off; 1 refused) / 300 s |
 | `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
+| `script_rate_limit` | 960 (0: counted with the rest) | `induced_budget` / `induced_window` | 60 (0: off) / 600 s |
+| `event_budget` | 100 (0: no limit) | | |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
@@ -107,8 +109,10 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
 6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
-   - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site`, a `Referer` from another host than `Host`.
-   - What happens: no score and no tracking. Pass if no hard signal fired; otherwise `refuse`, score 0, with the hard signals as hits.
+   - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site` and with a `Host`, an `Origin` that is `null` (stripped, any case), or an `Origin` or else a `Referer` whose host (after any `@`, lower case) is not `Host` (stripped, lower case). Each of the two is read in that order, and one that will not parse ends it: not induced.
+   - What happens: no score. Pass if no hard signal fired; otherwise `refuse`, score 0, with the hard signals as hits.
+   - The induced budget, unless `induced_budget` is 0: the client's track is made (or touched, as any request touches it). Its *kind* is 0 when `Sec-Fetch-Site` (stripped, lower case) is `same-origin`, else 1. If the track's induced window began never or `induced_window` or more ago, it begins now with both counts and both misses 0. The request adds 1 to its kind's count and is the track's last kind; if a hard signal fired, it adds 1 to its kind's misses. Then, if that kind's misses are `induced_budget` or more, or its count is over 20 × `induced_budget`, the hit `behavior:induced-over-budget` goes after the others (so the request is `refuse`). After the site answers, an induced request answered 404 adds 1 to the misses of the track's last kind, while the window lasts (see "After the app answers").
+   - **Relayed** tokens are handled the same way, whatever the headers: when the tripwire token step 5 found came in the query or the path (`decoy:tripwire-query` or `decoy:tripwire-path`) and was given to another client (a `tripwire:issued-to=` hit), it is `refuse` with the hard signals as hits, nothing is scored, and no one is linked. In step 4's decoy-surface form such a token links no one either.
    - `score_induced` turns this step off.
 8. **Score the client.**
    - Decay the score (below).
@@ -139,7 +143,9 @@ With `decoy_surfaces` set, in enforce mode only, a request whose normalised path
 - Step 9, with a score of at least `throttle_score`, adds the hit `surface:<surface>` to the `block` or `throttle`, and gives the decoy. As with the other decoys, a `throttle` with it does not tell the client to wait.
 - Steps 1, 2, 3, 6 and 7, and a `pass`, never give it.
 
-**After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests, allowlisted paths and addresses, clients never seen, and blocked clients.
+A request *the site's own script made*: `Sec-Fetch-Site` is `same-origin`, `Sec-Fetch-Mode` `cors` or `same-origin`, and `Sec-Fetch-Dest` `empty` (each stripped, lower case).
+
+**After the app answers** (`observe`), only 404s count, apart from two things: the method matrix (last item below), and, with the client check on, a 2xx answer whose `Content-Type` is `text/html` or `application/xhtml+xml` (parameters ignored, any case) to a request that was not induced notes the time of the client's first HTML page, if its address is identified and it already has a score track. Answers are skipped for induced requests (but for the induced budget: a 404 to one adds 1 to the misses of the track's last kind, while its induced window lasts, if it has a track), allowlisted paths and addresses, clients never seen, and blocked clients.
 
 - `recon:probe-404` (25) and the missing dump or backup names (`decoy:sensitive-file-probe`, 60) score on every hit.
 - With `artifact_probes` on, a path not under `artifact_ignore_prefixes` (whole segments, as for `exempt_paths`) scores on every hit: `recon:serialized-artifact` (60) when the normalised path matches `serialized_artifact` in `patterns.json` (a name ending in `.pkl`, `.pickle` or `.joblib`, or a `.pyc` file directly in a `__pycache__/` directory), otherwise `recon:artifact-listing` (40) when it matches `artifact_listing` (`/backup`, `/debug` or `/static/models`, alone or followed by `/` and directories, each ending in `/`). A `/debug/` 404 is also a `recon:probe-404`.
@@ -213,7 +219,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `recon:artifact-listing` (with `artifact_probes`: a listing of `/backup/`, `/debug/` or `/static/models/`, or of a directory below one) | 40 | hard, from 404s |
 | `behavior:git-dumper` (two of `.git/`, `.git/HEAD`, `.git/config`, `.git/index` and `.git/objects/...` within `git_dumper_window`) | 100 | hard |
 | `artex:opening-probe` (a page, then HEAD on `/login`, `/signup`, `/app` and `/docs` within `opening_probe_window`) | 40 | soft alone, hard with any other signal |
-| `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties) | 30 | hard |
+| `behavior:request-flood` (more than `rate_limit` within `rate_window`; the history then empties. A request the site's own script made, when `script_rate_limit` is not 0, is counted apart instead: a window of its own begins at the first and lasts `rate_window`, and the request that makes it more than `script_rate_limit` fires this and begins a new window. That request is not added to the history, so neither this nor the cadence below sees it) | 30 | hard |
 | `method:TRACE` `method:TRACK` `method:CONNECT` `method:DEBUG` | 30 | hard |
 | `method:PROPFIND` | 30 | soft |
 | `recon:probe-404` | 25 | hard, from 404s |
@@ -378,7 +384,7 @@ The vectors' `reply` and `openapi_callback` give them byte for byte.
 
 Off while `campaign_window` is 0. A campaign is an id, when it was created, when it was last linked, and up to 64 members (track keys, in the order they joined). A key is in at most one. The campaign *for* a key is the one it is in or, failing that, the one whose id is `c-<key>`. A campaign is forgotten once `linked + campaign_window ≤ now`; look for one only after that.
 
-**Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request. A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
+**Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request, nor a relayed token (step 7). A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
 - Neither: a new one, `c-<the token's client>`, created now.
 - One of them, or both the same: that one.
 - Two: the one created earlier keeps (on a tie, the smaller id by code point). The other's members join it in order, and the other is forgotten. The request's hits get `campaign:merged=<the other's id>`.
@@ -392,6 +398,10 @@ Off while `campaign_window` is 0. A campaign is an id, when it was created, when
 **Events.** Every event about a client whose score track is held carries `first`, the time of the track's first request, and one for a request that presented a tripwire token carries `issued`, when the token was issued. Both are written as the event's `ts` is (UTC, whole seconds, `+00:00`). `unidentified` events and the `block` events of IPv6 widening carry neither. Events are not in the vectors; the ports' tests check one case each: X loads `/login` at `t0`, Y loads `/` at `t0 + 40` and presents a `form` token made for X at `t0 + 5` at `t0 + 60`, which gives a `block` for Y with `first` `t0 + 40` and `issued` `t0 + 5`, then a `block` for X with `first` `t0` and no `issued`.
 
 The command `artex-shield timeline` (`src/artex_shield/timeline.py`) reads these events back from the logs. No port needs it.
+
+## Event budget
+
+Unless `event_budget` is 0, the events `score`, `throttle`, `blocked`, `refuse` and `decoy` are each first put to the client's track, when it has one (`refuse` and `blocked` make it): if its event window began never or `half_life` or more ago, it begins now, and the event carries `held`, the number held back in the window before, when that is not 0. Then, when the window has had `event_budget` events already, this one is held back (counted, not written); otherwise it counts and is written. `block`, `friendly`, `unidentified` and the campaign's fan-out blocks are always written. Held events change no decision.
 
 ## Event chain
 

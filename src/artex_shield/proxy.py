@@ -52,7 +52,7 @@ from .decoys import (SURFACE_PATHS, SURFACES, Honeytokens, Lure, debug_build_htm
                      honeytoken_js, html_trap, js_trap, lure_config, lure_html, lure_js, lure_robots, lure_tokens,
                      make_canaries, make_debug_build, make_honeytokens, make_lures, robots_txt_block)
 from .middleware import _reply
-from .util import _in_nets
+from .util import _in_nets, _track_key
 
 log = logging.getLogger("artex_shield.proxy")
 
@@ -66,8 +66,14 @@ IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"})
 _TOKEN = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _TARGET = re.compile(rb"[\x21-\x7e]+")
 _CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]{1,16}")
+_AUTHORITY = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}"
+                        r"[A-Za-z0-9])?)*\.?|\[[0-9A-Fa-f:.]{2,45}\])(?::\d{1,5})?")
+# Headers the proxy sets for the site, that a client's own copy must never reach it under; compared with "_"
+# read as "-", since CGI, FastCGI and WSGI servers turn both into the same variable.
+_FORWARDING = ("x-forwarded-", "forwarded", "x-real-ip")
 _READ = 65536
 _REASONS = {400: "Bad Request", 408: "Request Timeout", 405: "Method Not Allowed", 413: "Content Too Large",
+            414: "URI Too Long",
             431: "Request Header Fields Too Large", 503: "Service Unavailable",
             501: "Not Implemented", 502: "Bad Gateway", 504: "Gateway Timeout", 505: "HTTP Version Not Supported"}
 
@@ -94,13 +100,17 @@ class Settings:
     connect_timeout: float = 10.0
     read_timeout: float = 60.0            # waiting on the backend, and on a client mid-request
     idle_timeout: float = 75.0            # a client's keep-alive connection between requests
+    header_timeout: float = 10.0          # a new connection's first request head must be in within this
     max_header_bytes: int = 65536
+    max_target_bytes: int = 8192          # longer request targets (path and query) are answered 414, as nginx does
     max_idle_backend: int = 32            # pooled backend connections kept open
     buffer_requests: bool = True          # read a request's whole body before the backend is asked
     body_buffer_bytes: int = 1048576      # a body is held in memory up to this, past it in a temporary file
     max_body_bytes: int = 104857600       # larger request bodies are answered 413; 0 for no limit
     min_body_rate: int = 500              # bytes a second a visitor must average while sending a body; 0: no minimum
     max_connections: int = 0              # visitors' connections at once, then 503; 0 works it out from the open-file limit
+    max_client_connections: int = 32      # connections one address (an IPv6 /64) may hold at once, then 503; 0: no limit
+    max_buffered_bytes: int = 268435456   # request bodies held at once, in memory and on disk, then 503; 0: no limit
     backend_idle_timeout: float = 4.0     # reuse a pooled connection only this long: under the backend's keep-alive
     access_log: bool = False
     shield: Config = field(default_factory=Config)
@@ -114,12 +124,15 @@ class Settings:
         if self.backend_host_header not in ("preserve", "backend"):
             raise ValueError("backend_host_header must be 'preserve' or 'backend'")
         self.listen_host, self.listen_port = _host_port(self.listen)
-        for name in ("connect_timeout", "read_timeout", "idle_timeout", "backend_idle_timeout"):
+        for name in ("connect_timeout", "read_timeout", "idle_timeout", "header_timeout", "backend_idle_timeout"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
         if self.max_header_bytes < 1024:
             raise ValueError("max_header_bytes must be at least 1024")
-        for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections"):
+        if self.max_target_bytes < 256:
+            raise ValueError("max_target_bytes must be at least 256")
+        for name in ("body_buffer_bytes", "max_body_bytes", "min_body_rate", "max_connections", "max_client_connections",
+                     "max_buffered_bytes"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must not be negative")
 
@@ -166,6 +179,10 @@ def _shield_config(values: Mapping[str, Any]) -> Tuple[Config, Optional[Honeytok
     unknown = set(kw) - _SHIELD_KEYS - {"engagements"} - set(_DERIVED)
     if unknown:
         raise ValueError(f"unknown [shield] settings: {sorted(unknown)}")
+    for name in ("canary_secret", "honeytoken_secret", "lure_secret"):
+        value = kw.get(name)
+        if value is not None and str(value) and len(str(value).encode()) < 16:
+            raise ValueError(f"{name} must be at least 16 bytes: the decoys made from a short one can be worked out")
     secret = kw.pop("canary_secret", None)
     count = int(kw.pop("canary_count", 3))
     if secret and "canary_paths" not in kw:
@@ -301,7 +318,9 @@ class Head:
         return self.index.get(name, [])
 
     def tokens(self, name: str) -> List[str]:
-        return [t.strip().lower() for v in self.index.get(name, ()) for t in v.split(",") if t.strip()]
+        # Only space and tab are whitespace here (RFC 9110's OWS): str.strip() would also take away a no-break
+        # space, and read "\xa0chunked" as the chunked another server ignores.
+        return [t.strip(" \t").lower() for v in self.index.get(name, ()) for t in v.split(",") if t.strip(" \t")]
 
 
 # Every header line at once: a token, a colon, then tab, visible ASCII or
@@ -354,8 +373,9 @@ def _framing(head: Head, http10: bool, request: bool) -> Tuple[Optional[int], bo
             raise ClientError(501, "unsupported Transfer-Encoding") if request else BackendError("unsupported coding")
         return None, True
     if cl:
-        values = {v.strip() for raw in cl for v in raw.split(",")}
-        value = values.pop() if len(values) == 1 else ""
+        # One value, digits alone: a list, even of one length repeated ("4, 4"), is refused, since the server
+        # in front of this one may read it otherwise.
+        value = cl[0].strip(" \t") if len(cl) == 1 else ""
         if not re.fullmatch(r"\d{1,18}", value):
             raise err("invalid or conflicting Content-Length")
         return int(value), False
@@ -424,6 +444,8 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
             line = await wait(lambda: reader.readuntil(b"\r\n"))
         except (asyncio.LimitOverrunError, asyncio.IncompleteReadError):
             raise err("malformed chunk") from None
+        if b"\n" in line[:-2] or b"\r" in line[:-2]:        # a bare line break, in an extension or anywhere
+            raise err("malformed chunk line")
         size = line[:-2].split(b";", 1)[0].strip(b" \t")
         if not _CHUNK_SIZE.fullmatch(size):
             raise err("malformed chunk size")
@@ -436,6 +458,8 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
                     raise err("malformed trailer") from None
                 if trailer == b"\r\n":
                     return
+                if b"\n" in trailer[:-2] or b"\r" in trailer[:-2]:
+                    raise err("malformed trailer")
         while remaining:
             k = min(remaining, _READ)
             data = await wait(lambda: reader.read(k))
@@ -591,6 +615,8 @@ class Proxy:
         self.stopping = False
         self.max_connections = _connection_cap(settings)
         self._busy_logged = float("-inf")
+        self.per_client: Dict[str, int] = {}                              # connections each address holds
+        self.buffered = 0                                                   # bytes of request bodies held now
 
     async def start(self, host: Optional[str] = None, port: Optional[int] = None) -> asyncio.AbstractServer:
         self.server = await asyncio.start_server(
@@ -615,18 +641,40 @@ class Proxy:
         self.backend.close_all()
 
     # -- one client connection: requests one after another ---------------------------------
+    def _evict(self) -> bool:
+        """Make room by closing the connection that has waited longest for a
+        request: a new visitor is worth more than a socket kept open idle, or
+        held by someone who sends nothing. False when every one is busy."""
+        for task, writer in self.waiting.items():
+            del self.waiting[task]
+            if writer.transport is not None:
+                writer.transport.abort()
+            return True
+        return False
+
     async def _connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        if len(self.connections) >= self.max_connections:
+        if len(self.connections) >= self.max_connections and not self._evict():
             return await self._busy(writer)
-        task = asyncio.current_task()
-        self.connections.add(task)
         peer = (writer.get_extra_info("peername") or ("",))[0] or ""
         trusted = _in_nets(peer, self.shield._trusted)        # may it speak for the client in X-Forwarded-*?
+        # One address may hold only so many connections: past that it would keep the others out. A trusted peer
+        # (your load balancer) speaks for many visitors, so it is not limited.
+        client = "" if trusted or not self.settings.max_client_connections else _track_key(peer)
+        if client and self.per_client.get(client, 0) >= self.settings.max_client_connections:
+            return await self._busy(writer, f"max_client_connections ({self.settings.max_client_connections}) reached "
+                                            f"by {client}: its new connections are answered 503")
+        task = asyncio.current_task()
+        self.connections.add(task)
+        if client:
+            self.per_client[client] = self.per_client.get(client, 0) + 1
+        first = True
         try:
             while not self.stopping:
                 self.waiting[task] = writer
                 try:
-                    data = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), self.settings.idle_timeout)
+                    # A new connection gets header_timeout for its first request; a kept-alive one waits longer.
+                    data = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"),
+                                                  self.settings.header_timeout if first else self.settings.idle_timeout)
                 except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError):
                     return
                 except asyncio.LimitOverrunError:
@@ -634,7 +682,12 @@ class Proxy:
                     return
                 finally:
                     self.waiting.pop(task, None)
+                first = False
                 try:
+                    target = data[:data.find(b"\r\n")].split(b" ", 2)[1:2]
+                    if target and len(target[0]) > self.settings.max_target_bytes:
+                        raise ClientError(414, f"a request target over max_target_bytes "
+                                               f"({self.settings.max_target_bytes})")
                     head = _parse_head(data, request=True)
                     keep = await self._request(head, reader, writer, peer, trusted)
                 except ClientError as e:
@@ -655,13 +708,21 @@ class Proxy:
                     await self._linger(reader, writer)
             _close(writer)
             self.connections.discard(task)
+            if client:
+                left = self.per_client.get(client, 1) - 1
+                if left > 0:
+                    self.per_client[client] = left
+                else:
+                    self.per_client.pop(client, None)
 
-    async def _busy(self, writer: asyncio.StreamWriter) -> None:
-        """Past max_connections: a 503, and the connection closed, unread."""
+    async def _busy(self, writer: asyncio.StreamWriter, why: str = "") -> None:
+        """Past max_connections, or max_client_connections: a 503, and the
+        connection closed, unread."""
         now = time.monotonic()
         if now - self._busy_logged >= 60:
             self._busy_logged = now
-            log.warning("max_connections (%d) reached: new connections are answered 503", self.max_connections)
+            log.warning("%s", why or f"max_connections ({self.max_connections}) reached and every connection busy: "
+                                     f"new connections are answered 503")
         body = b"503 Service Unavailable\n"
         try:
             writer.write(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Type: text/plain; charset=utf-8\r\n"
@@ -719,6 +780,8 @@ class Proxy:
         has_body = chunked or bool(length)
         if s.max_body_bytes and length and length > s.max_body_bytes:
             raise ClientError(413, f"a request body over max_body_bytes ({s.max_body_bytes})")
+        if s.max_buffered_bytes and length and self.buffered + length > s.max_buffered_bytes and s.buffer_requests:
+            raise ClientError(503, f"max_buffered_bytes ({s.max_buffered_bytes}) of request bodies already held")
         conn = head.tokens("connection")
         keep = ("keep-alive" in conn) if http10 else ("close" not in conn)
         upgrade = "upgrade" in conn and any(t == "websocket" for t in head.tokens("upgrade")) and method == "GET"
@@ -737,6 +800,8 @@ class Proxy:
             raw_path, query = "*", ""
         elif re.match(r"https?://", target, re.I):
             u = urllib.parse.urlsplit(target)                  # the URL's host replaces the Host header
+            if not _AUTHORITY.fullmatch(u.netloc):             # no user:password@, nothing but a host and a port
+                raise ClientError(400, "malformed host in the request target")
             raw_path, query, h["host"] = u.path or "/", u.query, u.netloc
             target = raw_path + ("?" + query if query else "")
         else:
@@ -848,13 +913,24 @@ class Proxy:
 
     async def _buffer(self, upload: AsyncIterator[bytes]) -> Tuple[Any, int]:
         """A request's whole body and its size: in memory up to body_buffer_bytes,
-        past that in a temporary file (deleted when closed)."""
+        past that in a temporary file (deleted when closed). Bodies held at
+        once count against max_buffered_bytes until the spool is closed."""
         spool = tempfile.SpooledTemporaryFile(max_size=max(1, self.settings.body_buffer_bytes))
-        size = 0
+        budget, size = self.settings.max_buffered_bytes, 0
+        close = spool.close
+
+        def release() -> None:                      # the bytes held go back to the budget with the spool
+            self.buffered -= size
+            spool.close = close
+            close()
+        spool.close = release
         try:
             async for data in upload:
+                if budget and self.buffered + len(data) > budget:
+                    raise ClientError(503, f"max_buffered_bytes ({budget}) of request bodies already held")
                 spool.write(data)
                 size += len(data)
+                self.buffered += len(data)
             spool.seek(0)
         except BaseException:
             spool.close()
@@ -893,9 +969,10 @@ class Proxy:
             low = name.lower()
             # A client's own tripwire field never reaches the site, however it is
             # spelled: CGI and FastCGI read X_Artex_Tripwire_Field as the same name.
+            dashed = low.replace("_", "-")
             if (low in HOP_BY_HOP or low in listed or low in ("content-length", "expect", "host")
-                    or low.startswith("x-forwarded-") or low == "forwarded"
-                    or low.replace("_", "-") == TRIPWIRE_HEADER):
+                    or dashed.startswith(_FORWARDING[0]) or dashed in _FORWARDING[1:]
+                    or dashed == TRIPWIRE_HEADER):
                 continue
             lines.append(f"{name}: {value}")
         if tripwire:                               # the hidden field for the site to put in its forms, as it is
@@ -1045,7 +1122,8 @@ class Proxy:
 
     def _access(self, peer, ip, method, target, status, d, started) -> None:
         if self.settings.access_log:
-            log.info("%s %s %s %s -> %s [%s] %.1f ms", peer, ip, method, target[:200], status, d.action,
+            # The target is quoted, as JSON writes a string: what a client sent must not read as an event line.
+            log.info("%s %s %s %s -> %s [%s] %.1f ms", peer, ip, method, json.dumps(target[:200]), status, d.action,
                      (time.perf_counter() - started) * 1000)
 
 
@@ -1151,6 +1229,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         shown["shield"] = {f.name: getattr(settings.shield, f.name) for f in fields(Config)
                            if f.name not in ("on_event", "engagements")}
         shown["shield"]["engagements"] = [e.reference for e in settings.shield.engagements]
+        # Secrets, and the values planted from them, are said to be set, never printed: this output ends up in
+        # terminals, CI logs and bug reports.
+        for name, value in shown["shield"].items():
+            if value and (name.endswith("_secret") or name in ("honeytokens", "lure_tokens")):
+                shown["shield"][name] = f"<set: {len(value)}>" if name in ("honeytokens", "lure_tokens") else "<set>"
         print(json.dumps(shown, indent=2, default=str))
         return 0
     if args.print_decoys:

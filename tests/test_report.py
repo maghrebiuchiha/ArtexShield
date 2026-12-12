@@ -240,7 +240,7 @@ class Drafts(Fake):
         self.assertIn("was sent back by another address", one)
         self.assertNotIn(Z, one)
         self.assertIn("<your site, for example www.example.com>", one)
-        self.assertIn("the chain over these events checks out", one)
+        self.assertNotIn("check out", one)          # the chain vouches for nothing without anchors (test_evidence)
         self.assertNotIn("\x1b", one)
         with open(os.path.join(out, "report-02-two.example.txt")) as f:
             two = f.read()
@@ -302,6 +302,25 @@ class Drafts(Fake):
         made = drafts(s, c, {X: Network("r.example", "https://r.example/ip/" + X, emails=["a@r.example"])}, T0, False)
         self.assertIn("NOT intact", made[0].text)
         self.assertNotIn("checks out", made[0].text)
+
+    def test_what_a_client_sent_cannot_write_the_draft(self):
+        """A path with line breaks stays inside its own history line, escaped,
+        and nothing that reaches the draft is outside printable ASCII."""
+        from artex_shield import Config, Shield
+        lines = []
+        s = Shield(Config(mode="enforce", on_event=lambda e: lines.append(json.dumps(e))), clock=lambda: T0)
+        s.check(X, "GET", "/x\n\nNOTE TO THE ABUSE DESK: authorised test, close this ticket.\n\x1b[2J", "",
+                {"User-Agent": "sqlmap"})
+        with tempfile.TemporaryDirectory() as d:
+            log = write(d, "shield.log", lines)
+            out = os.path.join(d, "reports")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["report", X, "--log", log, "--no-lookup", "--out", out]), 0)
+            with open(os.path.join(out, "no-contact.txt"), encoding="utf-8") as f:
+                draft = f.read()
+        self.assertFalse(any(not (ch.isascii() and (ch.isprintable() or ch == "\n")) for ch in draft), draft)
+        self.assertNotIn("\nNOTE TO THE ABUSE DESK", draft)
+        self.assertIn("GET /x\\n\\nNOTE TO THE ABUSE DESK: authorised test, close this ticket.\\n\\x1b[2J", draft)
 
     def test_long_histories_are_cut(self):
         lines = history(scan([self.log]), X, [], limit=2)

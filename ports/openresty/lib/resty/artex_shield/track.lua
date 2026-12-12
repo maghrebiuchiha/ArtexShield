@@ -24,7 +24,16 @@ function _M.new(now)
         strikes_until = 0,       -- the strikes count until then: strike_memory after the last block ends
         page_at = nil,           -- first HTML page served (client check)
         checked_at = nil,        -- last completed client check
-        automation_at = nil}     -- last check that reported automation
+        automation_at = nil,     -- last check that reported automation
+        ind_at = 0,              -- when this induced_window began (0: none),
+        ind_n = {0, 0},          -- induced requests in it (embedded by the site's own pages, the rest),
+        ind_miss = {0, 0},       -- those answered 404 or refused for a hard signal,
+        ind_last = 1,            -- and the kind of the last one (1 or 2), for observe()
+        script_at = 0,           -- when this rate_window of the site's own scripts' requests began (0: none),
+        script_n = 0,            -- and how many came in it
+        ev_at = 0,               -- when this half-life of its events began (0: none),
+        ev_n = 0,                -- the events logged in it (event_budget),
+        ev_held = 0}             -- and those held back
 end
 
 function _M.score(t)
@@ -95,7 +104,10 @@ function _M.encode(t, now, rate_window, cadence_samples)
         num(t.page_at), num(t.checked_at), num(t.automation_at), nums(times, first), nums(t.not_found), nums(t.slow),
         concat(missing, ";"), concat(soft, ";"), concat(wordlist, ";"), concat(matrix, ";"),
         concat(params, ";"), num(t.probe_at) .. "=" .. num(t.probe_seen), num(t.strikes_until),
-        num(t.git_at) .. "=" .. num(t.git_kinds), num(t.first)}, "|")
+        num(t.git_at) .. "=" .. num(t.git_kinds), num(t.first),
+        num(t.ind_at) .. "=" .. t.ind_n[1] .. "," .. t.ind_n[2] .. "=" .. t.ind_miss[1] .. "," .. t.ind_miss[2] .. "="
+            .. t.ind_last, num(t.script_at) .. "=" .. t.script_n,
+        num(t.ev_at) .. "=" .. t.ev_n .. "=" .. t.ev_held}, "|")
 end
 
 local function split(s, sep)
@@ -126,7 +138,7 @@ end
 -- A track from encode()'s text, or nil if it is not one.
 function _M.decode(text)
     local f = split(text, "|")
-    if f[1] ~= "1" or #f < 14 or #f > 21 then     -- 14 to 20: saved before the later fields
+    if f[1] ~= "1" or #f < 14 or #f > 24 then     -- 14 to 23: saved before the later fields
         return nil
     end
     local t = {hard = tonumber(f[2]), soft_points = tonumber(f[3]), updated = tonumber(f[4]),
@@ -161,6 +173,14 @@ function _M.decode(text)
     local git_at, git_kinds = (f[20] or ""):match("^(.-)=(.*)$")
     t.git_at, t.git_kinds = tonumber(git_at) or 0, tonumber(git_kinds) or 0
     t.first = tonumber(f[21] or "")          -- saved before it was kept: not known
+    local ia, n1, n2, m1, m2, last = (f[22] or ""):match("^(.-)=(%d+),(%d+)=(%d+),(%d+)=(%d+)$")
+    t.ind_at = tonumber(ia) or 0
+    t.ind_n, t.ind_miss = {tonumber(n1) or 0, tonumber(n2) or 0}, {tonumber(m1) or 0, tonumber(m2) or 0}
+    t.ind_last = tonumber(last) or 1
+    local sa, sn = (f[23] or ""):match("^(.-)=(%d+)$")
+    t.script_at, t.script_n = tonumber(sa) or 0, tonumber(sn) or 0
+    local ea, en, eh = (f[24] or ""):match("^(.-)=(%d+)=(%d+)$")
+    t.ev_at, t.ev_n, t.ev_held = tonumber(ea) or 0, tonumber(en) or 0, tonumber(eh) or 0
     return t
 end
 

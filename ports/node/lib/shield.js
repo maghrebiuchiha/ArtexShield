@@ -115,6 +115,15 @@ class Track {
     this.pageAt = null;             // first HTML page served (client check)
     this.checkedAt = null;          // last completed client check
     this.automationAt = null;       // last check that reported automation
+    this.indAt = 0;                 // when this inducedWindow began (0: none),
+    this.indN = [0, 0];             // induced requests in it (embedded by the site's own pages, the rest),
+    this.indMiss = [0, 0];          // those answered 404 or refused for a hard signal,
+    this.indLast = 0;               // and the kind of the last one, for observe()
+    this.scriptAt = 0;              // when this rateWindow of the site's own scripts' requests began (0: none),
+    this.scriptN = 0;               // and how many came in it
+    this.evAt = 0;                  // when this half-life of its events began (0: none),
+    this.evN = 0;                   // the events logged in it (eventBudget),
+    this.evHeld = 0;                // and those held back
   }
 
   get score() { return this.hard + this.softPoints; }
@@ -145,6 +154,21 @@ function printable(data, limit = 1024) {
 /** What a client signed in to a decoy surface sent, for its event. */
 function sent(query, body) {
   return { query: printable(query), body: printable(body) };
+}
+
+/** A request the site's own script made, as the browser says: fetch or XHR from one of its pages. */
+function ownScript(h) {
+  const get = (name) => py.strip(h.get(name) || "").toLowerCase();
+  return get("sec-fetch-site") === "same-origin" && ["cors", "same-origin"].includes(get("sec-fetch-mode")) &&
+    get("sec-fetch-dest") === "empty";
+}
+
+/** Whether the tripwire token these hits found was given to another client
+ * and came in the query or the path, where a link carries it. */
+function relayed(lured) {
+  const labels = lured.map(([l]) => l);
+  return labels.some((l) => l === "decoy:tripwire-query" || l === "decoy:tripwire-path") &&
+    labels.some((l) => l.startsWith("tripwire:issued-to="));
 }
 
 class Shield {
@@ -285,13 +309,18 @@ class Shield {
     if (enforce && this.blocked(key, now)) {
       if (!surface) return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
       const [cornerLured, cornerWire] = this.lureHits(npath, query, h, body, key);
-      return this.cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, cornerLured, cornerWire);
+      return this.cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, cornerLured,
+        relayed(cornerLured) ? null : cornerWire);
     }
 
     const seen = this.scan(method, npath, query, h, ua);
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
-    const [lured, wire] = this.lureHits(npath, query, h, body, key);
+    const [lured, foundWire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
+    // A token given to another client, in the address: a link someone was given can carry it, so it says
+    // nothing about who followed the link. That one request is refused, and no one is linked.
+    const isRelayed = relayed(lured);
+    const wire = isRelayed ? null : foundWire;
     const checked = this.clientRequest(path, h, now);
 
     if (this.blocked(key, now)) {
@@ -301,18 +330,36 @@ class Shield {
       const [campaign, linked] = this.link(key, wire, now);
       const labels = ["blocklist"].concat(all.map(([l]) => l), linked);
       const loud = all.some(([, , soft]) => !soft);
-      if (loud || this.softDue(this.track(key, now), "blocked", now)) {
-        this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce, this.info(key, wire));
+      const tb = this.track(key, now);
+      if (loud || this.softDue(tb, "blocked", now)) {
+        const due = this.eventDue(tb, now);
+        if (due) this.emit("blocked", clientIp, cfg.blockScore, labels, method, path, ua, ref, enforce, { ...this.info(key, wire), ...due });
       }
       if (campaign) this.fanOut(campaign, key, now);
       return new Decision("block", enforce, cfg.blockScore, labels, ref, clientIp, { decoy });
     }
-    if (induced) {
+    if (induced || isRelayed) {
       const labels = hits.concat(seen).filter(([, , soft]) => !soft).map(([l]) => l);
+      if (induced && cfg.inducedBudget) {
+        const kind = py.strip(h.get("sec-fetch-site") || "").toLowerCase() === "same-origin" ? 0 : 1;
+        const t = this.track(key, now);
+        if (!t.indAt || now - t.indAt >= cfg.inducedWindow) {
+          t.indAt = now;
+          t.indN = [0, 0];
+          t.indMiss = [0, 0];
+        }
+        t.indN[kind] += 1;
+        t.indLast = kind;
+        if (labels.length) t.indMiss[kind] += 1;           // refused for a hard signal: one more miss
+        if (t.indMiss[kind] >= cfg.inducedBudget || t.indN[kind] > 20 * cfg.inducedBudget) {
+          labels.push("behavior:induced-over-budget");
+        }
+      }
       if (!labels.length) return new Decision("pass", enforce, 0, [], ref, clientIp, { induced: true });
       this.stats.refused += 1;
-      this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, this.info(key, wire));
-      return new Decision("refuse", enforce, 0, labels, ref, clientIp, { induced: true });
+      const due = this.eventDue(this.track(key, now), now);
+      if (due) this.emit("refuse", clientIp, 0, labels, method, path, ua, ref, enforce, { ...this.info(key, wire), ...due });
+      return new Decision("refuse", enforce, 0, labels, ref, clientIp, { induced });
     }
     const t = this.track(key, now);
     this.decay(t, now);
@@ -320,11 +367,12 @@ class Shield {
     // that what the app accepts there is known if it later turns some down: a
     // REST client deleting what it made is not trying methods.
     if (verb && verb !== "GET" && verb !== "HEAD" && cfg.methodMatrixThreshold) this.matrixRecord(t, npath, now, true);
-    hits.push(...this.radar(t, now, seen), ...this.clientHits(t, now, checked));
+    const script = Boolean(cfg.scriptRateLimit) && ownScript(h);
+    hits.push(...this.radar(t, now, seen, script), ...this.clientHits(t, now, checked));
     hits.push(...this.paramHits(t, path, npath, query, h, now));
     hits.push(...this.gitHits(t, npath, now));
     hits.push(...this.probeHits(t, method, npath, hits, now));
-    t.times.push(now);
+    if (!script) t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
     this.add(t, hits);
     // A token given to another client links the two (campaignWindow). The
@@ -347,7 +395,14 @@ class Shield {
     }
     const bit = method && cfg.methodMatrixThreshold ? this.matrixBits.get(String(method).toUpperCase()) : undefined;
     const missing = status === 404;
-    if (induced || !(missing || bit)) return;
+    if (induced) {                   // never held against the address: counted in its induced budget
+      if (missing && cfg.inducedBudget) {
+        const t = this.tracks.get(ip.trackKey(clientIp));
+        if (t !== undefined && t.indAt && this.clock() - t.indAt < cfg.inducedWindow) t.indMiss[t.indLast] += 1;
+      }
+      return;
+    }
+    if (!(missing || bit)) return;
     const key = ip.trackKey(clientIp);
     const refused = status === 404 || status === 405 || status === 501;
     if (!refused) {
@@ -430,7 +485,8 @@ class Shield {
       this.block(t, key, now);
       this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
     } else {
-      this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
+      const due = this.eventDue(t, now);
+      if (due) this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", { ...this.info(key), ...due });
     }
   }
 
@@ -495,8 +551,11 @@ class Shield {
   cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, lured, wire) {
     const [campaign, linked] = this.link(key, wire, now);
     const labels = ["blocklist", `surface:${surface}`].concat(lured.map(([l]) => l), linked);
-    this.emit("decoy", clientIp, this.cfg.blockScore, labels, method, path, ua, ref, true,
-      { ...this.info(key, wire), ...(lured.length ? sent(query, body) : {}) });
+    const due = this.eventDue(this.tracks.get(key), now);
+    if (due) {
+      this.emit("decoy", clientIp, this.cfg.blockScore, labels, method, path, ua, ref, true,
+        { ...this.info(key, wire), ...(lured.length ? sent(query, body) : {}), ...due });
+    }
     if (campaign) this.fanOut(campaign, key, now);
     return new Decision("block", true, this.cfg.blockScore, labels, ref, clientIp, { decoy: surface });
   }
@@ -884,9 +943,22 @@ class Shield {
     return hits;
   }
 
-  radar(t, now, seen) {
+  radar(t, now, seen, script = false) {
     const cfg = this.cfg;
     const hits = seen.filter((hit) => !hit[2] || this.softDue(t, hit[0], now));
+    if (script) {                    // the site's own script: counted apart, against scriptRateLimit
+      if (!t.scriptAt || now - t.scriptAt > cfg.rateWindow) {
+        t.scriptAt = now;
+        t.scriptN = 0;
+      }
+      t.scriptN += 1;
+      if (t.scriptN > cfg.scriptRateLimit) {
+        hits.push(["behavior:request-flood", 30, false]);
+        t.scriptAt = now;
+        t.scriptN = 0;
+      }
+      return hits;
+    }
     const recent = t.times.items.filter((x) => now - x <= cfg.rateWindow).length;
     if (recent + 1 > cfg.rateLimit) {
       hits.push(["behavior:request-flood", 30, false]);
@@ -937,11 +1009,15 @@ class Shield {
       const wait = Math.max(cfg.retryAfter, Math.ceil(decay) + 1);
       if (!decoy) t.throttledUntil = now + wait;       // the decoy answers with no Retry-After: nothing to ignore
       this.stats.throttled += 1;
-      this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, info);
+      const due = this.eventDue(t, now);
+      if (due) this.emit("throttle", clientIp, score, labels, method, path, ua, ref, enforce, { ...(info || {}), ...due });
       return new Decision("throttle", enforce, score, labels, ref, clientIp, { retryAfter: wait, decoy });
     }
     t.throttledUntil = 0;
-    if (labels.length) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce, info);
+    if (labels.length) {
+      const due = this.eventDue(t, now);
+      if (due) this.emit("score", clientIp, t.score, labels, method, path, ua, ref, enforce, { ...(info || {}), ...due });
+    }
     return new Decision("pass", enforce, t.score, labels, ref, clientIp, { decoy });
   }
 
@@ -1127,6 +1203,27 @@ class Shield {
       if (!c.members.length) this.campaigns.delete(c.id);
     }
     return this.covering(key, true).filter((k) => this.dropBlock(k)).length > 0;
+  }
+
+  /** Whether an event that can come with every request may be logged for
+   * track t (eventBudget): null to hold it back, else what it carries
+   * besides: {held: n} on the first after a window in which n were held. */
+  eventDue(t, now) {
+    const budget = this.cfg.eventBudget;
+    if (!budget || t === undefined || t === null) return {};
+    const out = {};
+    if (!t.evAt || now - t.evAt >= this.cfg.halfLife) {
+      if (t.evHeld) out.held = t.evHeld;
+      t.evAt = now;
+      t.evN = 0;
+      t.evHeld = 0;
+    }
+    if (t.evN >= budget) {
+      t.evHeld += 1;
+      return null;
+    }
+    t.evN += 1;
+    return out;
   }
 
   emit(action, clientIp, score, labels, method, path, ua, ref, enforced, extra = null) {

@@ -3,9 +3,9 @@
     artex-shield callbacks serve [--listen HOST:PORT] [--tls-listen HOST:PORT --tls-cert FILE --tls-key FILE]
     artex-shield callbacks read [--follow] FILE...
     artex-shield timeline --log FILE [--log FILE]... [--json] [IP | CAMPAIGN]
-    artex-shield verify-log [--allow-unchained] [--json] FILE...
-    artex-shield evidence --log FILE [--log FILE]... [--out FILE.zip] IP | CAMPAIGN
-    artex-shield report --log FILE [--log FILE]... [--out DIR] [--no-lookup] IP | CAMPAIGN
+    artex-shield verify-log [--allow-unchained] [--json] [--anchors FILE [--allow-unanchored]] [--save-anchors FILE] FILE...
+    artex-shield evidence --log FILE [--log FILE]... [--anchors FILE] [--out FILE.zip] IP | CAMPAIGN
+    artex-shield report --log FILE [--log FILE]... [--anchors FILE] [--out DIR] [--no-lookup] IP | CAMPAIGN
 
 The callbacks tools read the tripwire secret from ARTEX_SHIELD_TRIPWIRE_SECRET (never from
 the command line, where other users of the machine can see it) and the
@@ -18,7 +18,8 @@ no address or campaign it lists the campaigns it finds; with an address, that
 client's history; with a campaign, how its addresses are linked and each
 one's history. See artex_shield.timeline.
 
-verify-log checks the hash chain of logs written with event_chain;
+verify-log checks the hash chain of logs written with event_chain (--save-anchors keeps
+where each chain ends, --anchors checks the logs against that later);
 evidence writes a zip of what the logs hold about a campaign or an address,
 with that chain; report looks up each of its addresses' abuse contacts by
 RDAP and writes a draft report to each, sending nothing. A log written with
@@ -42,10 +43,11 @@ from . import __version__
 from .callbacks import MAX_CONNECTIONS, Reader, Receiver, follow, json_lines, read_log, tls_context
 from .chain import Chain
 from .core import Config
-from .evidence import Scan, bundle, chain_state, default_name, find, render_verdict, scan
+from .evidence import (Scan, anchors_text, bundle, chain_anchored, chain_state, default_name, find, read_anchors,
+                       render_verdict, scan)
 from .proxy import _host_port
 from .report import BOOTSTRAP, Lookup, Network, RDAPError, drafts, index, write
-from .timeline import client_key, read_logs, render_campaign, render_client, render_list
+from .timeline import client_key, read_logs, render_campaign, render_client, render_list, shown
 
 SECRET_ENV = "ARTEX_SHIELD_EVENT_CHAIN_SECRET"
 
@@ -170,18 +172,35 @@ def _stdin() -> TextIO:
     return io.TextIOWrapper(buffer, encoding="utf-8", errors="surrogateescape", newline="")
 
 
-def _scan(paths: List[str], tool: str) -> Scan:
+def _scan(paths: List[str], tool: str, args: Optional[argparse.Namespace] = None) -> Scan:
+    anchors = None
+    if args is not None and getattr(args, "anchors", None):
+        try:
+            with open(args.anchors, encoding="utf-8") as f:
+                anchors = read_anchors(f)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"artex-shield {tool}: {e}")
     try:
-        return scan(paths, _stdin() if "-" in paths else None, os.environ.get(SECRET_ENV, ""))
+        return scan(paths, _stdin() if "-" in paths else None, os.environ.get(SECRET_ENV, ""), anchors,
+                    bool(getattr(args, "allow_unanchored", False)))
     except OSError as e:
         raise SystemExit(f"artex-shield {tool}: {e}")
 
 
 def _verify(args: argparse.Namespace) -> int:
     keyed = bool(os.environ.get(SECRET_ENV))
-    s = _scan(args.files, "verify-log")
+    s = _scan(args.files, "verify-log", args)
     verdict = s.checker.verdict()
     ok = verdict.intact(args.allow_unchained)
+    if args.save_anchors:
+        if not ok:
+            print("artex-shield verify-log: not intact, so no anchors were saved", file=sys.stderr)
+        else:
+            try:
+                with open(args.save_anchors, "x", encoding="utf-8") as f:
+                    f.write(anchors_text(verdict, time.time()))
+            except OSError as e:
+                raise SystemExit(f"artex-shield verify-log: {e}")
     if args.json:
         print(json.dumps({"intact": ok, "events": verdict.events, "files": verdict.files, "keyed": keyed,
                           "chains": {cid: r.as_dict() for cid, r in verdict.chains.items()},
@@ -200,7 +219,7 @@ def _target(s: Scan, target: str, tool: str):
 
 
 def _evidence(args: argparse.Namespace) -> int:
-    s = _scan(args.log, "evidence")
+    s = _scan(args.log, "evidence", args)
     c = _target(s, args.target, "evidence")
     now = time.time()
     out = args.out or default_name(c, now)
@@ -209,7 +228,7 @@ def _evidence(args: argparse.Namespace) -> int:
     except FileExistsError:
         raise SystemExit(f"artex-shield evidence: {out} is there already; it is never overwritten")
     print(f"artex-shield evidence: wrote {out}: {made['events']} event(s) about {len(c.members)} address(es) of "
-          f"{c.id}", file=sys.stderr)
+          f"{shown(c.id)}", file=sys.stderr)
     if made["chains"] == 0:
         print("artex-shield evidence: these events carry no hash chain (the log was written with event_chain off)",
               file=sys.stderr)
@@ -220,7 +239,7 @@ def _evidence(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
-    s = _scan(args.log, "report")
+    s = _scan(args.log, "report", args)
     c = _target(s, args.target, "report")
     now = time.time()
     found: Dict[str, Union[Network, str]] = {}
@@ -234,9 +253,9 @@ def _report(args: argparse.Namespace) -> int:
             except ValueError:
                 found[member] = "not an address"
             net = found[member]
-            print(f"artex-shield report: {member}: " + (", ".join(net.emails) or "no abuse contact" if
-                                                         isinstance(net, Network) else net), file=sys.stderr)
-    made = drafts(s, c, found, now, chain_state(s, c.members), __version__)
+            print(f"artex-shield report: {shown(member)}: " + (", ".join(net.emails) or "no abuse contact" if
+                                                         isinstance(net, Network) else shown(net)), file=sys.stderr)
+    made = drafts(s, c, found, now, chain_state(s, c.members), __version__, chain_anchored(s, c.members))
     out = args.out or "reports-" + default_name(c, now)[len("evidence-"):-len(".zip")]
     files = {d.name: d.text for d in made}
     files["index.txt"] = index(c, found, made, now)
@@ -282,9 +301,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     vl.add_argument("--allow-unchained", action="store_true",
                     help="do not fail for events that carry no chain (written before event_chain was on)")
     vl.add_argument("--json", action="store_true", help="the result as JSON")
+    vl.add_argument("--save-anchors", metavar="FILE",
+                    help="when intact, write where each chain ends to FILE (a new file), to keep away from the logs")
+    vl.add_argument("--allow-unanchored", action="store_true",
+                    help="with --anchors: do not fail for chains the anchors do not hold (started since)")
     ev = tools.add_parser("evidence", help="write a zip of what the logs hold about a campaign or an address")
     rp = tools.add_parser("report", help="draft an abuse report to each address's provider, found by RDAP; "
                                          "sends nothing")
+    for p in (vl, ev, rp):
+        p.add_argument("--anchors", metavar="FILE",
+                       help="where each chain ended, as --save-anchors wrote it: each must be there, with that hash")
     for p in (ev, rp):
         p.add_argument("target", help="a campaign (c-...) or an address")
         p.add_argument("--log", action="append", required=True,

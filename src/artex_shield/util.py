@@ -190,8 +190,9 @@ def _induced(h: Dict[str, str]) -> bool:
     the site's own scripts (`same-origin` with dest `document`, `empty` or
     `websocket`).
     Browsers too old to send these, and plain-HTTP sites, fall back to the
-    Referer: one from another host means another site started the request.
-    A client that sends neither is taken to be acting for itself."""
+    Origin and the Referer: either from another host (or an Origin of "null")
+    means another site started the request. A client that sends none of
+    these is taken to be acting for itself."""
     site = h.get("sec-fetch-site", "").strip().lower()
     if site in ("cross-site", "same-site"):
         return True
@@ -199,15 +200,25 @@ def _induced(h: Dict[str, str]) -> bool:
         return h.get("sec-fetch-dest", "").strip().lower() not in ("", "document", "empty", "websocket")
     if site:
         return False
-    referer, host = h.get("referer", ""), h.get("host", "").strip().lower()
-    if not referer or not host:
+    host = h.get("host", "").strip().lower()
+    if not host:
         return False
-    try:
-        origin = urllib.parse.urlsplit(referer.strip()).netloc
-    except ValueError:
-        return False
-    origin = origin.rsplit("@", 1)[-1].lower()
-    return bool(origin) and origin != host
+    # Browsers send Origin with a form a page posts, also over plain HTTP where there are no Sec-Fetch-* headers
+    # and the page can withhold the Referer: "null" from an opaque origin, else the page's own.
+    sent = h.get("origin", "").strip().lower()
+    if sent == "null":
+        return True
+    for header in (sent, h.get("referer", "")):
+        if not header:
+            continue
+        try:
+            origin = urllib.parse.urlsplit(header.strip()).netloc
+        except ValueError:
+            return False
+        origin = origin.rsplit("@", 1)[-1].lower()
+        if origin and origin != host:
+            return True
+    return False
 
 
 def _own_page(h: Dict[str, str]) -> bool:
@@ -247,6 +258,8 @@ def _param_names(query: str) -> List[str]:
 def _decode(text: str) -> str:
     """Undo up to two layers of URL encoding so %2527-style double encoding
     does not hide a payload."""
+    if "%" not in text and "+" not in text:     # nothing to undo: most query parts, and a query of thousands is cheap
+        return text
     for _ in range(2):
         nxt = urllib.parse.unquote_plus(text)
         if nxt == text:
@@ -290,8 +303,7 @@ def _url_text(path: str, query: str) -> str:
     for pair in query.split("&"):
         if pair:
             name, _, value = pair.partition("=")
-            parts.append(_decode(name))
-            parts.append(_decode(value))
+            parts += (_decode(name), _decode(value))
     return "\x00".join(parts)
 
 

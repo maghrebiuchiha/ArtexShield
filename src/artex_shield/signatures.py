@@ -204,8 +204,9 @@ PAYLOADS = [(re.compile(p, re.I), label) for p, label in [
      r"|['\"]\s*(?:\)\s*)?(?:or|and)\s+(?:\(\s*)?(?:(?:['\"][^'\"]{0,20}['\"]|\d+)\s*(?:=|<>|!=|[<>]\s*\d)|\d+\s*(?:\)+\s*)?(?:--|#|/\*|;)"
      r"|\d+\s+(?:or|and)\s|\d+\s+like\s+\d|['\"][^'\"\s]{0,20}['\"]\s+like\s+['\"]"
      r"|(?:true|false)\s*(?:\)+\s*)?(?:--|#|/\*|;|\x00|$)|[\w$]+\(|['\"]\d+[^'\"\x00]{0,20}(?:\x00|$))"
-     r"|xp_cmdshell|extractvalue\s*\(|updatexml\s*\("
-     r"|\b(?:or|and)(?:\s+\d+\s*=\s*\d+|\s*(?P<q>['\"])[^'\"]{0,20}(?P=q)\s*=\s*(?P=q))", "payload:sqli"),
+     r"|(?:\bexec(?:ute)?\s+(?:master\.(?:dbo)?\.)?|;\s*)xp_cmdshell\b|\bxp_cmdshell\s*['\"(]"
+     r"|extractvalue\s*\(|updatexml\s*\("
+     r"|\b(?:or|and)(?:\s+\d+\s*=\s*\d+|\s*(?P<q>['\"])[^'\"]{0,20}(?P=q)\s*(?:=|like)\s*(?P=q))", "payload:sqli"),
     # The same for markup: a tag or URL scheme counts with code behind it.
     # - <script with a src, or with code (a call, an assignment) or a closing
     #   </script> after it; "how to use <script tags" and "the <script> tag" have neither.
@@ -234,7 +235,8 @@ PAYLOADS = [(re.compile(p, re.I), label) for p, label in [
     # "../../theme.css") is how code imports things.
     (r"(?:\.\.[/\\]){3}|(?:\.\.[/\\])+(?:etc|proc|sys|boot|windows|winnt|inetpub|web-inf|root|\.env|\.git|\.ssh|\.aws"
      r"|\.htpasswd)\b|(?:\.\.[/\\]){2}[\w./\\-]{0,128}?\.(?:php\d?|phtml|aspx?|jsp|cgi|ini|conf|cfg|config|xml|ya?ml"
-     r"|env|log|bak|sql|key|pem)\b|/etc/(?:passwd|shadow)|win\.ini|/proc/self/", "payload:traversal"),
+     r"|env|log|bak|sql|key|pem)\b|(?:\A|\x00|file:/{0,2}|\.\.|/)/(?:etc/(?:passwd|shadow)|proc/self/)"
+     r"|(?:\A|\x00|[\\/])win\.ini\b|(?:\.\.\ufffd{1,3}){2}", "payload:traversal"),
     # Shell separators also join ordinary lists (`fields=name|id|price`, `color=red;id=5`),
     # so a short word after a single separator counts only with an argument behind it.
     # Command substitution and doubled operators have no such innocent reading.
@@ -248,16 +250,23 @@ PAYLOADS = [(re.compile(p, re.I), label) for p, label in [
      r"|[;|&`\n\r][ \t]*(?:sleep\s+\d|ping\s+-[cnw])"
      r"|(?:&&|\|\|)[ \t]*(?:cat|id|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\b"
      r"|`[ \t]*(?:cat|id|uname|curl|wget|nc|bash|sh)\b"
-     r"|\$\([ \t]*(?:cat|id|whoami|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\b", "payload:cmdi"),
+     r"|\$\([ \t]*(?:cat|id|whoami|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\b"
+     r"|\b(?:cat|id|whoami|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\$\{?IFS\b", "payload:cmdi"),
     # Arithmetic probes with or without quotes, then the objects template
     # engines expose, bare or being dug into. `{{email}}` from a mail merge
     # that did not run is neither, nor is `{{ config.site_name }}`.
     (r"\{\{\s*['\"]?\d+['\"]?\s*\*\s*['\"]?\d+['\"]?\s*\}\}|\$\{\s*\d+\s*\*\s*\d+\s*\}|<%=\s*\d+\s*\*"
      r"|#\{\s*\d+\s*\*\s*\d+\s*\}|\$\{\s*T\("
      r"|\{\{\s*(?:config|self|request|cycler|joiner|namespace|lipsum|url_for|get_flashed_messages)"
-     r"\s*(?:\}\}|\[|\|\s*attr|\.\s*(?:_|items\s*\(|application|environ))",
+     r"\s*(?:\}\}|\[|\|\s*attr|\.\s*(?:_|items\s*\(|application|environ))"
+     r"|\{\{[^{}]{0,64}?__(?:class|mro|subclasses|globals|builtins|init)__",
      "payload:ssti"),
-    (r"169\.254\.169\.254|metadata\.google\.internal", "payload:ssrf-metadata"),
+    # The metadata service as a URL names it: after // or @, or with a path or
+    # a port after it, also written as one number, in hex, octal, or inside
+    # IPv6. The address alone is a question about it ("169.254.169.254 timeout").
+    (r"(?://|@)(?:169\.254\.169\.254|metadata\.google\.internal|2852039166|0x0*a9fea9fe|0*251\.0*376\.0*251\.0*376"
+     r"|\[(?:0{0,4}:){0,5}:?ffff:(?:a9fe:a9fe|169\.254\.169\.254)\]|\[fd00:ec2::254\])"
+     r"|(?:169\.254\.169\.254|metadata\.google\.internal)(?=/|:\d)", "payload:ssrf-metadata"),
 ]]
 # Checked in every header too, cookies included: out-of-band callbacks and
 # Log4Shell-style lookups. Headers are not searched for the PAYLOADS above:

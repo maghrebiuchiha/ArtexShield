@@ -118,6 +118,13 @@ class Config:
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
     rate_window: float = 60.0
+    # Requests the site's own scripts make (Sec-Fetch-Site: same-origin,
+    # Sec-Fetch-Mode: cors or same-origin, Sec-Fetch-Dest: empty): a page of
+    # widgets refreshing every few seconds sends more than a person browsing.
+    # They are counted apart, against this many per rate_window, and left out
+    # of the cadence sensor (polling is even by design). 0 counts them with
+    # every other request.
+    script_rate_limit: int = 960
     cadence_samples: int = 30        # evenly spaced requests = machine pacing
     cadence_min_mean: float = 0.15   # faster than this is the flood sensor's job
     cadence_max_mean: float = 2.0
@@ -144,6 +151,22 @@ class Config:
     # signal that one request is refused. True: score it like any other, which
     # lets anyone who can show your visitors an image tag get them blocked.
     score_induced: bool = False
+    # A client can say a page made it send its requests (Sec-Fetch-Site:
+    # cross-site, a Referer from elsewhere) and so never be scored. Each
+    # address gets this many induced requests answered 404, or refused for a
+    # hard signal, per induced_window, counted apart for those that claim the
+    # site's own pages embed them (Sec-Fetch-Site: same-origin) and the rest;
+    # and 20 times as many induced requests in all. Past either, its induced
+    # requests of that kind are refused (behavior:induced-over-budget) until
+    # the window ends. Nothing is ever scored or blocked for it, so a page
+    # full of dead image links costs a visitor only those images. 0 is off.
+    induced_budget: int = 60
+    induced_window: float = 600.0
+    # Events that can come with every request a client sends (score,
+    # throttle, blocked in monitor mode, refuse, decoy): at most this many per
+    # address per half_life. The first one after a window carries how many
+    # were held back as "held". Blocks are always logged. 0 is no limit.
+    event_budget: int = 100
     max_blocks: int = 100000         # most blocks held; past it the ones nearest expiry go first
     # Each block doubles the next one's length (block_ttl, up to max_block_ttl).
     # An address's count of blocks is kept until this long after its last block
@@ -324,7 +347,8 @@ class Config:
             raise ValueError("mode must be 'monitor' or 'enforce'")
         for name, least in (("rate_limit", 1), ("cadence_samples", 2), ("enum_404_threshold", 1), ("max_tracks", 1),
                             ("max_blocks", 1), ("max_strike_memory", 1), ("v6_escalate_after", 0),
-                            ("slow_enum_budget", 0),
+                            ("slow_enum_budget", 0), ("induced_budget", 0), ("script_rate_limit", 0),
+                            ("event_budget", 0),
                             ("wordlist_threshold", 0), ("method_matrix_threshold", 0), ("param_guess_threshold", 0)):
             if getattr(self, name) < least:
                 raise ValueError(f"{name} must be at least {least}")
@@ -343,6 +367,7 @@ class Config:
         if not self.strike_memory >= 0:
             raise ValueError("strike_memory must be 0 or more")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
+                     "induced_window",
                      "method_matrix_window", "param_guess_window"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive")
@@ -447,7 +472,8 @@ class _Track:
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
-                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first")
+                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
+                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -479,6 +505,15 @@ class _Track:
         self.page_at: Optional[float] = None         # first HTML page served to this client (client check)
         self.checked_at: Optional[float] = None      # last time it completed the client check
         self.automation_at: Optional[float] = None   # last time that check reported automation
+        self.ind_at = 0.0                # when this induced_window began (0: none),
+        self.ind_n = [0, 0]              # induced requests in it (embedded by the site's own pages, the rest),
+        self.ind_miss = [0, 0]           # those answered 404 or refused for a hard signal,
+        self.ind_last = 0                # and the kind of the last one, for observe()
+        self.script_at = 0.0             # when this rate_window of the site's own scripts' requests began (0: none),
+        self.script_n = 0                # and how many came in it
+        self.ev_at = 0.0                 # when this half-life of its events began (0: none),
+        self.ev_n = 0                    # the events logged in it (Config.event_budget),
+        self.ev_held = 0                 # and those held back
 
     @property
     def score(self) -> float:
@@ -496,6 +531,22 @@ class _Campaign:
         self.created = now           # when it was made: of two that merge, the older keeps its name
         self.linked = now            # its last link: it is kept until campaign_window after
         self.members: List[str] = []
+
+
+def _own_script(h: Dict[str, str]) -> bool:
+    """A request the site's own script made, as the browser says: fetch or
+    XHR from one of its pages."""
+    return (h.get("sec-fetch-site", "").strip().lower() == "same-origin"
+            and h.get("sec-fetch-mode", "").strip().lower() in ("cors", "same-origin")
+            and h.get("sec-fetch-dest", "").strip().lower() == "empty")
+
+
+def _relayed(lured: List[_Hit]) -> bool:
+    """Whether the tripwire token these hits found was given to another
+    client and came in the query or the path, where a link carries it."""
+    labels = {label for label, _, _ in lured}
+    return (bool(labels & {"decoy:tripwire-query", "decoy:tripwire-path"})
+            and any(label.startswith("tripwire:issued-to=") for label in labels))
 
 
 def _ignored_param(name: str) -> bool:
@@ -707,7 +758,8 @@ class Shield:
                 cornered = True
         if cornered:
             lured, wire = self._lure_hits(npath, query, h, body, key)
-            return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured, wire)
+            return self._cornered(ip, key, now, method, path, query, body, ua, ref, surface, lured,
+                                  None if _relayed(lured) else wire)
 
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
@@ -716,6 +768,12 @@ class Shield:
             seen += self._cloud_hits(path, h)
         lured, wire = self._lure_hits(npath, query, h, body, key)
         seen += lured
+        # A token given to another client, in the address: a link someone was given can carry it, so it says
+        # nothing about who followed the link. That one request is refused, nothing is held against the address,
+        # and no one is linked.
+        relayed = _relayed(lured)
+        if relayed:
+            wire = None
         checked = self._client_request(path, h, now)
 
         with self._state():
@@ -731,23 +789,39 @@ class Shield:
                 campaign, linked = self._link(key, wire, now)
                 labels = ["blocklist"] + [l for l, _, _ in hits + seen] + linked
                 loud = any(not soft for _, _, soft in hits + seen)
-                if loud or self._soft_due(self._track(key, now), "blocked", now):
-                    self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce,
-                               self._info(key, wire))
+                t = self._track(key, now)
+                if loud or self._soft_due(t, "blocked", now):
+                    due = self._event_due(t, now)
+                    if due is not None:
+                        self._emit("blocked", ip, cfg.block_score, labels, method, path, ua, ref, enforce,
+                                   dict(self._info(key, wire), **due))
                 if campaign is not None:
                     self._fan_out(campaign, key, now)
                 return Decision("block", enforce, cfg.block_score, labels, ref, ip, decoy=decoy)
 
             # A page made the browser send this, so it says nothing about the
-            # visitor: no score, no track. If it carries a hard signal it is
-            # refused, which also means a tool gains nothing by posing as one.
-            if induced:
+            # visitor: no score. If it carries a hard signal it is refused, and
+            # a client claiming every request is so gets only the induced budget.
+            if induced or relayed:
                 labels = [l for l, _, soft in hits + seen if not soft]
+                if induced and cfg.induced_budget:
+                    kind = 0 if h.get("sec-fetch-site", "").strip().lower() == "same-origin" else 1
+                    t = self._track(key, now)
+                    if not t.ind_at or now - t.ind_at >= cfg.induced_window:
+                        t.ind_at, t.ind_n, t.ind_miss = now, [0, 0], [0, 0]
+                    t.ind_n[kind] += 1
+                    t.ind_last = kind
+                    if labels:                          # refused for a hard signal: one more miss
+                        t.ind_miss[kind] += 1
+                    if t.ind_miss[kind] >= cfg.induced_budget or t.ind_n[kind] > 20 * cfg.induced_budget:
+                        labels.append("behavior:induced-over-budget")
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
                 self.stats["refused"] += 1
-                self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, self._info(key, wire))
-                return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=True)
+                due = self._event_due(self._track(key, now), now)
+                if due is not None:
+                    self._emit("refuse", ip, 0.0, labels, method, path, ua, ref, enforce, dict(self._info(key, wire), **due))
+                return Decision("refuse", enforce, 0.0, labels, ref, ip, induced=induced)
 
             t = self._track(key, now)
             self._decay(t, now)
@@ -757,12 +831,14 @@ class Shield:
             # trying methods.
             if verb and verb not in ("GET", "HEAD") and cfg.method_matrix_threshold:
                 self._matrix_record(t, npath, now, True)
-            hits += self._radar(t, now, seen)
+            script = bool(cfg.script_rate_limit) and _own_script(h)
+            hits += self._radar(t, now, seen, script)
             hits += self._client_hits(t, now, checked)
             hits += self._param_hits(t, path, npath, query, h, now)
             hits += self._git_hits(t, npath, now)
             hits += self._probe_hits(t, method, npath, hits, now)
-            _push(t.times, now, self._history)
+            if not script:
+                _push(t.times, now, self._history)
 
             # A throttled client that keeps coming inside Retry-After is not backing off.
             # Only if it was told: in monitor mode nobody sent it a Retry-After.
@@ -796,7 +872,14 @@ class Shield:
             self._client_page(ip)
         bit = self._matrix_bits.get(method.upper()) if method and cfg.method_matrix_threshold else None
         missing = status == 404
-        if induced or not (missing or bit):
+        if induced:                                 # never held against the address: counted in its induced budget
+            if missing and cfg.induced_budget:
+                with self._state():
+                    t = self._tracks.get(_track_key(ip))
+                    if t is not None and t.ind_at and self.clock() - t.ind_at < cfg.induced_window:
+                        t.ind_miss[t.ind_last] += 1
+            return
+        if not (missing or bit):
             return
         key = _track_key(ip)
         refused = status in _MATRIX_REFUSED
@@ -885,7 +968,10 @@ class Shield:
                 self._block(t, key, now)
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
             else:
-                self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
+                due = self._event_due(t, now)
+                if due is not None:
+                    self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce",
+                               dict(self._info(key), **due))
 
     # ---- repository dumpers ------------------------------------------------------
     def _git_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:
@@ -956,7 +1042,9 @@ class Shield:
             info = self._info(key, wire)
             if lured:
                 info.update(_sent(query, body))
-            self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True, info)
+            due = self._event_due(self._tracks.get(key), now)
+            if due is not None:
+                self._emit("decoy", ip, self.cfg.block_score, labels, method, path, ua, ref, True, dict(info, **due))
             if campaign is not None:
                 self._fan_out(campaign, key, now)
             return Decision("block", True, self.cfg.block_score, labels, ref, ip, decoy=surface)
@@ -1354,11 +1442,21 @@ class Shield:
                 hits.append(("tls:denylisted-fingerprint", 40.0, True))
         return hits
 
-    def _radar(self, t: _Track, now: float, seen: List[_Hit]) -> List[_Hit]:
+    def _radar(self, t: _Track, now: float, seen: List[_Hit], script: bool = False) -> List[_Hit]:
         """What counts against this client now: the request's own signals, with
-        soft ones limited to once per half-life, plus volume and cadence."""
+        soft ones limited to once per half-life, plus volume and cadence. A
+        request the site's own script made counts against script_rate_limit
+        instead, in a window of its own."""
         cfg = self.cfg
         hits = [hit for hit in seen if not hit[2] or self._soft_due(t, hit[0], now)]
+        if script:
+            if not t.script_at or now - t.script_at > cfg.rate_window:
+                t.script_at, t.script_n = now, 0
+            t.script_n += 1
+            if t.script_n > cfg.script_rate_limit:
+                hits.append(("behavior:request-flood", 30.0, False))
+                t.script_at, t.script_n = now, 0
+            return hits
 
         # Volume.
         recent = [x for x in t.times if now - x <= cfg.rate_window]
@@ -1407,11 +1505,15 @@ class Shield:
             if not decoy:                           # the decoy answers with no Retry-After: nothing to ignore
                 t.throttled_until = now + wait
             self.stats["throttled"] += 1
-            self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, info)
+            due = self._event_due(t, now)
+            if due is not None:
+                self._emit("throttle", ip, score, labels, method, path, ua, ref, enforce, dict(info or {}, **due))
             return Decision("throttle", enforce, score, labels, ref, ip, retry_after=wait, decoy=decoy)
         t.throttled_until = 0.0
         if labels:
-            self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce, info)
+            due = self._event_due(t, now)
+            if due is not None:
+                self._emit("score", ip, t.score, labels, method, path, ua, ref, enforce, dict(info or {}, **due))
         return Decision("pass", enforce, t.score, labels, ref, ip, decoy=decoy)
 
     def _block(self, t: _Track, key: str, now: float) -> None:
@@ -1555,6 +1657,25 @@ class Shield:
                        "-", "-", "", "-", enforce, self._info(member))
         if blocked:
             self._want_export()
+
+    def _event_due(self, t: Optional[_Track], now: float) -> Optional[Dict[str, int]]:
+        """Whether an event that can come with every request may be logged
+        for this track (Config.event_budget): None to hold it back, else what
+        it carries besides: {"held": n} on the first after a window in which
+        n were held back."""
+        budget = self.cfg.event_budget
+        if not budget or t is None:
+            return {}
+        out = {}
+        if not t.ev_at or now - t.ev_at >= self.cfg.half_life:
+            if t.ev_held:
+                out["held"] = t.ev_held
+            t.ev_at, t.ev_n, t.ev_held = now, 0, 0
+        if t.ev_n >= budget:
+            t.ev_held += 1
+            return None
+        t.ev_n += 1
+        return out
 
     def _info(self, key: str, wire: Optional[Tripwire] = None) -> Dict[str, str]:
         """What an event about a client carries besides its request: when the

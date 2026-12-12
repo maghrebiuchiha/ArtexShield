@@ -166,6 +166,17 @@ class Behaviour(unittest.TestCase):
             self.assertEqual(d.action, "throttle", q)
             self.assertEqual(s.check("203.0.113.12", "GET", "/search", q, BROWSER).action, "block", q)
 
+    def test_payloads_in_other_spellings(self):
+        cases = ["u=http%3A%2F%2F2852039166%2Flatest%2F", "u=http%3A%2F%2F%5B%3A%3Affff%3Aa9fe%3Aa9fe%5D%2F",
+                 "u=169.254.169.254%2Flatest%2Fmeta-data", "file=%2Fetc%2Fpasswd", "file=file%3A%2F%2F%2Fetc%2Fpasswd",
+                 "f=c%3A%5Cwindows%5Cwin.ini", "f=%2Fproc%2Fself%2Fenviron", "f=..%c0%af..%c0%af..%c0%afetc%c0%afpasswd",
+                 "h=127.0.0.1%3Bcat%24%7BIFS%7D%2Fetc%2Fhosts", "n=%7B%7B%27%27.__class__.__mro__%7D%7D",
+                 "id=1%27or%271%27like%271", "q=1%3B%20exec%20master..xp_cmdshell%20%27dir%27"]
+        for q in cases:
+            s, _ = shield()
+            d = s.check("203.0.113.12", "GET", "/item", q, BROWSER)
+            self.assertTrue(any(h.startswith("payload:") for h in d.hits), q)
+
     def test_oob_marker_in_header(self):
         s, _ = shield()
         h = dict(BROWSER, Referer="${jndi:ldap://c9abc.oast.fun/a}")
@@ -556,6 +567,14 @@ def wsgi_site(s, real=("/", "/products", "/thread/7")):
 
 
 # What a browser adds when a page, not the person, made it send the request.
+def unscored(s, ip):
+    """What is held against `ip`: its score, 0 when it has no track. An
+    induced request makes a track for its budget (Config.induced_budget), and
+    never scores."""
+    t = s._tracks.get(ip)
+    return 0.0 if t is None else t.score
+
+
 CROSS_SITE_IMAGE = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
                                     "Sec-Fetch-Dest": "image", "Referer": "https://forum.example/"})
 CROSS_SITE_LINK = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
@@ -565,9 +584,16 @@ SIBLING_SITE_FETCH = dict(BROWSER, **{"Sec-Fetch-Site": "same-site", "Sec-Fetch-
 OWN_PAGE_IMAGE = dict(BROWSER, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "no-cors",
                                   "Sec-Fetch-Dest": "image", "Referer": "https://shop.example/thread/7"})
 OLD_BROWSER_FOREIGN_REFERER = dict(BROWSER, Referer="https://forum.example/post/9")    # no fetch metadata at all
+# A form another page posts over plain HTTP, where browsers send no Sec-Fetch-*
+# and the page can withhold the Referer: the Origin still names that page, or
+# says "null".
+PLAIN_HTTP_FOREIGN_FORM = dict(BROWSER, Origin="http://forum.example")
+PLAIN_HTTP_OPAQUE_FORM = dict(BROWSER, Origin="null")
 INDUCED = {"cross-site image": CROSS_SITE_IMAGE, "cross-site link": CROSS_SITE_LINK,
            "sibling-site fetch": SIBLING_SITE_FETCH, "image on the site's own page": OWN_PAGE_IMAGE,
-           "foreign Referer, old browser": OLD_BROWSER_FOREIGN_REFERER}
+           "foreign Referer, old browser": OLD_BROWSER_FOREIGN_REFERER,
+           "a form another site posts, plain HTTP": PLAIN_HTTP_FOREIGN_FORM,
+           "a form from an opaque origin, plain HTTP": PLAIN_HTTP_OPAQUE_FORM}
 # The person's own doing, as far as the browser says: typed or bookmarked, a
 # click inside the site, the site's own script. And a client that says nothing.
 DIRECT = {"typed": dict(BROWSER, **{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}),
@@ -577,6 +603,7 @@ DIRECT = {"typed": dict(BROWSER, **{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": 
           "the site's own script": dict(BROWSER, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors",
                                                     "Sec-Fetch-Dest": "empty", "Referer": "https://shop.example/"}),
           "own-site Referer, old browser": dict(BROWSER, Referer="https://shop.example/products"),
+          "own-site form, plain HTTP": dict(BROWSER, Origin="http://shop.example", Referer="http://shop.example/login"),
           "no context headers": BROWSER}
 
 
@@ -776,12 +803,83 @@ class ArtifactProbes(unittest.TestCase):
         forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"})
         for path in self.FILES + self.LISTINGS:
             self.assertEqual(self.ask(s, c, path, headers=forced).action, "pass", path)
-        self.assertNotIn(self.IP, s._tracks)
+        self.assertEqual(unscored(s, self.IP), 0.0)
 
     def test_config(self):
         for bad in ("/static/models", ["/"], ["static/models"]):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 Config(artifact_ignore_prefixes=bad)
+
+
+class EventBudget(unittest.TestCase):
+    """One client cannot fill the log: the events that can come with every
+    request it sends are capped per address per half-life (event_budget), and
+    the first after the cap says how many were held back."""
+
+    def run_events(self, mode, headers, path="/.env", n=1000, **kw):
+        events = []
+        s, c = shield(mode=mode, on_event=events.append, **kw)
+        for i in range(n):
+            c.t += 0.05
+            s.check("198.51.100.250", "GET", path, headers=dict(headers, Host="shop.example"))
+        return s, c, events
+
+    def test_a_blocked_client_in_monitor_mode(self):
+        s, c, events = self.run_events("monitor", {"User-Agent": "sqlmap/1.8"})
+        self.assertEqual([e["action"] for e in events], ["block"] + ["blocked"] * 100)
+        c.t += 600
+        s.check("198.51.100.250", "GET", "/.env", headers={"User-Agent": "sqlmap/1.8"})
+        self.assertEqual((events[-1]["action"], events[-1]["held"]), ("blocked", 899))
+
+    def test_refused_requests(self):
+        _, _, events = self.run_events("enforce", CROSS_SITE_IMAGE)
+        self.assertEqual(len(events), 100)
+        self.assertEqual({e["action"] for e in events}, {"refuse"})
+
+    def test_blocks_are_always_logged_and_zero_is_no_limit(self):
+        _, _, events = self.run_events("monitor", {"User-Agent": "sqlmap/1.8"}, event_budget=0)
+        self.assertEqual(len(events), 1000)
+        with self.assertRaises(ValueError):
+            Config(event_budget=-1)
+
+
+class OwnScripts(unittest.TestCase):
+    """A page of widgets each refreshing every couple of seconds: the site's
+    own scripts send more than rate_limit allows a person browsing. They are
+    counted apart, against script_rate_limit."""
+    FETCH = dict(BROWSER, **{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty",
+                             "Host": "shop.example"})
+
+    def test_a_dashboard_of_twelve_widgets_is_never_stopped(self):
+        s, c = shield()
+        for i in range(3600):                                  # 360 a minute, for ten minutes
+            c.t += 1 / 6
+            d = s.check("198.51.100.240", "GET", f"/api/widgets/{i}", "range=5m", self.FETCH)
+            self.assertEqual(d.action, "pass", i)
+
+    def test_past_script_rate_limit_it_is_a_flood(self):
+        s, c = shield()
+        hits = []
+        for i in range(1000):
+            c.t += 0.05
+            hits += s.check("198.51.100.241", "GET", "/api/items", "", self.FETCH).hits
+        self.assertIn("behavior:request-flood", hits)
+        s, c = shield()
+        hits = []
+        for i in range(250):                                   # the same headers missing one: counted as any request
+            c.t += 0.05
+            hits += s.check("198.51.100.242", "GET", "/api/items", "", dict(self.FETCH, **{"Sec-Fetch-Dest": "document"})).hits
+        self.assertIn("behavior:request-flood", hits)
+
+    def test_off_counts_them_with_every_other_request(self):
+        s, c = shield(script_rate_limit=0)
+        hits = []
+        for i in range(250):
+            c.t += 0.05
+            hits += s.check("198.51.100.243", "GET", "/api/items", "", self.FETCH).hits
+        self.assertIn("behavior:request-flood", hits)
+        with self.assertRaises(ValueError):
+            Config(script_rate_limit=-1)
 
 
 class InducedRequests(unittest.TestCase):
@@ -811,7 +909,7 @@ class InducedRequests(unittest.TestCase):
         self.assertEqual(events[-1]["action"], "refuse")
         self.assertEqual(s.stats["refused"], 1)
         self.assertEqual((s.stats["blocked"], s.stats["throttled"]), (0, 0))
-        self.assertNotIn("192.0.2.210", s._tracks)
+        self.assertEqual(unscored(s, "192.0.2.210"), 0.0)
 
     def test_nothing_another_page_forces_is_held_against_the_visitor(self):
         for name, headers in INDUCED.items():
@@ -826,10 +924,76 @@ class InducedRequests(unittest.TestCase):
                 c.t += 0.01
                 self.assertIn(visit(path, query, headers), (200, 403, 404), f"{name}: {path}")
             self.assertEqual(s.blocklist(), {}, name)
-            self.assertNotIn("192.0.2.200", s._tracks, name)
+            self.assertEqual(unscored(s, "192.0.2.200"), 0.0, name)
             for _ in range(5):
                 c.t += 1
                 self.assertEqual(visit("/products"), 200, name)
+
+    def test_a_client_that_says_a_page_sent_it_gets_a_budget_not_a_free_pass(self):
+        """Sec-Fetch-Site is the client's word. One that claims every request
+        came from another site is never scored, but it gets induced_budget
+        404s and refusals per induced_window; past that its induced requests
+        are refused, so it cannot guess paths or try payloads for ever."""
+        for name, headers in (("cross-site", CROSS_SITE_IMAGE), ("foreign Referer", OLD_BROWSER_FOREIGN_REFERER),
+                              ("the site's own page", OWN_PAGE_IMAGE)):
+            s, c = shield()
+            ip = "198.51.100.230"
+            answers = []
+            for i in range(80):
+                c.t += 1
+                d = s.check(ip, "GET", f"/guess-{i}", headers=dict(headers, Host="shop.example"))
+                answers.append(d.action)
+                if not d.stop:
+                    s.observe(ip, f"/guess-{i}", 404, d.induced, "", d.method)
+            self.assertEqual(answers[:60], ["pass"] * 60, name)
+            self.assertEqual(answers[60:], ["refuse"] * 20, name)
+            d = s.check(ip, "GET", "/products", headers=dict(headers, Host="shop.example"))
+            self.assertEqual((d.action, d.hits), ("refuse", ["behavior:induced-over-budget"]), name)
+            self.assertEqual((s.blocklist(), unscored(s, ip)), ({}, 0.0), name)
+            c.t += 600                                          # the window ends
+            self.assertEqual(s.check(ip, "GET", "/products", headers=dict(headers, Host="shop.example")).action, "pass")
+        s, c = shield()
+        for i in range(70):                                     # payloads, each refused: misses too
+            c.t += 1
+            d = s.check("198.51.100.231", "GET", "/item", f"id={i}' UNION SELECT null--",
+                        dict(CROSS_SITE_IMAGE, Host="shop.example"))
+        self.assertEqual(d.hits, ["payload:sqli", "behavior:induced-over-budget"])
+        self.assertEqual(s.blocklist(), {})
+
+    def test_the_budgets_for_the_sites_own_pages_and_for_other_sites_are_apart(self):
+        """A page elsewhere full of dead links to this site spends the budget
+        for requests other sites start; the site's own pages still load their
+        images, and the visitor's own browsing is never touched."""
+        s, c = shield()
+        ip = "198.51.100.232"
+        for i in range(120):
+            c.t += 0.05
+            d = s.check(ip, "GET", f"/dead-{i}.png", headers=dict(CROSS_SITE_IMAGE, Host="shop.example"))
+            if not d.stop:
+                s.observe(ip, f"/dead-{i}.png", 404, d.induced, "", d.method)
+        self.assertEqual(s.check(ip, "GET", "/logo.png", headers=dict(CROSS_SITE_IMAGE, Host="shop.example")).action,
+                         "refuse")
+        self.assertEqual(s.check(ip, "GET", "/logo.png", headers=dict(OWN_PAGE_IMAGE, Host="shop.example")).action,
+                         "pass")
+        self.assertEqual(s.check(ip, "GET", "/products", headers=dict(DIRECT["typed"], Host="shop.example")).action,
+                         "pass")
+
+    def test_twenty_times_the_budget_in_all(self):
+        s, c = shield(induced_budget=5)
+        actions = []
+        for i in range(105):
+            c.t += 0.1
+            actions.append(s.check("198.51.100.233", "GET", "/", headers=dict(CROSS_SITE_IMAGE, Host="shop.example")).action)
+        self.assertEqual(actions, ["pass"] * 100 + ["refuse"] * 5)
+        s, c = shield(induced_budget=0)                          # off
+        for i in range(200):
+            c.t += 0.1
+            self.assertEqual(s.check("198.51.100.234", "GET", f"/x{i}", headers=dict(CROSS_SITE_IMAGE, Host="shop.example")
+                                     ).action, "pass")
+        with self.assertRaises(ValueError):
+            Config(induced_budget=-1)
+        with self.assertRaises(ValueError):
+            Config(induced_window=0)
 
     def test_referer_carrying_a_callback_marker_does_not_block_the_visitor(self):
         s, c = shield()
@@ -905,7 +1069,7 @@ class InducedRequests(unittest.TestCase):
         for i in range(40):
             self.assertEqual(asyncio.run(call(f"/junk-{i}", embedded)), 404)
         self.assertEqual(s.blocklist(), {})
-        self.assertNotIn("192.0.2.220", s._tracks)
+        self.assertEqual(unscored(s, "192.0.2.220"), 0.0)
 
 
 class MonitorMode(unittest.TestCase):
@@ -1965,6 +2129,9 @@ class Evasions(unittest.TestCase):
 # attack payload: a book with a colon or a year in brackets, quoted titles
 # joined by "and", recipes with apostrophes, programming questions.
 EVERYDAY_SEARCHES = [
+    # A developer forum's questions, which quote what attacks contain.
+    "169.254.169.254 metadata timeout", "permission denied /etc/passwd", "enable xp_cmdshell sql server 2019",
+    "where is win.ini on windows 11", "what is /proc/self/environ", "what is $IFS in bash", "jinja {{ user.name }} loop",
     # books
     "javascript: the good parts", "JavaScript: The Definitive Guide (7th edition)",
     "javascript: understanding the weird parts (course)", "Why We Sleep (2017) Matthew Walker",
@@ -2281,7 +2448,7 @@ class Cost(unittest.TestCase):
                  "' ", "' or ", "sleep ( ", "; ", "| cat ", "{{1 ", "${ ", "<%= 1", "on", "onload ", "<svg",
                  "backup.", "/wp-config.php.a", "/swagger/", "/admin/", "x.oast", "-.", "curl/",
                  ".pkl", "/__pycache__/a.pyc", "backup/", "/static/models/", "0123456789abcdef", "a" * 43 + "-",
-                 "AWS ", "AWS a", "AWS4-HMAC-SHA256", ".s3", "s3.", "s3"]
+                 "AWS ", "AWS a", "AWS4-HMAC-SHA256", ".s3", "s3.", "s3", ".", "..", "..\ufffd", "//", "file:/"]
         slow = []
         for name, rx in patterns:
             for atom in atoms:

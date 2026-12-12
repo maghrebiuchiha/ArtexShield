@@ -37,7 +37,7 @@ from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Text
 
 from .chain import ZERO, link
 from .timeline import (Campaign, Log, _iso, _labels, _value, client_key, event_span, render_campaign,
-                       render_client)
+                       render_client, shown)
 
 _ID = re.compile(r"[0-9a-f]{16}\Z")
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -56,6 +56,7 @@ class ChainReport:
     problems: List[str] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
     broken_links: int = 0            # a prev that is not the hash of the line before: changed, or another secret
+    anchored: bool = False           # reaches the end kept in the anchors, with the same hash
 
     @property
     def intact(self) -> bool:
@@ -63,7 +64,7 @@ class ChainReport:
 
     def as_dict(self) -> Dict[str, object]:
         return {"first": self.first, "last": self.last, "events": self.events, "intact": self.intact,
-                "problems": self.problems, "notes": self.notes, "last_hash": self.last_hash}
+                "anchored": self.anchored, "problems": self.problems, "notes": self.notes, "last_hash": self.last_hash}
 
 
 @dataclass
@@ -79,10 +80,45 @@ class Verdict:
                 and (allow_unchained or not self.unchained))
 
 
-class Checker:
-    """Takes in events one at a time, then checks their chains."""
+Anchors = Dict[str, Tuple[int, int, str]]     # chain -> (its first seq kept, its last, that line's hash)
 
-    def __init__(self, secret: str = ""):
+
+def read_anchors(lines: Iterable[str]) -> Anchors:
+    """Anchors as `verify-log --save-anchors` writes them: one chain a line,
+    "<chain> <first seq> <last seq> <hash of the last>", with # comments and
+    blank lines left out."""
+    out: Anchors = {}
+    for n, line in enumerate(lines, 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if (len(parts) != 4 or not _ID.match(parts[0]) or not all(p.isascii() and p.isdigit() for p in parts[1:3])
+                or int(parts[1]) > int(parts[2]) or not _HEX.match(parts[3])):
+            raise ValueError(f"anchors line {n}: want <chain> <first seq> <last seq> <hash>, as --save-anchors "
+                             f"writes them")
+        first, last = int(parts[1]), int(parts[2])
+        if parts[0] not in out or last > out[parts[0]][1]:
+            out[parts[0]] = (min(first, out.get(parts[0], (first,))[0]), last, parts[3])
+    return out
+
+
+def anchors_text(v: "Verdict", now: float) -> str:
+    """The anchors of every chain in `v`: where each one starts and ends."""
+    lines = [f"# artex-shield anchors, {_iso(now)}: keep this file away from the logs it checks",
+             "# <chain> <first seq> <last seq> <hash of the last>"]
+    lines += [f"{c.id} {c.first} {c.last} {c.last_hash}" for c in v.chains.values() if c.events]
+    return "\n".join(lines) + "\n"
+
+
+class Checker:
+    """Takes in events one at a time, then checks their chains. With
+    `anchors` (the end of each chain, kept apart from the logs), each chain
+    kept must be there and reach its anchor with the same hash, and a chain
+    not kept counts against the logs unless `allow_unanchored`."""
+
+    def __init__(self, secret: str = "", anchors: Optional[Anchors] = None, allow_unanchored: bool = False):
+        self.anchors, self.allow_unanchored = anchors, allow_unanchored
         self.secret = secret
         self.files: List[str] = []
         self.events = 0
@@ -117,6 +153,28 @@ class Checker:
             return f"{name(self.files[r[2]])}:{r[3]}"
 
         chains = {cid: self._check(cid, recs, where) for cid, recs in self._chains.items()}
+        if self.anchors is not None:
+            for cid, (start, seq, digest) in self.anchors.items():
+                c = chains.get(cid)
+                if c is None:
+                    chains[cid] = ChainReport(cid, -1, -1, 0, "", [
+                        "kept in the anchors, but not in these files: taken out, or a file not given"])
+                    continue
+                if c.first > start:
+                    c.problems.append(f"seq {start} to {min(c.first, seq + 1) - 1}, kept in the anchors, are not in "
+                                      f"these files: taken out, or an older file not given")
+                if seq not in self._chains[cid]:
+                    c.problems.append(f"seq {seq}, where the anchors say it reached, is not in these files: lines "
+                                      f"taken off the end, or a file not given")
+                elif not any(r[1] == digest for r in self._chains[cid][seq]):
+                    c.problems.append(f"seq {seq} is not the line the anchors kept: its hash differs")
+                else:
+                    c.anchored = True
+            if not self.allow_unanchored:
+                for cid, c in chains.items():
+                    if cid not in self.anchors:
+                        c.problems.append("not in the anchors: written after they were kept, or not by the shield "
+                                          "(--allow-unanchored lets it pass)")
         return Verdict([name(f) for f in self.files], self.events, chains,
                        [f"{name(self.files[fi])}:{n}" for fi, n in self._unchained],
                        [f"{name(self.files[fi])}:{n}" for fi, n in self._malformed])
@@ -151,16 +209,18 @@ class Checker:
 def render_verdict(v: Verdict, allow_unchained: bool = False, keyed: bool = False) -> Iterator[str]:
     yield f"{v.events} event(s) in {len(v.files)} file(s), {len(v.chains)} chain(s)"
     for c in v.chains.values():
-        state = "intact" if c.intact else f"BROKEN, {len(c.problems)} problem(s)"
-        yield f"chain {c.id}: seq {c.first} to {c.last}, {c.events} event(s): {state}"
+        state = ("intact" + (", anchored" if c.anchored else "")) if c.intact else f"BROKEN, {len(c.problems)} problem(s)"
+        span = f"seq {c.first} to {c.last}" if c.events else "no events"
+        yield f"chain {c.id}: {span}, {c.events} event(s): {state}"
         for problem in c.problems[:LISTED]:
             yield "  " + problem
         if len(c.problems) > LISTED:
             yield f"  ... and {len(c.problems) - LISTED} more"
         for note in c.notes:
             yield "  " + note
-        yield f"  ends at seq {c.last}, hash {c.last_hash}: keep it elsewhere to tell later whether lines were " \
-              f"taken off the end"
+        if c.events:
+            yield f"  ends at seq {c.last}, hash {c.last_hash}: keep it elsewhere (--save-anchors) to tell later " \
+                  f"whether lines were taken off the end"
     if v.malformed:
         yield (f"{len(v.malformed)} event(s) whose chain, seq or prev is not a chain's: "
                + ", ".join(v.malformed[:LISTED]) + (" ..." if len(v.malformed) > LISTED else ""))
@@ -202,10 +262,12 @@ def read_text(path: str) -> TextIO:
     return open(path, encoding="utf-8", errors="surrogateescape", newline="")
 
 
-def scan(paths: Iterable[str], stdin: Optional[TextIO] = None, secret: str = "") -> Scan:
+def scan(paths: Iterable[str], stdin: Optional[TextIO] = None, secret: str = "", anchors: Optional[Anchors] = None,
+         allow_unanchored: bool = False) -> Scan:
     """Read the logs at `paths` ("-" for `stdin`, best opened with
-    errors="surrogateescape"), in that order."""
-    log, checker = Log(), Checker(secret)
+    errors="surrogateescape"), in that order, checked against `anchors` when
+    given (see Checker)."""
+    log, checker = Log(), Checker(secret, anchors, allow_unanchored)
     digests: List[Tuple[str, str, int]] = []
     sealed: Dict[int, Tuple[str, int, str]] = {}
     for path in paths:
@@ -269,6 +331,16 @@ def chain_state(s: Scan, members: Iterable[str]) -> Optional[bool]:
     return all(chains[cid].intact for cid in used) and all(i in s.sealed for i in picked)
 
 
+def chain_anchored(s: Scan, members: Iterable[str]) -> bool:
+    """Whether every event about `members` is in a chain that reaches the end
+    kept in the anchors: only then does the chain say who wrote them."""
+    picked = about(s.log, set(members))
+    if not picked or any(i not in s.sealed for i in picked):
+        return False
+    chains = s.checker.verdict().chains
+    return all(chains[s.sealed[i][0]].intact and chains[s.sealed[i][0]].anchored for i in picked)
+
+
 # ---- the bundle -----------------------------------------------------------------------
 def default_name(c: Campaign, now: float) -> str:
     stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -292,11 +364,13 @@ def bundle(s: Scan, c: Campaign, out: str, now: float, keyed: bool = False, vers
         used.setdefault(cid, verdict.chains[cid])
     timeline = render_campaign(s.log, c) if len(c.members) > 1 else render_client(s.log, c.members[0])
     intact = all(r.intact for r in used.values())
-    chain = {"checked": _iso(now), "keyed": keyed,
+    anchored = chain_anchored(s, c.members)
+    chain = {"checked": _iso(now), "keyed": keyed, "anchored": anchored,
              "files": [{"name": os.path.basename(p), "sha256": d, "lines": n} for p, d, n in s.digests],
              "chains": {cid: r.as_dict() for cid, r in used.items()}, "events": lines, "unchained": unsealed}
     files = {        # events.jsonl holds the lines' bytes as logged; the rest is UTF-8 text
-        "README.txt": _readme(c, s, len(picked), used, unsealed, keyed, now, version).encode("utf-8", "replace"),
+        "README.txt": _readme(c, s, len(picked), used, unsealed, keyed, now, version, anchored).encode("utf-8",
+                                                                                                       "replace"),
         "events.jsonl": "".join(t + "\n" for t in texts).encode("utf-8", "surrogateescape"),
         "timeline.txt": "".join(line + "\n" for line in timeline).encode("utf-8", "replace"),
         "chain.json": (json.dumps(chain, indent=1) + "\n").encode("utf-8"),
@@ -311,17 +385,17 @@ def bundle(s: Scan, c: Campaign, out: str, now: float, keyed: bool = False, vers
             info.external_attr = 0o644 << 16           # a plain file, never executable
             z.writestr(info, body)
     return {"path": out, "campaign": c.id, "members": c.members, "events": len(picked), "chains": len(used),
-            "intact": intact and not unsealed, "unchained": len(unsealed)}
+            "intact": intact and not unsealed, "unchained": len(unsealed), "anchored": anchored}
 
 
 def _readme(c: Campaign, s: Scan, count: int, used: Dict[str, ChainReport], unsealed: List[int], keyed: bool,
-            now: float, version: str) -> str:
-    what = f"campaign {c.id}" if len(c.members) > 1 else f"client {c.id}"
+            now: float, version: str, anchored: bool = False) -> str:
+    what = f"campaign {shown(c.id)}" if len(c.members) > 1 else f"client {shown(c.id)}"
     out = [f"artex-shield evidence: {what}", "",
            f"Made {_iso(now)} by artex-shield {version}".rstrip() + " from these event logs:"]
     for path, digest, lines in s.digests:
-        out.append(f"  {os.path.basename(path)}  {lines} lines  sha256 {digest}")
-    out += ["", f"Addresses ({len(c.members)}): " + ", ".join(c.members),
+        out.append(f"  {shown(os.path.basename(path))}  {lines} lines  sha256 {digest}")
+    out += ["", f"Addresses ({len(c.members)}): " + ", ".join(map(shown, c.members)),
             f"Activity: {_iso(c.start)} to {_iso(c.end)} (UTC)", "",
             "Files",
             f"  events.jsonl  the {count} events about these addresses, exactly as logged, in log order",
@@ -337,6 +411,8 @@ def _readme(c: Campaign, s: Scan, count: int, used: Dict[str, ChainReport], unse
             out.append(f"  chain {cid}: seq {r.first} to {r.last} in the logs, {state}")
         if unsealed:
             out.append(f"  {len(unsealed)} of the events here carry no chain: they are not covered.")
+        out.append("  Checked against the chains' ends kept apart from the log (anchors): " + ("yes." if anchored else
+                   "no. Without them, a chain shows only that the lines agree with each other."))
         how = ("HMAC-SHA256, under a secret the site keeps, of" if keyed else "SHA-256 of")
         out += ["",
                 "  Each event carries chain, seq and prev. prev is the " + how + " the event line before it in",

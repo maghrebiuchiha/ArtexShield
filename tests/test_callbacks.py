@@ -17,11 +17,12 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
 from artex_shield import Config, Shield, callback_domain, tripwire_openapi
-from artex_shield.callbacks import (HEAD_LIMIT, Reader, Receiver, callback_event, first_address, follow, json_lines,
+from artex_shield.callbacks import (HEAD_LIMIT, Reader, Receiver, Repeats, callback_event, first_address, follow, json_lines,
                                     read_log, tls_context)
 from artex_shield.cli import main as cli
 from artex_shield.decoys import Tripwire, read_tripwire, tripwire_token
@@ -243,6 +244,11 @@ class DNSLog(unittest.TestCase):
         self.assertTrue(self.events[0]["line"].startswith(".[31m"))
         self.assertEqual(self.events[0]["ip"], "")
 
+    def test_the_asker_is_never_an_address_written_in_the_name(self):
+        line = f"Dec  4 10:00:02 dnsmasq[811]: query[A] 8.8.8.8.x.{self.token.upper()}.CB.example.net from 192.0.2.53"
+        read_log([line], self.reader, self.events.append)
+        self.assertEqual(self.events[0]["ip"], "192.0.2.53")
+
     def test_first_address(self):
         for line, ip in (("192.0.2.7:53513 x", "192.0.2.7"), ("[2001:db8::7]:53 x", "2001:db8::7"),
                          ("client 192.0.2.7#5353 (x)", "192.0.2.7"), ("from ::ffff:192.0.2.7", "192.0.2.7"),
@@ -354,6 +360,31 @@ class HTTPReceiver(unittest.TestCase):
             sock.sendall(f"GET / HTTP/1.1\r\nHost: {host}\r\n".encode())       # and never the blank line
             self.assertEqual(sock.recv(100), b"")                              # closed after the timeout
         self.assertEqual(self.events, [])
+
+    def test_a_head_sent_a_byte_at_a_time_gets_the_timeout_once_not_per_byte(self):
+        with socket.create_connection(("127.0.0.1", self.port), 10) as sock:
+            started = time.monotonic()
+            try:
+                for ch in b"GET / HTTP/1.1\r\nHost: x\r\nX: " + b"a" * 100:
+                    sock.sendall(bytes([ch]))
+                    threading.Event().wait(0.1)
+            except OSError:
+                pass
+            self.assertEqual(sock.recv(100), b"")
+            self.assertLess(time.monotonic() - started, 4)                  # timeout=2.0, the dripping 12 s
+
+    def test_a_name_called_in_a_loop_is_logged_once_a_minute_with_the_count(self):
+        clock = [0.0]
+        self.receiver.repeats = Repeats(clock=lambda: clock[0])
+        head = f"GET /beat HTTP/1.1\r\nHost: {self.token}.cb.example.net\r\n\r\n".encode()
+        for _ in range(50):
+            self.raw(head)
+        clock[0] += 61
+        self.raw(head)
+        self.assertEqual([e.get("repeats") for e in self.events], [None, 49])
+        other = tripwire_token(SECRET, "backup", "198.51.100.9", T0)
+        self.raw(f"GET / HTTP/1.1\r\nHost: {other}.cb.example.net\r\n\r\n".encode())    # another name: its own
+        self.assertEqual(len(self.events), 3)
 
     def test_connections_past_the_cap_are_closed_at_once(self):
         self.receiver.stop()

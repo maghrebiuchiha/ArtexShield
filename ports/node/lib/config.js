@@ -26,6 +26,10 @@ const DEFAULTS = {
   enumWindow: 60,
   rateLimit: 240,
   rateWindow: 60,
+  // Requests the site's own scripts make (Sec-Fetch-Site: same-origin, Mode
+  // cors or same-origin, Dest empty), counted apart against this many per
+  // rateWindow and left out of the cadence sensor. 0 counts them with the rest.
+  scriptRateLimit: 960,
   cadenceSamples: 30,
   cadenceMinMean: 0.15,
   cadenceMaxMean: 2.0,
@@ -38,6 +42,16 @@ const DEFAULTS = {
   enumIgnoreExtensions: ["js", "mjs", "css", "map", "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "woff",
     "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm"],
   scoreInduced: false,
+  // Induced requests answered 404 or refused, per inducedWindow, for each
+  // address: those the site's own pages embed and the rest apart; 20 times as
+  // many in all. Past either, its induced requests of that kind are refused.
+  // Never scored. 0 is off.
+  inducedBudget: 60,
+  inducedWindow: 600,
+  // Events that can come with every request (score, throttle, blocked in
+  // monitor mode, refuse, decoy): at most this many per address per halfLife;
+  // the first after a window carries "held". 0 is no limit.
+  eventBudget: 100,
   maxBlocks: 100000,
   strikeMemory: 7 * 86400,
   maxStrikeMemory: 100000,
@@ -178,7 +192,8 @@ function makeConfig(options = {}) {
   const c = { ...DEFAULTS, ...options };
   if (c.mode !== "monitor" && c.mode !== "enforce") throw new Error("mode must be 'monitor' or 'enforce'");
   for (const [name, least] of [["rateLimit", 1], ["cadenceSamples", 2], ["enum404Threshold", 1], ["maxTracks", 1],
-    ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0],
+    ["maxBlocks", 1], ["maxStrikeMemory", 1], ["v6EscalateAfter", 0], ["slowEnumBudget", 0], ["inducedBudget", 0],
+    ["scriptRateLimit", 0], ["eventBudget", 0],
     ["wordlistThreshold", 0], ["methodMatrixThreshold", 0], ["paramGuessThreshold", 0]]) {
     if (!(c[name] >= least)) throw new Error(`${name} must be at least ${least}`);
   }
@@ -192,7 +207,7 @@ function makeConfig(options = {}) {
   if (!(c.campaignWindow >= 0)) throw new Error("campaignWindow must be 0 (off) or positive");
   if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
-    "methodMatrixWindow", "paramGuessWindow"]) {
+    "methodMatrixWindow", "paramGuessWindow", "inducedWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");

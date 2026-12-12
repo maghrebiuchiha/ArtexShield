@@ -83,7 +83,7 @@
  ],
  "payloads": [
   [
-   "union\\s+(?:all\\s+|distinct\\s+)?select\\s*(?:null\\b|\\d+\\s*(?:[,)#;'\\\"\\x00]|--|/\\*|from\\b|into\\b|$)|\\*|@@|0x[0-9a-f]|['\\\"(]|[\\w$]+(?:\\(|\\s*(?:\\)+\\s*)?(?:,|--|#|/\\*|;))|[\\w$.]+\\s+from\\b)|(?:['\\\")]|\\b\\d+)\\s*union\\s+(?:all\\s+|distinct\\s+)?select\\b|\\binto\\s+(?:out|dump)file\\b|from\\s+information_schema\\b|(?<![\\w.])sleep\\(\\s*\\d|(?<![\\w.])pg_sleep\\s*\\(\\s*\\d|(?<![\\w.])benchmark\\(\\s*\\d+\\s*,|waitfor\\s+(?:delay|time)\\s+['\\\"]|['\\\"]\\s*(?:\\)\\s*)?(?:or|and)\\s+(?:\\(\\s*)?(?:(?:['\\\"][^'\\\"]{0,20}['\\\"]|\\d+)\\s*(?:=|<>|!=|[<>]\\s*\\d)|\\d+\\s*(?:\\)+\\s*)?(?:--|#|/\\*|;)|\\d+\\s+(?:or|and)\\s|\\d+\\s+like\\s+\\d|['\\\"][^'\\\"\\s]{0,20}['\\\"]\\s+like\\s+['\\\"]|(?:true|false)\\s*(?:\\)+\\s*)?(?:--|#|/\\*|;|\\x00|$)|[\\w$]+\\(|['\\\"]\\d+[^'\\\"\\x00]{0,20}(?:\\x00|$))|xp_cmdshell|extractvalue\\s*\\(|updatexml\\s*\\(|\\b(?:or|and)(?:\\s+\\d+\\s*=\\s*\\d+|\\s*(?P<q>['\\\"])[^'\\\"]{0,20}(?P=q)\\s*=\\s*(?P=q))",
+   "union\\s+(?:all\\s+|distinct\\s+)?select\\s*(?:null\\b|\\d+\\s*(?:[,)#;'\\\"\\x00]|--|/\\*|from\\b|into\\b|$)|\\*|@@|0x[0-9a-f]|['\\\"(]|[\\w$]+(?:\\(|\\s*(?:\\)+\\s*)?(?:,|--|#|/\\*|;))|[\\w$.]+\\s+from\\b)|(?:['\\\")]|\\b\\d+)\\s*union\\s+(?:all\\s+|distinct\\s+)?select\\b|\\binto\\s+(?:out|dump)file\\b|from\\s+information_schema\\b|(?<![\\w.])sleep\\(\\s*\\d|(?<![\\w.])pg_sleep\\s*\\(\\s*\\d|(?<![\\w.])benchmark\\(\\s*\\d+\\s*,|waitfor\\s+(?:delay|time)\\s+['\\\"]|['\\\"]\\s*(?:\\)\\s*)?(?:or|and)\\s+(?:\\(\\s*)?(?:(?:['\\\"][^'\\\"]{0,20}['\\\"]|\\d+)\\s*(?:=|<>|!=|[<>]\\s*\\d)|\\d+\\s*(?:\\)+\\s*)?(?:--|#|/\\*|;)|\\d+\\s+(?:or|and)\\s|\\d+\\s+like\\s+\\d|['\\\"][^'\\\"\\s]{0,20}['\\\"]\\s+like\\s+['\\\"]|(?:true|false)\\s*(?:\\)+\\s*)?(?:--|#|/\\*|;|\\x00|$)|[\\w$]+\\(|['\\\"]\\d+[^'\\\"\\x00]{0,20}(?:\\x00|$))|(?:\\bexec(?:ute)?\\s+(?:master\\.(?:dbo)?\\.)?|;\\s*)xp_cmdshell\\b|\\bxp_cmdshell\\s*['\\\"(]|extractvalue\\s*\\(|updatexml\\s*\\(|\\b(?:or|and)(?:\\s+\\d+\\s*=\\s*\\d+|\\s*(?P<q>['\\\"])[^'\\\"]{0,20}(?P=q)\\s*(?:=|like)\\s*(?P=q))",
    "payload:sqli"
   ],
   [
@@ -91,19 +91,19 @@
    "payload:xss"
   ],
   [
-   "(?:\\.\\.[/\\\\]){3}|(?:\\.\\.[/\\\\])+(?:etc|proc|sys|boot|windows|winnt|inetpub|web-inf|root|\\.env|\\.git|\\.ssh|\\.aws|\\.htpasswd)\\b|(?:\\.\\.[/\\\\]){2}[\\w./\\\\-]{0,128}?\\.(?:php\\d?|phtml|aspx?|jsp|cgi|ini|conf|cfg|config|xml|ya?ml|env|log|bak|sql|key|pem)\\b|/etc/(?:passwd|shadow)|win\\.ini|/proc/self/",
+   "(?:\\.\\.[/\\\\]){3}|(?:\\.\\.[/\\\\])+(?:etc|proc|sys|boot|windows|winnt|inetpub|web-inf|root|\\.env|\\.git|\\.ssh|\\.aws|\\.htpasswd)\\b|(?:\\.\\.[/\\\\]){2}[\\w./\\\\-]{0,128}?\\.(?:php\\d?|phtml|aspx?|jsp|cgi|ini|conf|cfg|config|xml|ya?ml|env|log|bak|sql|key|pem)\\b|(?:\\A|\\x00|file:/{0,2}|\\.\\.|/)/(?:etc/(?:passwd|shadow)|proc/self/)|(?:\\A|\\x00|[\\\\/])win\\.ini\\b|(?:\\.\\.\\ufffd{1,3}){2}",
    "payload:traversal"
   ],
   [
-   "[;|&`\\n\\r][ \\t]*whoami\\b|[;|&`\\n\\r][ \\t]*(?:cat|id|uname|nc|bash|sh|ls)\\s+[-/.~$]|[;|&`\\n\\r][ \\t]*(?:curl|wget)\\s+\\S|[;|&`\\n\\r][ \\t]*(?:sleep\\s+\\d|ping\\s+-[cnw])|(?:&&|\\|\\|)[ \\t]*(?:cat|id|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\\b|`[ \\t]*(?:cat|id|uname|curl|wget|nc|bash|sh)\\b|\\$\\([ \\t]*(?:cat|id|whoami|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\\b",
+   "[;|&`\\n\\r][ \\t]*whoami\\b|[;|&`\\n\\r][ \\t]*(?:cat|id|uname|nc|bash|sh|ls)\\s+[-/.~$]|[;|&`\\n\\r][ \\t]*(?:curl|wget)\\s+\\S|[;|&`\\n\\r][ \\t]*(?:sleep\\s+\\d|ping\\s+-[cnw])|(?:&&|\\|\\|)[ \\t]*(?:cat|id|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\\b|`[ \\t]*(?:cat|id|uname|curl|wget|nc|bash|sh)\\b|\\$\\([ \\t]*(?:cat|id|whoami|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\\b|\\b(?:cat|id|whoami|uname|curl|wget|nc|bash|sh|ls|sleep|ping)\\$\\{?IFS\\b",
    "payload:cmdi"
   ],
   [
-   "\\{\\{\\s*['\\\"]?\\d+['\\\"]?\\s*\\*\\s*['\\\"]?\\d+['\\\"]?\\s*\\}\\}|\\$\\{\\s*\\d+\\s*\\*\\s*\\d+\\s*\\}|<%=\\s*\\d+\\s*\\*|#\\{\\s*\\d+\\s*\\*\\s*\\d+\\s*\\}|\\$\\{\\s*T\\(|\\{\\{\\s*(?:config|self|request|cycler|joiner|namespace|lipsum|url_for|get_flashed_messages)\\s*(?:\\}\\}|\\[|\\|\\s*attr|\\.\\s*(?:_|items\\s*\\(|application|environ))",
+   "\\{\\{\\s*['\\\"]?\\d+['\\\"]?\\s*\\*\\s*['\\\"]?\\d+['\\\"]?\\s*\\}\\}|\\$\\{\\s*\\d+\\s*\\*\\s*\\d+\\s*\\}|<%=\\s*\\d+\\s*\\*|#\\{\\s*\\d+\\s*\\*\\s*\\d+\\s*\\}|\\$\\{\\s*T\\(|\\{\\{\\s*(?:config|self|request|cycler|joiner|namespace|lipsum|url_for|get_flashed_messages)\\s*(?:\\}\\}|\\[|\\|\\s*attr|\\.\\s*(?:_|items\\s*\\(|application|environ))|\\{\\{[^{}]{0,64}?__(?:class|mro|subclasses|globals|builtins|init)__",
    "payload:ssti"
   ],
   [
-   "169\\.254\\.169\\.254|metadata\\.google\\.internal",
+   "(?://|@)(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|2852039166|0x0*a9fea9fe|0*251\\.0*376\\.0*251\\.0*376|\\[(?:0{0,4}:){0,5}:?ffff:(?:a9fe:a9fe|169\\.254\\.169\\.254)\\]|\\[fd00:ec2::254\\])|(?:169\\.254\\.169\\.254|metadata\\.google\\.internal)(?=/|:\\d)",
    "payload:ssrf-metadata"
   ]
  ],

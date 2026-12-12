@@ -59,12 +59,24 @@ t.check("a track comes back from its text exactly", function()
     tr.strikes_until = T0 + 7 * 86400 + 0.1
     tr.git_at, tr.git_kinds = T0 + 3.97, 37
     tr.soft = {["ua:http-library"] = T0 + 3, ["odd|label;with=sep,and%"] = T0 + 4}
+    tr.ind_at, tr.ind_n, tr.ind_miss, tr.ind_last = T0 + 3.99, {4, 70}, {2, 61}, 2
+    tr.script_at, tr.script_n = T0 + 3.995, 412
+    tr.ev_at, tr.ev_n, tr.ev_held = T0 + 3.996, 100, 7
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
     t.same(nil, track.decode("not a track"))
     t.same(nil, track.decode("2|0|0"))
     -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.ev_at, tr.ev_n, tr.ev_held = 0, 0, 0             -- saved before the event budget
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.script_at, tr.script_n = 0, 0                    -- saved before the scripts' own budget
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
+    tr.ind_at, tr.ind_n, tr.ind_miss, tr.ind_last = 0, {0, 0}, {0, 0}, 1     -- saved before the induced budget
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.first = nil                                     -- saved before it: its first request is not known
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")

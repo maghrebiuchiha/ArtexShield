@@ -140,19 +140,32 @@ final class Util
         if ($site !== '') {
             return false;
         }
-        $referer = $h['referer'] ?? '';
         $host = Py::lower(Py::strip($h['host'] ?? ''));
-        if ($referer === '' || $host === '') {
+        if ($host === '') {
             return false;
         }
-        try {
-            $origin = Py::netloc(Py::strip($referer));
-        } catch (\InvalidArgumentException $e) {
-            return false;
+        // Browsers send Origin with a form a page posts, also over plain HTTP where there are no Sec-Fetch-*
+        // headers and the page can withhold the Referer: "null" from an opaque origin, else the page's own.
+        $sent = Py::lower(Py::strip($h['origin'] ?? ''));
+        if ($sent === 'null') {
+            return true;
         }
-        $at = strrpos($origin, '@');
-        $origin = Py::lower($at === false ? $origin : substr($origin, $at + 1));
-        return $origin !== '' && $origin !== $host;
+        foreach ([$sent, $h['referer'] ?? ''] as $header) {
+            if ($header === '') {
+                continue;
+            }
+            try {
+                $origin = Py::netloc(Py::strip($header));
+            } catch (\InvalidArgumentException $e) {
+                return false;
+            }
+            $at = strrpos($origin, '@');
+            $origin = Py::lower($at === false ? $origin : substr($origin, $at + 1));
+            if ($origin !== '' && $origin !== $host) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
