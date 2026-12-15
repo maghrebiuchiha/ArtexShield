@@ -35,7 +35,10 @@ func label(ref *string) string {
 	return ua
 }
 ''',
-    "server/proxy_pool.go": "package server\n\n// --- proxy pool (#545) ---\n",
+    "server/proxy_pool.go": ("package server\n\n// --- proxy pool (#545) ---\n"
+                             "func (s *Server) proxyPoolActivate(w http.ResponseWriter, r *http.Request) {\n"
+                             "\te, applied, err := s.m.ActivateProxyPoolEntry(id)\n"
+                             "\tapplied.Agents = s.rebuildAgentsForProxy()\n}\n"),
     "docs/traffic-rewrite-rules.md": ("A rule can never change the scheme, the host or the port. These header targets are "
                                       "refused: `Host`,\n`Content-Length`, `Connection` and every `Proxy-*` header. A "
                                       "header value cannot contain a line break.\n"),
@@ -187,6 +190,7 @@ class Watch(unittest.TestCase):
         self.assertEqual(facts["ua.fingerprint"]["value"], "Go-http-client/1.1")
         self.assertEqual(facts["egress.target_user_agent"]["value"], "ARTEX_TARGET_USER_AGENT")
         self.assertIs(facts["egress.proxy_pool"]["value"], True)
+        self.assertIs(facts["egress.proxy_pool_switch"]["value"], True)
         self.assertEqual(facts["capture.rewrite_refused_headers"]["value"],
                          ["Connection", "Content-Length", "Host", "Proxy-*"])
 

@@ -405,6 +405,29 @@ check('campaigns: off unless turned on with the tripwire; on, a token sent back 
     same(403, http('GET', '/', $reader)[0], 'on: that address is blocked too');
 });
 
+check('sequences: off unless turned on; on, an address going on with a blocked one\'s missing paths is blocked', function () {
+    $first = BROWSER + ['X-Forwarded-For' => '203.0.113.171'];
+    $next = BROWSER + ['X-Forwarded-For' => '198.51.100.172'];
+    $run = function () use ($first, $next): array {
+        foreach (range(0, 5) as $i) {
+            same(404, http('GET', "/old/w$i", $first)[0]);
+        }
+        same(403, http('GET', '/', SCANNER + ['X-Forwarded-For' => '203.0.113.171'])[0]);
+        foreach (range(6, 11) as $i) {
+            same(403, http('GET', "/old/w$i", $first)[0]);                 // turned away, and still asking
+        }
+        $got = [];
+        foreach (range(6, 12) as $i) {
+            $got[] = http('GET', "/old/w$i", $next)[0];
+        }
+        return $got;
+    };
+    site(['mode' => 'enforce', 'trusted_proxies' => ['127.0.0.1/32']]);
+    same([404, 404, 404, 404, 404, 404, 404], $run(), 'off: the next address goes on');
+    site(['mode' => 'enforce', 'sequences' => true, 'trusted_proxies' => ['127.0.0.1/32']]);
+    same([404, 404, 404, 404, 404, 404, 403], $run(), 'on: blocked after six in a row');
+});
+
 check('a tamper-evident log: off unless turned on; on, each event line names the hash of the one before', function () {
     global $tmp;
     $lines = function (callable $make) use ($tmp): array {
@@ -447,7 +470,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
-        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'event_chain' => '1']);
+        'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
+        'event_chain' => '1']);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -458,9 +482,10 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);
-    same([true, false, false, false, false, false, true, true, true, true, true], [$out['decoys'], $out['honeytokens'],
-        $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'], $out['tripwire'], $out['cloud'],
-        $out['decoy_surfaces'], $out['campaigns'], $out['event_chain']]);
+    same([true, false, false, false, false, false, true, true, true, true, true, true], [$out['decoys'],
+        $out['honeytokens'], $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'],
+        $out['tripwire'], $out['cloud'], $out['decoy_surfaces'], $out['campaigns'], $out['sequences'],
+        $out['event_chain']]);
     same(['secret', 'trusted_proxies'], array_column($GLOBALS['__settings_errors'], 0));
     $bad = ArtexShield\WordPress\Admin::sanitize(['mode' => 'block-everyone', 'exempt_paths' => '/', 'artifact_ignore_prefixes' => 'models',
         'tripwire_openapi_paths' => 'openapi.json', 'cloud_ignore_prefixes' => 'storage',

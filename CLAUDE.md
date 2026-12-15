@@ -35,7 +35,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `tests/test_callbacks.py` - callback names: the setting, where the decoys name hosts, the receiver over HTTP and
   TLS on 127.0.0.1, DNS query logs, and the command
 - `tests/test_campaigns.py` - campaign linking (`campaign_window`): who is linked, merges, blocking every address in a
-  campaign, and the events' `first` and `issued`
+  campaign, and the events' `first` and `issued`; sequence linking (`sequence_window`, `sequence_length`): an address
+  going on with a blocked one's run of missing paths, and visitors on the same pages never linked
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts

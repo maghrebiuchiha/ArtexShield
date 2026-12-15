@@ -29,6 +29,7 @@ final class Shield
     private const GIT_KINDS = ['' => 1, 'HEAD' => 2, 'config' => 4, 'index' => 8];
     private const GIT_FIRED = 32;
     private const CAMPAIGN_SIZE = 64;            // addresses one campaign holds
+    private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
     public array $cfg;
     public array $stats = ['requests' => 0, 'throttled' => 0, 'blocked' => 0, 'friendly' => 0, 'unidentified' => 0, 'refused' => 0];
@@ -53,6 +54,7 @@ final class Shield
     private string $checkPath;
     private int $history;
     private int $trackTtl;
+    private float $campaignLife;             // the longer of campaign_window and sequence_window
     // This request's view of the state.
     private array $tracks = [];
     private array $dirty = [];
@@ -109,6 +111,7 @@ final class Shield
         $this->checkKey = ($secret !== null && $secret !== '') ? (string) $secret : random_bytes(32);
         $this->checkPath = Util::prefixes([$this->cfg['client_check_path']], 'client_check_path')[0];
         $this->history = max($this->cfg['rate_limit'], $this->cfg['cadence_samples']);
+        $this->campaignLife = max((float) $this->cfg['campaign_window'], (float) $this->cfg['sequence_window']);
         $this->trackTtl = (int) max(7 * 86400, 2 * $this->cfg['max_block_ttl'], 2 * $this->cfg['client_check_ttl']);
         $this->loadBlocks();                       // a new table is stamped as pruned now, as the reference does
     }
@@ -265,6 +268,9 @@ final class Shield
             $hits[] = ['artex:unverified-assessment-label', 100.0, false];
         }
         if ($enforce && $this->blocked($key, $now)) {
+            if ($cfg['sequence_window'] && !$induced && $this->guess($path, $npath)) {
+                $this->sequence($this->track($key, $now), $key, $npath, $now, true);
+            }
             if ($surface === '') {
                 return new Decision('block', $enforce, $cfg['block_score'], ['blocklist'], $ref, $ip, decoy: $decoy);
             }
@@ -440,14 +446,25 @@ final class Shield
                 $hits[] = ['recon:artifact-listing', 40.0, false];
             }
         }
-        $guess = $missing && !Util::under($path, $cfg['enum_ignore_prefixes'])
-            && !isset($this->enumSkipExt[Util::extension($npath)]);
+        $guess = $missing && $this->guess($path, $npath);
         $t = $this->existing($key);
-        if ($t === null || $this->blocked($key, $now)) {
+        if ($t === null) {
+            return;
+        }
+        if ($this->blocked($key, $now)) {
+            if ($guess && $cfg['sequence_window']) {          // what it asks for while blocked goes on in its sequence
+                $this->sequence($t, $key, $npath, $now, true);
+                $this->dirty[$key] = true;
+            }
             return;
         }
         $this->decay($t, $now);
         $this->dirty[$key] = true;
+        // Carrying on a blocked client's sequence of missing paths.
+        $other = $guess && $cfg['sequence_window'] ? $this->sequence($t, $key, $npath, $now, false) : null;
+        if ($other !== null) {
+            $hits[] = ["sequence:continues=$other", (float) $cfg['block_score'], false];
+        }
         if ($guess && $this->newlyMissing($t, $npath, $now)) {
             Track::push($t->notFound, $now, 512);
             if ($cfg['slow_enum_budget']) {
@@ -513,10 +530,15 @@ final class Shield
         }
         $this->add($t, $hits);
         $labels = array_column($hits, 0);
+        [$campaign, $linked] = $other !== null ? $this->unite($key, $other, $now) : [null, []];
+        array_push($labels, ...$linked);
         $score = $t->score();
         if ($score >= $cfg['block_score']) {
             $this->block($t, $key, $now);
             $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce', $this->info($key));
+            if ($campaign !== null) {
+                $this->fanOut($campaign, $key, $now);
+            }
         } else {
             $due = $this->eventDue($t, $key, $now);
             if ($due !== null) {
@@ -1340,6 +1362,12 @@ final class Shield
         $t->softPoints = 0.0;
         $t->throttledUntil = 0.0;
         $t->notFound = [];
+        if ($t->seq && $now - $t->seqAt <= $this->cfg['sequence_window']) {
+            $n = (int) $this->cfg['sequence_length'];
+            for ($i = 0; $i + $n <= count($t->seq); $i++) {
+                $this->keepRun(array_slice($t->seq, $i, $n), $key, $now);
+            }
+        }
         $this->escalate($key, $now);
     }
 
@@ -1421,13 +1449,19 @@ final class Shield
             || Ip::keyInNets($wire['client'], $this->allowed)) {
             return [null, []];
         }
+        return $this->unite($key, $wire['client'], $now);
+    }
+
+    /** Put $key in one campaign with $other, whose token it presented or whose sequence it carried on; as link(). */
+    private function unite(string $key, string $other, float $now): array
+    {
         $this->store->lock('campaigns');
         try {
-            $theirs = $this->campaignFor($wire['client'], $now);
+            $theirs = $this->campaignFor($other, $now);
             $mine = $this->campaignFor($key, $now);
             $labels = [];
             if ($theirs === null && $mine === null) {
-                $c = ['id' => "c-{$wire['client']}", 'c' => $now, 'l' => $now, 'm' => []];
+                $c = ['id' => "c-$other", 'c' => $now, 'l' => $now, 'm' => []];
             } elseif ($theirs === null || $mine === null || $theirs['id'] === $mine['id']) {
                 $c = $theirs ?? $mine;
             } else {                                // two campaigns: the older one takes the other in
@@ -1440,10 +1474,10 @@ final class Shield
                 }
                 $labels[] = "campaign:merged={$gone['id']}";
             }
-            self::join($c, $wire['client']);
+            self::join($c, $other);
             self::join($c, $key);
             $c['l'] = $now;
-            $ttl = (int) ceil($window) + 60;
+            $ttl = (int) ceil($this->campaignLife) + 60;
             $this->store->set("cg:{$c['id']}", $c, $ttl);
             foreach ($c['m'] as $member) {
                 $this->store->set("cm:$member", $c['id'], $ttl);
@@ -1457,7 +1491,7 @@ final class Shield
     /** The campaign $key is in or, failing that, the one named after it (which it left when it was unblocked). */
     private function campaignFor(string $key, float $now): ?array
     {
-        $live = fn (mixed $c): bool => is_array($c) && $c['l'] + $this->cfg['campaign_window'] > $now;
+        $live = fn (mixed $c): bool => is_array($c) && $c['l'] + $this->campaignLife > $now;
         $id = $this->store->get("cm:$key");
         if (is_string($id)) {
             $c = $this->store->get("cg:$id");
@@ -1475,6 +1509,63 @@ final class Shield
         if (!in_array($key, $c['m'], true) && count($c['m']) < self::CAMPAIGN_SIZE) {
             $c['m'][] = $key;
         }
+    }
+
+    // ---- sequences ----------------------------------------------------------------------------
+    /** Whether a missing $path is one the enumeration sensor counts. */
+    private function guess(string $path, string $npath): bool
+    {
+        return !Util::under($path, $this->cfg['enum_ignore_prefixes'])
+            && !isset($this->enumSkipExt[Util::extension($npath)]);
+    }
+
+    /**
+     * Add $npath to the client's sequence (sequence_window), unless it is one of the last sequence_length - 1 there,
+     * so that no run holds a path twice. A blocked client's run its sequence now ends with is kept; for any other,
+     * returns the blocked client one kept that run, if any (null otherwise): it is carrying on where that one left
+     * off. A run is kept in the store as sq:<digest> => [key, until], lapsing then; sx:<key> is when the client was
+     * last unblocked, which forgets the runs kept for it before.
+     */
+    private function sequence(Track $t, string $key, string $npath, float $now, bool $blocked): ?string
+    {
+        $n = (int) $this->cfg['sequence_length'];
+        if (!$t->seqAt || $now - $t->seqAt > $this->cfg['sequence_window']) {   // none yet, or too long ago
+            $t->seq = [];
+        }
+        $d = substr(md5($npath), 0, 16);
+        if (in_array($d, array_slice($t->seq, max(count($t->seq) - $n + 1, 0)), true)) {
+            return null;
+        }
+        if (count($t->seq) >= self::SEQ_MEMORY) {
+            array_shift($t->seq);
+        }
+        $t->seq[] = $d;
+        $t->seqAt = $now;
+        if (count($t->seq) < $n) {
+            return null;
+        }
+        $run = array_slice($t->seq, -$n);
+        if ($blocked) {
+            $this->keepRun($run, $key, $now);
+            return null;
+        }
+        $kept = $this->store->get('sq:' . md5(implode(',', $run)));
+        if (!is_array($kept) || (float) $kept[1] <= $now || $kept[0] === $key
+            || Ip::keyInNets((string) $kept[0], $this->allowed)) {
+            return null;
+        }
+        $cleared = $this->store->get("sx:{$kept[0]}");
+        if ($cleared !== null && (float) $cleared >= (float) $kept[1] - $this->cfg['sequence_window']) {
+            return null;                            // kept before it was unblocked
+        }
+        return (string) $kept[0];
+    }
+
+    /** Keep $run, from the sequence of the blocked client $key, for sequence_window. */
+    private function keepRun(array $run, string $key, float $now): void
+    {
+        $window = (float) $this->cfg['sequence_window'];
+        $this->store->set('sq:' . md5(implode(',', $run)), [$key, $now + $window], (int) ceil($window) + 60);
     }
 
     /** Block every address in $c not blocked already, until the block on $key, whose request linked it, ends. */
@@ -1553,6 +1644,9 @@ final class Shield
             unset($this->tracks[$key], $this->dirty[$key]);
             $this->store->delete("t:$key");
             $this->store->delete("k:$key");                        // its next block, if any, is a first one again
+            if ($this->cfg['sequence_window']) {                   // the runs kept for it before now link no one
+                $this->store->set("sx:$key", $this->now(), (int) ceil($this->cfg['sequence_window']) + 60);
+            }
             $this->store->lock('campaigns');
             try {
                 $id = $this->store->get("cm:$key");
@@ -1561,7 +1655,7 @@ final class Shield
                 if (is_array($c)) {
                     $c['m'] = array_values(array_filter($c['m'], static fn (string $m): bool => $m !== $key));
                     if ($c['m']) {
-                        $left = $c['l'] + $this->cfg['campaign_window'] - $this->now();
+                        $left = $c['l'] + $this->campaignLife - $this->now();
                         $this->store->set("cg:$id", $c, max(60, (int) ceil($left) + 60));
                     } else {
                         $this->store->delete("cg:$id");

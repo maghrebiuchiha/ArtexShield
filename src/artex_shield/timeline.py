@@ -16,8 +16,9 @@ clients did with what it was given.
 Campaigns are rebuilt from the log: the addresses the shield put in one
 (campaign:<id>, campaign:merged=<id>), and any two that a tripwire token
 links, given to one and presented by the other (tripwire:issued-to), or a
-callback name, made for one and reached over HTTP, HTTPS or TLS by the other.
-A DNS lookup of a callback name comes from a resolver, not the client, so it
+callback name, made for one and reached over HTTP, HTTPS or TLS by the other,
+and two where one went on with the missing paths the other, blocked, had
+asked for (sequence:continues). A DNS lookup of a callback name comes from a resolver, not the client, so it
 is shown in the history of the client the name was made for and links no one.
 The log can link clients the shield did not (campaign_window off, or a token
 older than it): a campaign only the log links is named as the shield would
@@ -233,8 +234,11 @@ class Log:
             key, issued_to = client_key(e["ip"]), _value(labels, "tripwire:issued-to=")
             if _dns(e):
                 continue
+            continues = _value(labels, "sequence:continues=")
             if issued_to:                               # the issuer first: of two seen at once, it came first
                 note(issued_to, at, at)
+            if continues:                               # so is the client whose missing paths this one went on with
+                note(continues, at, at)
             note(key, at, min(at, _time(e.get("first")) or at))
             cid = _campaign(labels)
             if cid:
@@ -249,6 +253,9 @@ class Log:
             if issued_to and e.get("action") != "refuse":   # refused: a page or a link sent it, not the client
                 self._union(issued_to, key)
                 issuer_link.append((at, issued_to))
+            if continues:
+                self._union(continues, key)
+                issuer_link.append((at, continues))
         groups: Dict[str, Set[str]] = {}
         for node in list(self._parent):
             groups.setdefault(self._find(node), set()).add(node)
@@ -284,12 +291,17 @@ class Log:
 
     def links(self, c: Campaign) -> List[Entry]:
         """What ties the campaign together, in order: each token or callback
-        name one client was given that another presented or reached."""
+        name one client was given that another presented or reached, and each
+        client that went on with the missing paths another had asked for."""
         out = []
         members = set(c.members)
         for at, e in self.events:
             labels = _labels(e)
             issued_to, key = _value(labels, "tripwire:issued-to="), client_key(e["ip"])
+            continues = _value(labels, "sequence:continues=")
+            if continues and key in members and not _dns(e):
+                out.append(Entry(at, key, f"{shown(key)} went on with the missing paths {shown(continues)} asked for",
+                                 [], e))
             if not issued_to or _dns(e) or key not in members or e.get("action") == "refuse":
                 continue
             if e.get("action") == "callback":

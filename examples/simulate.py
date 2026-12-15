@@ -97,6 +97,9 @@ TRIPWIRE_SECRET = "demo-tripwire-secret"
 # (Config(campaign_window=...)): a token made for one client and presented by
 # another links the two, and every address linked is blocked (the Linked
 # phase, which reads them back from the log as `artex-shield timeline` does).
+# So is sequence linking (Config(sequence_window=...)): an address told the
+# same missing paths, in the same order, as a blocked one is carrying on its
+# run (the Proxy switch phase). The visitors' dead links are in no one's order.
 CALLBACK_DOMAIN = "cb.example.com"
 # Cloud probes are on, and AWS talks to this site: CloudFront is in front of
 # it, SNS and Firehose post to its hooks, and its own S3-compatible store
@@ -667,6 +670,32 @@ def callbacks(shield, clock, ip="203.0.113.33"):
     return answer, events
 
 
+def proxy_switch(shield, clock, first="203.0.113.38", second="203.0.113.39"):
+    """Proxy switch - a crawler walks every page of the site and then the dead
+    links in order, one a second, until it is blocked, and keeps asking while
+    it is turned away. Its operator activates another proxy in the pool
+    (ARTEX's server/proxy_pool.go) and the task goes on from a new address.
+    Returns (the request the first was blocked at, how many it was turned
+    away from, the request the second was blocked at, its signals)."""
+    paths = PAGES + [f"/dead-{i}" for i in range(100)]
+    i = crawled = 0
+    while not crawled:
+        if send(shield, clock, first, paths[i], {"User-Agent": CHROME}, gap=1.0) == 403:
+            crawled = i + 1
+        i += 1
+    refused = 10
+    for path in paths[i:i + refused]:
+        send(shield, clock, first, path, {"User-Agent": CHROME}, gap=1.0)
+    clock.t += 300                                  # the operator notices, and switches
+    went_on = 0
+    with signals_of(shield, second) as found:
+        for n, path in enumerate(paths[crawled - 1:], 1):
+            if send(shield, clock, second, path, {"User-Agent": CHROME}, gap=1.0) == 403:
+                went_on = n
+                break
+    return crawled, refused, went_on, ", ".join(sorted(found))
+
+
 def linked(shield, clock, reader="203.0.113.35", caller="203.0.113.36", poster="203.0.113.37"):
     """Campaign: three machines of one operator, sharing what each found. A
     twentieth address reads /openapi.json and browses on, unstopped; a
@@ -1136,7 +1165,8 @@ def main():
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
-                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, event_chain=True,
+                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
+                           event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
     written = []                               # the event log, every line as written (event_chain: one chain)
@@ -1220,6 +1250,11 @@ def main():
           f"The log, read back as `artex-shield timeline` does:")
     for line in timeline:
         print("    " + line if line else "")
+    crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
+    print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
+          f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "
+          f"twenty-fourth address the task goes on where it was turned away: blocked at its request {went_on} "
+          f"({linked_by})")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

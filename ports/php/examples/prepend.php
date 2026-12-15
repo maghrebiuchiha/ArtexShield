@@ -115,6 +115,16 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
             $settings['campaign_window'] = is_numeric($env('CAMPAIGN_WINDOW')) ? (float) $env('CAMPAIGN_WINDOW') : -1.0;
         }
     }
+    // Sequence linking, off unless ARTEX_SHIELD_SEQUENCE_WINDOW is a number of seconds
+    // (3600 is reasonable): an address told ARTEX_SHIELD_SEQUENCE_LENGTH (default 6)
+    // missing paths in a row, in the same order as one blocked within that long asked
+    // for them, is carrying on its run. It is blocked, and the two are linked.
+    if ($env('SEQUENCE_WINDOW') !== '') {
+        $settings['sequence_window'] = is_numeric($env('SEQUENCE_WINDOW')) ? (float) $env('SEQUENCE_WINDOW') : -1.0;
+    }
+    if ($env('SEQUENCE_LENGTH') !== '') {
+        $settings['sequence_length'] = is_numeric($env('SEQUENCE_LENGTH')) ? (int) $env('SEQUENCE_LENGTH') : 0;
+    }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and
     // the fake config file, served here as plain text.

@@ -87,6 +87,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `client_check_points` | 20 | `decoy_surfaces` | `[]` (any of `admin`, `api`, `backup`; refused without `tripwire_secret`; see "Decoy surfaces") |
 | `callback_domain` | `""`: off (a domain name, refused without `tripwire_secret`; see "Callback names") | `campaign_window` | 0 s: off (refused below 0, and when not 0 without `tripwire_secret`; see "Campaigns") |
 | `event_chain` | false (see "Event chain"; it changes what is logged, not what is decided) | `event_chain_secret` | `""`: none (refused without `event_chain`) |
+| `sequence_window` | 0 s: off (refused below 0; see "Sequences") | `sequence_length` | 6 (from 3 to 32) |
 
 ## Who a client is
 
@@ -105,7 +106,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
 3. **Assessment label:** a User-Agent with `ARTEX-Assessment/<version>`.
    - Matching an engagement's reference, source CIDR and time window: pass, `friendly`, hit `iff:engagement=<REF>`.
    - Otherwise: hit `artex:unverified-assessment-label` (100), and go on.
-4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`.
+4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`. With `sequence_window` on, a request that is not induced (step 7's test) and whose path counts as a guess goes on in the client's sequence first (its track is made, or touched), as blocked (see "Sequences").
 5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
 6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
@@ -153,7 +154,8 @@ A request *the site's own script made*: `Sec-Fetch-Site` is `same-origin`, `Sec-
 - Each counted path beyond `slow_enum_budget` within `slow_enum_window` adds `behavior:slow-enumeration` (10).
 - A normalised path that is exactly one of `wordlist_paths` in `patterns.json` (ARTEX's API recon wordlist, less `/`, `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt`), and is not under `enum_ignore_prefixes` or with an `enum_ignore_extensions` extension, is remembered once for this client with the time it was first missing. Entries older than `wordlist_window` are forgotten first. When `wordlist_threshold` different ones are remembered, `artex:api-wordlist` (60) is added and they are all forgotten. This is independent of the enumeration count above: the same 404 can feed both. A block does not clear them. `wordlist_threshold` 0 turns it off.
 - **Method matrix**, for an answer with a `method` (upper-cased, and one of `matrix_methods`) while `method_matrix_threshold` is not 0. A client has a list of watched paths, oldest first, at most 64; each is a normalised path, when watching it began, and two sets of methods: answered and turned down. Before each look at the list, entries older than `method_matrix_window` are dropped. A 404, 405 or 501 turns the method down: it begins watching the path if it is not watched (dropping the oldest entry when 64 are held), and adds the method to its turned-down set. Any other status adds the method to the answered set of a path already watched, and does nothing otherwise. Then, for that path, *tried* is the number of methods in either set and *down* the number turned down and never answered; if tried ≥ `method_matrix_threshold` and 2 × down > tried, `behavior:method-matrix` (40) is added and the path is no longer watched. A block does not clear the list. Step 8 of deciding begins watching for a method that is not GET or HEAD, so that the methods a REST client uses are known as answered before it deletes what it made.
-- A score reaching `block_score` here blocks, as above.
+- With `sequence_window` on, a 404 to a path that counts as a guess goes on in the client's sequence (see "Sequences"), right after the decay and before the enumeration count: as blocked for a blocked client (whose answer is otherwise skipped, as above), and otherwise looked up, which may add `sequence:continues=<key>`.
+- A score reaching `block_score` here blocks, as above, and the campaign a `sequence:continues=` link made blocks its members (see "Campaigns"). Its hits go after the others, in the `block` event.
 
 **Decay:** `score × 0.5^(elapsed / half_life)`, applied to the hard and soft parts alike; a total under 0.5 becomes 0.
 
@@ -382,7 +384,7 @@ The vectors' `reply` and `openapi_callback` give them byte for byte.
 
 ## Campaigns
 
-Off while `campaign_window` is 0. A campaign is an id, when it was created, when it was last linked, and up to 64 members (track keys, in the order they joined). A key is in at most one. The campaign *for* a key is the one it is in or, failing that, the one whose id is `c-<key>`. A campaign is forgotten once `linked + campaign_window ≤ now`; look for one only after that.
+Off while `campaign_window` is 0. A campaign is an id, when it was created, when it was last linked, and up to 64 members (track keys, in the order they joined). A key is in at most one. The campaign *for* a key is the one it is in or, failing that, the one whose id is `c-<key>`. A campaign is forgotten once `linked + max(campaign_window, sequence_window) ≤ now`; look for one only after that. Sequence links (see "Sequences") make campaigns too, with or without `campaign_window`.
 
 **Linking**, in step 6, in step 8 after the score, and in step 4's decoy-surface form (with the check that the client was not blocked meanwhile). Nothing else links: not step 4 without a surface, nor an induced request, nor a relayed token (step 7). A request links when it presents a tripwire token (the one step 5 found) whose client is not this client's track key, that was issued no more than `campaign_window` before now, and whose client is not allowlisted. An IPv6 /64 key is allowlisted when it overlaps any IPv6 network in `allow_cidrs`. Then, with *theirs* the campaign for the token's client and *mine* the campaign for this client:
 - Neither: a new one, `c-<the token's client>`, created now.
@@ -394,6 +396,18 @@ Off while `campaign_window` is 0. A campaign is an id, when it was created, when
 **Blocking**, after the request is decided. *Until* is the latest end of the blocks covering this client (its key and, for IPv6, the wider prefixes). If it is after now, every member but this client that is not allowlisted and not blocked is blocked until *until*. That adds to no one's strikes. Each such block is counted, and logged as a `block` event for the member, score `block_score`, hits `campaign:<id>` and `campaign:linked-by=<this client's key>`, method and path `-`, `ua` empty and `ref` `-`.
 
 `unblock` takes the client out of its campaign. A campaign left with no members is forgotten.
+
+## Sequences
+
+Off while `sequence_window` is 0. ARTEX's operator moves its agents to another exit address by activating another proxy in its pool (`server/proxy_pool.go`), and a task blocked on one address goes on from the next. A client's *sequence* is a list of up to 32 normalised paths, oldest first, and the time the last was added, kept on its score track. A path *counts as a guess* as for enumeration: not under `enum_ignore_prefixes`, and its extension not in `enum_ignore_extensions`. A *run* is `sequence_length` paths in a row in a sequence.
+
+**Adding** a path, as blocked or not (step 4 and "After the app answers" say when): if the sequence was never added to, or its last was added more than `sequence_window` before now, it is emptied first. A path that is one of the last `sequence_length − 1` in it is not added, and nothing else happens; so no run holds a path twice. Otherwise it goes at the end (the oldest dropped when 32 are held), the time is now, and, once there are `sequence_length` or more, the run it ends is:
+- as blocked: *kept*, for this client, until now + `sequence_window`;
+- otherwise: looked up. A run kept for another client until after now, whose client is not allowlisted, links: `sequence:continues=<that client's key>` (`block_score` points, hard) is added, and this client is linked into one campaign with that one, as a token's client is (see "Campaigns": that client in place of the token's, `c-<that client>` for a new one).
+
+**Blocking** a client (any block that counts a strike) keeps every run in its sequence, if its last was added no more than `sequence_window` before now. A run is kept for one client at a time: keeping it again replaces the client and the time. `unblock` forgets the runs kept for the client. A port may forget the earliest kept runs once there are more than `max_tracks`.
+
+Only paths a client was told do not exist (or, while blocked in enforce mode, asked for) are in sequences, so pages the site serves link no one, however many visitors browse them in whatever order.
 
 **Events.** Every event about a client whose score track is held carries `first`, the time of the track's first request, and one for a request that presented a tripwire token carries `issued`, when the token was issued. Both are written as the event's `ts` is (UTC, whole seconds, `+00:00`). `unidentified` events and the `block` events of IPv6 widening carry neither. Events are not in the vectors; the ports' tests check one case each: X loads `/login` at `t0`, Y loads `/` at `t0 + 40` and presents a `form` token made for X at `t0 + 5` at `t0 + 60`, which gives a `block` for Y with `first` `t0 + 40` and `issued` `t0 + 5`, then a `block` for X with `first` `t0` and no `issued`.
 

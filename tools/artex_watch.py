@@ -315,6 +315,12 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     pool = _read(root, PROXY_POOL)
     put("egress.proxy_pool", PROXY_POOL, True if pool and re.search(r"\bproxy pool\b", pool, re.I) else None,
         "the proxy pool")
+    # The operator switches the pool's exit address by hand, and the agents are rebuilt to go on through the new
+    # one: an address told the same missing paths a blocked one asked for is carrying on its run (sequence_window).
+    activate = _go_func(pool or "", "func (s *Server) proxyPoolActivate(") or ""
+    put("egress.proxy_pool_switch", PROXY_POOL,
+        True if "ActivateProxyPoolEntry(" in activate and "rebuildAgentsForProxy()" in activate else None,
+        "func (s *Server) proxyPoolActivate: ActivateProxyPoolEntry, then rebuildAgentsForProxy")
     # Headers the capture proxy's rewrite rules may not set. Any other, Sec-Fetch-* included, can be set on every
     # request, which the induced budget answers.
     doc = _read(root, REWRITE_DOC) or ""

@@ -42,6 +42,8 @@ final class Plugin
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
         'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
                                         // the two for a day, and every address linked is blocked
+        'sequences' => false,           // an address told the same missing paths, in the same order, as one blocked
+                                        // within the hour is carrying on its run: blocked, and the two linked
         'event_chain' => false,         // each event line carries the hash of the one before (artex-shield verify-log)
         'client_check' => false,
         'trusted_proxies' => [],
@@ -138,6 +140,9 @@ final class Plugin
             }
             if (($s['tripwire'] || $s['decoy_surfaces']) && $s['campaigns']) {
                 $options['campaign_window'] = 86400.0;
+            }
+            if ($s['sequences']) {
+                $options['sequence_window'] = 3600.0;
             }
             if ($s['client_check']) {
                 $options['client_check'] = true;

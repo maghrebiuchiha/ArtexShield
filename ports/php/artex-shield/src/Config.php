@@ -148,6 +148,21 @@ final class Config
         // linked, nor is a request a page induced. Needs tripwire_secret; 86400
         // is a reasonable setting.
         'campaign_window' => 0.0,
+        // Sequence linking, off unless set: a number of seconds. Each client's
+        // sequence is the paths it was told do not exist, in order (those the
+        // enumeration sensor counts), and, while it is blocked in enforce mode,
+        // those it asks for. When an address is blocked, the runs of
+        // sequence_length paths in a row in its sequence are kept for this long,
+        // and so is each run its sequence ends with as it goes on while blocked.
+        // Another address told that sequence_length paths, one after another, do
+        // not exist, in the same order as one kept, is carrying on where the
+        // blocked one left off: it is blocked (sequence:continues=<the other>),
+        // and both join one campaign. Pages the site serves are never in anyone's
+        // sequence, so visitors browsing the same pages, in whatever order, are
+        // never linked. 3600 is a reasonable setting. Needs no tripwire_secret.
+        'sequence_window' => 0.0,
+        // How many missing paths in a row must match, from 3 to 32: more is stricter.
+        'sequence_length' => 6,
         // A tamper-evident event log, off unless set: each event also carries
         // chain (16 hex digits), seq (its place in it) and prev (the SHA-256 of
         // the event line before it, all zeros for the first), so changing,
@@ -167,11 +182,11 @@ final class Config
         'enum_window', 'rate_window', 'cadence_min_mean', 'cadence_max_mean', 'cadence_max_cv', 'slow_enum_window',
         'slow_enum_points', 'wordlist_window', 'method_matrix_window',
         'param_guess_window', 'opening_probe_window', 'client_check_grace', 'client_check_ttl', 'client_check_points',
-        'strike_memory', 'git_dumper_window', 'campaign_window', 'induced_window'];
+        'strike_memory', 'git_dumper_window', 'campaign_window', 'induced_window', 'sequence_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
         'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory', 'induced_budget',
-        'script_rate_limit', 'event_budget'];
+        'script_rate_limit', 'event_budget', 'sequence_length'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -222,6 +237,12 @@ final class Config
         }
         if (!($c['campaign_window'] >= 0)) {
             throw new \InvalidArgumentException('campaign_window must be 0 (off) or positive');
+        }
+        if (!($c['sequence_window'] >= 0)) {
+            throw new \InvalidArgumentException('sequence_window must be 0 (off) or positive');
+        }
+        if ($c['sequence_length'] < 3 || $c['sequence_length'] > 32) {
+            throw new \InvalidArgumentException('sequence_length must be from 3 to 32');
         }
         if (!($c['strike_memory'] >= 0)) {
             throw new \InvalidArgumentException('strike_memory must be 0 or more');

@@ -292,6 +292,191 @@ class Campaigns(unittest.TestCase):
         self.assertEqual([(e["action"], e["ip"]) for e in events[-2:]], [("decoy", Y), ("block", X)])
 
 
+class Sequences(unittest.TestCase):
+    """Sequence linking (sequence_window): ARTEX's operator moves its agents to
+    another exit address by activating another proxy in the pool
+    (server/proxy_pool.go), and a task blocked on one address goes on from the
+    next. An address told the same missing paths, one after another in the
+    same order, as a blocked one is carrying on its run."""
+    PAGES = ["/", "/pricing", "/blog", "/blog/launch", "/docs", "/docs/start", "/about", "/contact", "/careers"]
+
+    def setUp(self):
+        self.c = Clock()
+
+    def shield(self, **kw):
+        kw.setdefault("mode", "enforce")
+        kw.setdefault("sequence_window", 3600.0)
+        self.events = []
+        kw.setdefault("on_event", self.events.append)
+        return Shield(Config(**kw), clock=self.c)
+
+    def get(self, s, ip, path, status=404, headers=BROWSER):
+        """`ip` asks for `path`; unless the shield stops it, the site answers `status`."""
+        self.c.t += 5
+        d = s.check(ip, "GET", path, "", headers)
+        if not d.stop:
+            s.observe(ip, path, status, d.induced, "text/html", d.method)
+        return d
+
+    def scanner(self, s, ip=X, misses=8, refused=6, start=0):
+        """`ip` is told `misses` paths do not exist, is blocked, and goes on to
+        ask for `refused` more while blocked."""
+        for i in range(start, start + misses):
+            self.get(s, ip, f"/old/w{i}")
+        self.c.t += 5
+        self.assertEqual(s.check(ip, "GET", "/", "", SQLMAP).action, "block")
+        for i in range(start + misses, start + misses + refused):
+            self.get(s, ip, f"/old/w{i}")
+
+    def test_off_by_default(self):
+        self.assertEqual((Config().sequence_window, Config().sequence_length), (0.0, 6))
+        s = self.shield(sequence_window=0.0)
+        self.scanner(s)
+        for i in range(14):
+            self.assertEqual(self.get(s, Y, f"/old/w{i}").action, "pass")
+        self.assertEqual(set(s.blocklist()), {X})
+
+    def test_settings(self):
+        for kw in ({"sequence_window": -1}, {"sequence_length": 2}, {"sequence_length": 33}):
+            with self.assertRaises(ValueError):
+                Config(**kw)
+        Config(sequence_window=60, sequence_length=3)           # needs no tripwire_secret
+        Config(sequence_window=60, sequence_length=32)
+
+    def test_an_address_starting_the_run_again_is_blocked_and_linked(self):
+        s = self.shield()
+        self.scanner(s)
+        for i in range(5):
+            self.assertEqual(self.get(s, Y, f"/old/w{i}").action, "pass")
+        self.get(s, Y, "/old/w5")                               # the sixth in a row
+        self.assertEqual(set(s.blocklist()), {X, Y})
+        self.assertEqual(self.events[-1]["ip"], Y)
+        self.assertEqual(self.events[-1]["hits"], [f"sequence:continues={X}", f"campaign:c-{X}"])
+        self.assertEqual(self.get(s, Y, "/old/w6").hits, ["blocklist"])
+
+    def test_an_address_going_on_from_where_the_blocked_one_was_turned_away_is_linked(self):
+        s = self.shield()
+        self.scanner(s)                                         # turned away from /old/w8 to /old/w13
+        for i in range(8, 13):
+            self.assertEqual(self.get(s, Y, f"/old/w{i}").action, "pass")
+        self.get(s, Y, "/old/w13")
+        self.assertEqual(set(s.blocklist()), {X, Y})
+
+    def test_and_the_next_address_after_that_joins_the_same_campaign(self):
+        s = self.shield()
+        self.scanner(s)
+        for i in range(8, 20):                                  # Y goes on past X's run, and is blocked
+            self.get(s, Y, f"/old/w{i}")
+        for i in range(14, 20):                                 # Z goes on from Y's
+            self.get(s, Z, f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {X, Y, Z})
+        self.assertEqual(self.events[-1]["hits"], [f"sequence:continues={Y}", f"campaign:c-{X}"])
+
+    def test_fewer_in_a_row_another_order_or_a_gap_links_no_one(self):
+        s = self.shield()
+        self.scanner(s)
+        for i in range(5):                                      # five, then a path X never asked for
+            self.get(s, Y, f"/old/w{i}")
+        self.get(s, Y, "/old/elsewhere")
+        for i in (7, 6, 9, 8, 11, 10, 13, 12):                  # every one of X's, in another order
+            self.get(s, Z, f"/old/w{i}")
+        a = "192.0.2.90"
+        for i in range(0, 14, 2):                               # every other one
+            self.get(s, a, f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {X})
+
+    def test_sequence_length_sets_how_many_in_a_row(self):
+        s = self.shield(sequence_length=10)
+        self.scanner(s)
+        for i in range(9):
+            self.get(s, Y, f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {X})
+        self.get(s, Y, "/old/w9")
+        self.assertEqual(set(s.blocklist()), {X, Y})
+
+    def test_visitors_browsing_the_same_pages_in_the_same_order_are_never_linked(self):
+        s = self.shield(sequence_length=3)
+        for page in self.PAGES:                                 # the scanner crawls the site first,
+            self.get(s, X, page, 200)
+        self.scanner(s, misses=4, refused=0)
+        for page in self.PAGES * 2:                             # and goes on crawling it while blocked
+            self.get(s, X, page)
+        for n in range(12):
+            ip = f"198.51.100.{n + 1}"
+            for page in self.PAGES:                             # the same pages, in the same order
+                self.assertEqual(self.get(s, ip, page, 200).action, "pass")
+            self.get(s, ip, "/favicon.ico")                     # missing, but no guess
+            self.get(s, ip, "/img/hero.png")
+            for _ in range(3):                                  # the same dead link, again and again
+                self.assertEqual(self.get(s, ip, "/blog/old-post").action, "pass")
+        self.assertEqual(set(s.blocklist()), {X})
+
+    def test_a_run_is_kept_for_sequence_window(self):
+        s = self.shield(sequence_window=600.0)
+        self.scanner(s)
+        self.c.t += 600
+        for i in range(8, 14):
+            self.get(s, Y, f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {X})
+
+    def test_a_sequence_goes_on_only_within_sequence_window(self):
+        s = self.shield(sequence_window=600.0)
+        self.scanner(s, misses=0, refused=8)
+        for i in range(3):
+            self.get(s, Y, f"/old/w{i}")
+        self.c.t += 700                                         # Y's three are too old to go on from,
+        for i in range(3, 6):
+            self.get(s, Y, f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {X})
+        self.scanner(s, ip=Z, misses=0, refused=8, start=100)   # and a run kept now can still link Y
+        for i in range(100, 106):
+            self.get(s, Y, f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {X, Y, Z})
+
+    def test_unblocking_an_address_forgets_its_runs(self):
+        s = self.shield()
+        self.scanner(s)
+        self.assertTrue(s.unblock(X))
+        for i in range(8, 14):
+            self.get(s, Y, f"/old/w{i}")
+        self.assertEqual(s.blocklist(), {})
+
+    def test_requests_a_page_induced_are_in_no_ones_sequence(self):
+        s = self.shield()
+        self.scanner(s)
+        img = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"})
+        for i in range(8, 14):
+            self.assertTrue(self.get(s, Y, f"/old/w{i}", headers=img).induced)
+        self.assertEqual(set(s.blocklist()), {X})
+
+    def test_monitor_mode_records_the_block_and_the_link(self):
+        s = self.shield(mode="monitor")
+        self.scanner(s)                                         # monitor: X is told /old/w8 to /old/w13 are missing
+        for i in range(8, 14):
+            self.assertFalse(self.get(s, Y, f"/old/w{i}").stop)
+        self.assertEqual(set(s.blocklist()), {X, Y})
+        self.assertEqual((self.events[-1]["ip"], self.events[-1]["enforced"]), (Y, False))
+
+    def test_ipv6_clients_are_linked_by_their_64(self):
+        s = self.shield()
+        self.scanner(s, ip="2001:db8:5:6::1")
+        for i in range(8, 14):
+            self.get(s, "2001:db8:7:7::9", f"/old/w{i}")
+        self.assertEqual(set(s.blocklist()), {"2001:db8:5:6::/64", "2001:db8:7:7::/64"})
+
+    def test_the_timeline_links_them_too(self):
+        from artex_shield.timeline import Log
+        s = self.shield()
+        self.scanner(s)
+        for i in range(8, 14):
+            self.get(s, Y, f"/old/w{i}")
+        log = Log()
+        log.read(json.dumps(e) for e in self.events)
+        self.assertEqual({c: v.members for c, v in log.campaigns().items()}, {f"c-{X}": [X, Y]})
+        (link,) = log.links(log.campaign(f"c-{X}"))
+        self.assertEqual(link.what, f"{Y} went on with the missing paths {X} asked for")
+
+
 class Events(unittest.TestCase):
     def test_each_event_says_when_the_client_was_first_seen_and_when_its_token_was_given(self):
         s, c, events = shield()

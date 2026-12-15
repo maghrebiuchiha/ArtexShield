@@ -1,5 +1,5 @@
 {
-  "artex_commit": "f2723d43a27d422cf73dfbbd9941fa08025d8bd3",
+  "artex_commit": "62841c20955b1461e69fc60daa6ef7c24706d52d",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -26,6 +26,10 @@
       ]
     },
     "egress.proxy_pool": {
+      "file": "server/proxy_pool.go",
+      "value": true
+    },
+    "egress.proxy_pool_switch": {
       "file": "server/proxy_pool.go",
       "value": true
     },
@@ -271,7 +275,7 @@
     },
     "probe.fingerprint_source": {
       "file": "server/target_fingerprint.go",
-      "value": "sha256:59feff12a66fdaf6"
+      "value": "sha256:210f53ac995b69ab"
     },
     "probe.fingerprint_timeouts": {
       "file": "server/target_fingerprint.go",
@@ -369,6 +373,7 @@
     "tools.pip_locks": {
       "file": "Dockerfile",
       "value": [
+        "requirements-bbot-meteorjson.lock",
         "requirements-bbot.lock"
       ]
     },
