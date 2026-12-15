@@ -48,6 +48,8 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 #                                   # point it at `artex-shield callbacks serve`; needs tripwire_secret
 # campaign_window = 86400           # a tripwire token given to one address and sent from another within this
 #                                   # many seconds links them, and every address linked is blocked; needs tripwire_secret
+# archive_paths = ["/legacy/admin-f9547be237/login"]   # pages a web archive captured and the site took down;
+#                                   # a request for one blocks (`artex-shield archive-tripwire` makes one)
 # sequence_window = 3600            # an address told sequence_length (6) missing paths in a row, in the order one
 # sequence_length = 6               # blocked within this many seconds asked for them, is blocked and linked to it
 # event_chain = true               # each event line carries the hash of the one before it: `artex-shield verify-log`

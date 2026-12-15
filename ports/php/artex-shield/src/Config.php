@@ -24,6 +24,11 @@ final class Config
         'engagements' => [],
         'canary_paths' => [],
         'debug_build_paths' => [],
+        // Archive-only tripwires, off unless listed: paths a web archive captured
+        // and your site no longer has or links to. Only someone reading the
+        // archive's list of your URLs knows them, so a request for one is a hard
+        // signal (decoy:archive-url, 100).
+        'archive_paths' => [],
         'enum_404_threshold' => 15,
         'enum_window' => 60.0,
         'rate_limit' => 240,
@@ -343,13 +348,14 @@ final class Config
         if (!($c['soft_cap'] >= 0 && $c['soft_cap'] < $c['throttle_score'])) {
             throw new \InvalidArgumentException('need 0 <= soft_cap < throttle_score');
         }
-        foreach (['trusted_proxies', 'allow_cidrs', 'canary_paths', 'debug_build_paths', 'tls_denylist',
+        foreach (['trusted_proxies', 'allow_cidrs', 'canary_paths', 'debug_build_paths', 'archive_paths', 'tls_denylist',
                      'enum_ignore_extensions'] as $name) {
             if (is_string($c[$name])) {
                 throw new \InvalidArgumentException("$name must be a list, not one string");
             }
             $c[$name] = array_values((array) $c[$name]);
         }
+        Util::prefixes($c['archive_paths'], 'archive_paths');      // checked as paths; matched as they are
         $c['engagements'] = array_map(static function ($e): array {
             if (!is_array($e) || !isset($e['reference'], $e['cidrs'], $e['start'], $e['end'])) {
                 throw new \InvalidArgumentException('an engagement needs reference, cidrs, start and end');

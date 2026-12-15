@@ -121,6 +121,10 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.canary_paths) do
         self.canaries[util.norm_path(tostring(p))] = true
     end
+    self.archive = {}
+    for _, p in ipairs(cfg.archive_paths) do
+        self.archive[util.norm_path(tostring(p))] = true
+    end
     self.builds = {}
     for _, p in ipairs(cfg.debug_build_paths) do
         self.builds[util.norm_path(tostring(p))] = true
@@ -1089,6 +1093,10 @@ local function scan(self, method, npath, query, h, order, ua)
         hits[#hits + 1] = {"decoy:canary-path", 100, false}
     elseif search(sig.sensitive_paths, npath) then
         hits[#hits + 1] = {"decoy:sensitive-file-probe", 60, false}
+    end
+    -- Known only from a web archive's list of the site's URLs.
+    if self.archive[npath] then
+        hits[#hits + 1] = {"decoy:archive-url", 100, false}
     end
     if self.builds[npath] then                 -- worth a block on its own, whatever block_score is
         hits[#hits + 1] = {"decoy:debug-build", max(100, cfg.block_score), false}

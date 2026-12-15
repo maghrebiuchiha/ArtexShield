@@ -379,6 +379,17 @@ check('campaigns: off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is set; on, a token fr
     truthy(str_contains((string) @file_get_contents($errors), 'campaign_window must be 0 (off) or positive'), 'and says why');
 });
 
+check('archive paths: off unless ARTEX_SHIELD_ARCHIVE_PATHS lists them; listed, a request for one blocks', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    [$port] = server('archive-off', $env, true);
+    same(404, http($port, 'GET', '/missing/legacy-0123456789/login', from('203.0.113.185'))[0], 'off: a missing page');
+    [$port, , $errors] = server('archive-on', $env + ['ARCHIVE_PATHS' => '/missing/legacy-0123456789/login'], true);
+    same(403, http($port, 'GET', '/missing/legacy-0123456789/login', from('203.0.113.186'))[0]);
+    same(403, http($port, 'GET', '/', from('203.0.113.186'))[0], 'and the address stays blocked');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"decoy:archive-url"'), 'named in the log');
+});
+
 check('sequences: off unless ARTEX_SHIELD_SEQUENCE_WINDOW is set; on, going on with a blocked address\'s misses blocks', function () {
     $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     $run = static function (int $port, string $first, string $next): array {

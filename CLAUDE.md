@@ -6,7 +6,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 ## Layout
 - `src/artex_shield/core.py` - Config, Shield: per-client scoring, sensors, throttle/block logic
 - `src/artex_shield/signatures.py` - User-Agent, path and payload patterns
-- `src/artex_shield/decoys.py` - canary paths, credential honeytokens, lure credentials (one set per place planted,
+- `src/artex_shield/decoys.py` - canary paths, archive paths (an archive-only tripwire: a page a web archive captured
+  and the site took down), credential honeytokens, lure credentials (one set per place planted,
   `lure:<place>` in the event), a decoy debug build, the inert decoy `.git/` (plain text, stored zlib; its lures are
   git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
   hidden field and the fake openapi.json that carry them, the decoy surfaces (a fake console at /admin, API at
@@ -19,8 +20,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   back from the event logs; `src/artex_shield/chain.py` - the tamper-evident event log (`event_chain`: `chain`, `seq`,
   `prev`, SHA-256 or HMAC of the line before); `src/artex_shield/evidence.py` - verify-log and the evidence bundle;
   `src/artex_shield/report.py` - abuse-report drafts from RDAP lookups (registries only, sends nothing);
-  `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read`, `timeline`, `verify-log`, `evidence` and
-  `report` commands
+  `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read`, `timeline`, `verify-log`, `evidence`,
+  `report` and `archive-tripwire` commands
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
   `examples/wordpress/` (compose file and CI smoke test), `examples/proxy.toml`

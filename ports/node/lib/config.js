@@ -22,6 +22,11 @@ const DEFAULTS = {
   engagements: [],
   canaryPaths: [],
   debugBuildPaths: [],
+  // Archive-only tripwires, off unless listed: paths a web archive captured
+  // and your site no longer has or links to. Only someone reading the
+  // archive's list of your URLs knows them, so a request for one is a hard
+  // signal (decoy:archive-url, 100).
+  archivePaths: [],
   enum404Threshold: 15,
   enumWindow: 60,
   rateLimit: 240,
@@ -228,6 +233,7 @@ function makeConfig(options = {}) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");
+  prefixes(list(c.archivePaths, "archivePaths"), "archivePaths");      // checked as paths; matched as they are
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
   c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
   c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");

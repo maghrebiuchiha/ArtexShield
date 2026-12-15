@@ -8477,6 +8477,36 @@
  "config_errors": [
   {
    "config": {
+    "archive_paths": "/legacy/admin-f9547be237/login"
+   },
+   "error": "archive_paths must be a list, not one string"
+  },
+  {
+   "config": {
+    "archive_paths": [
+     "legacy/admin"
+    ]
+   },
+   "error": "archive_paths: 'legacy/admin' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
+    "archive_paths": [
+     "/"
+    ]
+   },
+   "error": "archive_paths: '/' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
+    "archive_paths": [
+     ""
+    ]
+   },
+   "error": "archive_paths: '' must start with '/' and name a path below it"
+  },
+  {
+   "config": {
     "wordlist_threshold": -1
    },
    "error": "wordlist_threshold must be at least 0"
@@ -9214,6 +9244,482 @@
   }
  ],
  "cases": [
+  {
+   "id": "ArchiveTripwire/test_a_page_that_makes_browsers_fetch_it_gets_the_request_refused_not_the_visitor_blocked#1",
+   "config": {
+    "mode": "enforce",
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Sec-Fetch-Site": "cross-site",
+       "Sec-Fetch-Mode": "no-cors",
+       "Sec-Fetch-Dest": "image"
+      }
+     },
+     "expect": {
+      "action": "refuse",
+      "hits": [
+       "decoy:archive-url"
+      ],
+      "score": 0
+     }
+    },
+    {
+     "at": 1,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_a_request_for_it_blocks_at_once#1",
+   "config": {
+    "mode": "enforce",
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:archive-url"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_a_request_for_it_blocks_at_once#2",
+   "config": {
+    "mode": "enforce",
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "HEAD",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:archive-url"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_a_request_for_it_blocks_at_once#3",
+   "config": {
+    "mode": "enforce",
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "POST",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:archive-url"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 60,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_an_allowlisted_address_or_an_exempt_path_is_not_scored#1",
+   "config": {
+    "mode": "enforce",
+    "allow_cidrs": [
+     "203.0.113.0/24"
+    ],
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_an_allowlisted_address_or_an_exempt_path_is_not_scored#2",
+   "config": {
+    "mode": "enforce",
+    "exempt_paths": [
+     "/legacy/admin-f9547be237"
+    ],
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_monitor_mode_decides_but_lets_it_through#1",
+   "config": {
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:archive-url"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_off_by_default#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_the_path_is_matched_as_the_shield_reads_paths#1",
+   "config": {
+    "mode": "enforce",
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "//legacy/admin%2Df9547be237/login",
+      "query": "from=wayback",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "decoy:archive-url"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "ArchiveTripwire/test_the_path_is_matched_as_the_shield_reads_paths#2",
+   "config": {
+    "mode": "enforce",
+    "archive_paths": [
+     "/legacy/admin-f9547be237/login"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/loginx",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.230",
+      "method": "GET",
+      "path": "/legacy/admin-f9547be237/login/more",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
   {
    "id": "ArtexWordlist/test_a_wordlist_run_at_artex_pace_is_blocked#1",
    "config": {

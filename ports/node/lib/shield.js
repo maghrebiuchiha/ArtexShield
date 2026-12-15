@@ -195,6 +195,7 @@ class Shield {
     this.cloudSkip = this.cfg.cloudIgnorePrefixes;
     this.cloudHosts = this.cfg.cloudIgnoreHosts;
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
+    this.archive = new Set(this.cfg.archivePaths.map(normPath));
     // Honeytokens in the order they are looked for: lure values first, by code
     // point (UTF-8 byte order), so a request with two names the same place in
     // every port; then the rest as given.
@@ -930,6 +931,8 @@ class Shield {
     const hits = [];
     if (this.canaries.has(npath)) hits.push(["decoy:canary-path", 100, false]);
     else if (S.SENSITIVE_PATHS.test(npath)) hits.push(["decoy:sensitive-file-probe", 60, false]);
+    // Known only from a web archive's list of the site's URLs.
+    if (this.archive.has(npath)) hits.push(["decoy:archive-url", 100, false]);
     // worth a block on its own, whatever blockScore is
     if (this.builds.has(npath)) hits.push(["decoy:debug-build", Math.max(100, cfg.blockScore), false]);
 

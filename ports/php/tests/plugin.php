@@ -405,6 +405,15 @@ check('campaigns: off unless turned on with the tripwire; on, a token sent back 
     same(403, http('GET', '/', $reader)[0], 'on: that address is blocked too');
 });
 
+check('archive paths: off unless listed; listed, a request for one blocks the address', function () {
+    $from = BROWSER + ['X-Forwarded-For' => '203.0.113.175'];
+    site(['mode' => 'enforce', 'trusted_proxies' => ['127.0.0.1/32']]);
+    same(404, http('GET', '/legacy/admin-0123456789/login', $from)[0], 'off: an ordinary missing page');
+    site(['mode' => 'enforce', 'archive_paths' => ['/legacy/admin-0123456789/login'], 'trusted_proxies' => ['127.0.0.1/32']]);
+    same(403, http('GET', '/legacy/admin-0123456789/login', $from)[0]);
+    same(403, http('GET', '/', $from)[0], 'and the address stays blocked');
+});
+
 check('sequences: off unless turned on; on, an address going on with a blocked one\'s missing paths is blocked', function () {
     $first = BROWSER + ['X-Forwarded-For' => '203.0.113.171'];
     $next = BROWSER + ['X-Forwarded-For' => '198.51.100.172'];
@@ -471,7 +480,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
-        'event_chain' => '1']);
+        'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -482,6 +491,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);
+    same(['/legacy/admin-0123456789/login', '/old/staff/'], $out['archive_paths']);     // kept as given
     same([true, false, false, false, false, false, true, true, true, true, true, true], [$out['decoys'],
         $out['honeytokens'], $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'],
         $out['tripwire'], $out['cloud'], $out['decoy_surfaces'], $out['campaigns'], $out['sequences'],

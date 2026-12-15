@@ -15,6 +15,9 @@
 --                                   listing of /backup/, /debug/ or /static/models/, a hard signal
 --   ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES  where the site really serves such files, paths separated by commas
 --                                   or spaces: its 404s there never count
+--   ARTEX_SHIELD_ARCHIVE_PATHS      paths a web archive captured and the site no longer has or links to,
+--                                   separated by commas or spaces (artex-shield archive-tripwire makes one
+--                                   and says how): a request for one is a hard signal. Unset: off
 --   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
 --                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
 --                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
@@ -80,6 +83,7 @@ function _M.from_env()
         git_decoy_secret = set("ARTEX_SHIELD_GIT_DECOY_SECRET"),
         artifact_probes = on("ARTEX_SHIELD_ARTIFACT_PROBES"),
         artifact_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES")),
+        archive_paths = list(os.getenv("ARTEX_SHIELD_ARCHIVE_PATHS")),
         cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
         cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),

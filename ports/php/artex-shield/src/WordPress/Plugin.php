@@ -38,6 +38,7 @@ final class Plugin
         'cloud_ignore_hosts' => [],     // host names that do, with the names under them (the site's own are added)
         'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
         'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
+        'archive_paths' => [],          // paths only a web archive still lists (artex-shield archive-tripwire): hard
         'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
         'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
@@ -108,6 +109,7 @@ final class Plugin
             'git_dumper_window' => $s['git_dumper'] ? 3600.0 : 0.0,
             'artifact_probes' => (bool) $s['artifacts'],
             'artifact_ignore_prefixes' => array_values((array) $s['artifact_ignore_prefixes']),
+            'archive_paths' => array_values((array) ($s['archive_paths'] ?? [])),
             'cloud_probes' => (bool) $s['cloud'],
             'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
             'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),

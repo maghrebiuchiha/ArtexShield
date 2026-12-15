@@ -86,6 +86,13 @@ final class Admin
                 add_settings_error(Plugin::OPTION, $field, esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
             }
         }
+        try {                                       // checked as paths, kept as given: they are matched exactly
+            $lines = self::lines($in['archive_paths'] ?? '');
+            Util::prefixes($lines, 'Archive paths');
+            $out['archive_paths'] = $lines;
+        } catch (\InvalidArgumentException $e) {
+            add_settings_error(Plugin::OPTION, 'archive_paths', esc_html($e->getMessage() . '. ' . __('Not changed.', 'artex-shield')));
+        }
         try {
             $out['cloud_ignore_hosts'] = Util::hosts(self::lines($in['cloud_ignore_hosts'] ?? ''), 'Host names that take AWS requests');
         } catch (\InvalidArgumentException $e) {
@@ -197,6 +204,7 @@ final class Admin
         $area('artifact_ignore_prefixes', __('Paths that serve such files', 'artex-shield'), __('Where your site really serves pickles, joblib bundles, compiled modules or those listings, one per line, such as /static/models: a "not found" there never counts.', 'artex-shield'));
         $area('cloud_ignore_prefixes', __('Paths that take AWS requests', 'artex-shield'), __('With cloud credentials on: where your site really takes requests signed for AWS or carrying X-Amz-* headers, one per line, such as /storage. They never count there.', 'artex-shield'));
         $area('cloud_ignore_hosts', __('Host names that take AWS requests', 'artex-shield'), __('With cloud credentials on: host names, with the names under them, that really serve such requests, one per line, such as s3.example.com.', 'artex-shield'));
+        $area('archive_paths', __('Archive paths', 'artex-shield'), __('Paths a web archive captured and your site no longer has or links to, one per line (artex-shield archive-tripwire makes one and says how to get it archived). Only someone reading the archive\'s list of your URLs knows them, so a request for one blocks the address at once. Add a path only once the archive lists it and the page is gone.', 'artex-shield'));
         $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
         echo '<tr><th scope="row"><label for="artex-callback-domain">' . esc_html__('Callback domain', 'artex-shield') . '</label></th><td>'
             . '<input type="text" class="regular-text code" id="artex-callback-domain" name="' . esc_attr($name) . '[callback_domain]" value="' . esc_attr((string) $s['callback_domain']) . '">'

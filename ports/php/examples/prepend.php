@@ -48,6 +48,10 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // serves such files, list it in ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES.
         'artifact_probes' => $on('ARTIFACT_PROBES'),
         'artifact_ignore_prefixes' => $list('ARTIFACT_IGNORE_PREFIXES'),     // e.g. /static/models
+        // Archive-only tripwires, off unless ARTEX_SHIELD_ARCHIVE_PATHS lists paths that a
+        // web archive captured and the site no longer has or links to (artex-shield
+        // archive-tripwire makes one and says how): a request for one is a hard signal.
+        'archive_paths' => $list('ARCHIVE_PATHS'),
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard

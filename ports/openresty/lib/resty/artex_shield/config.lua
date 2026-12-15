@@ -29,6 +29,11 @@ local DEFAULTS = {
     engagements = list(),
     canary_paths = list(),
     debug_build_paths = list(),
+    -- Archive-only tripwires, off unless listed: paths a web archive captured
+    -- and your site no longer has or links to. Only someone reading the
+    -- archive's list of your URLs knows them, so a request for one is a hard
+    -- signal (decoy:archive-url, 100).
+    archive_paths = list(),
     enum_404_threshold = 15,
     enum_window = 60,
     rate_limit = 240,
@@ -490,10 +495,11 @@ function _M.make(options)
     if not (c.soft_cap >= 0 and c.soft_cap < c.throttle_score) then
         fail("need 0 <= soft_cap < throttle_score")
     end
-    for _, name in ipairs({"trusted_proxies", "allow_cidrs", "canary_paths", "debug_build_paths", "tls_denylist",
-                           "enum_ignore_extensions"}) do
+    for _, name in ipairs({"trusted_proxies", "allow_cidrs", "canary_paths", "debug_build_paths", "archive_paths",
+                           "tls_denylist", "enum_ignore_extensions"}) do
         check_list(c, name)
     end
+    prefixes(c.archive_paths, "archive_paths")       -- checked as paths; matched as they are
     for _, name in ipairs({"trusted_proxies", "allow_cidrs"}) do
         local _, err = ip.networks(c[name])
         if err then

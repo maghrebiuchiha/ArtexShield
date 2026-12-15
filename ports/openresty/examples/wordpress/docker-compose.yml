@@ -51,6 +51,7 @@ services:
       # Off unless set; `artex-shield timeline` reads the campaigns back from the log.
       ARTEX_SHIELD_CAMPAIGN_WINDOW: ${ARTEX_SHIELD_CAMPAIGN_WINDOW:-}
       ARTEX_SHIELD_SEQUENCE_WINDOW: ${ARTEX_SHIELD_SEQUENCE_WINDOW:-}
+      ARTEX_SHIELD_ARCHIVE_PATHS: ${ARTEX_SHIELD_ARCHIVE_PATHS:-}
       ARTEX_SHIELD_SEQUENCE_LENGTH: ${ARTEX_SHIELD_SEQUENCE_LENGTH:-}
       # A tamper-evident log: 1, and each event line carries the hash of the one before it in its worker's
       # chain; `artex-shield verify-log` checks them. With the secret, an HMAC under it instead. Off unless set.

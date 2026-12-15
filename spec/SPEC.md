@@ -74,6 +74,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
 | `exempt_paths`, `canary_paths`, `debug_build_paths` | `[]` | `score_induced` | false |
+| `archive_paths` | `[]` (paths, refused as `exempt_paths` entries are; matched as given, normalised) | | |
 | `engagements` | `[]` | `v6_escalate_after` | 0 (off; 1 refused) |
 | `honeytokens` | `[]` (each at least 12 characters, no whitespace) | `honeytoken_body_limit` | 65536 bytes |
 | `lure_tokens` | `{}` (planted value → place; see "Honeytokens") | `git_dumper_window` | 0 s (off) |
@@ -200,6 +201,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | Label | Points | Kind |
 | --- | --- | --- |
 | `decoy:canary-path` | 100 | hard |
+| `decoy:archive-url` (the normalised path is one of `archive_paths`, normalised, any method; after `decoy:canary-path` or `decoy:sensitive-file-probe`, before `decoy:debug-build`) | 100 | hard |
 | `decoy:debug-build` (the normalised path is one of `debug_build_paths`, any method) | `max(100, block_score)` | hard |
 | `artex:*`, `tool:*` User-Agent signatures (`hard_ua` in `patterns.json`) | 100 | hard |
 | `decoy:sensitive-file-probe` (dotfiles and keys on sight; dumps and backups on a 404) | 60 | hard |

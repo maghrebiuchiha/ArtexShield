@@ -1,5 +1,6 @@
 """Decoy kit: canary paths and credential honeytokens, planted where only a
-harvester, a crawler or someone reading your source looks; an inert decoy
+harvester, a crawler or someone reading your source looks; archive paths,
+planted only in a web archive; an inert decoy
 .git/ for repository dumpers; tripwire tokens, one per client, in a hidden
 form field and a fake openapi.json; decoy surfaces, a fake console, API and
 backup listing for clients the shield is stopping; and callback names in
@@ -12,12 +13,14 @@ import ipaddress
 import json
 import math
 import re
+import secrets
 import string
 import struct
 import time
 import zlib
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+from urllib.parse import urlsplit
 
 
 def make_canaries(secret: str, count: int = 3) -> List[str]:
@@ -75,6 +78,52 @@ def debug_build_html(path: str) -> str:
 def debug_build_js(path: str, name: str = "__debugBuild") -> str:
     """A dead constant for your JS bundle, where a debug flag would point at it."""
     return js_trap(path, name)
+
+
+# ---- an archive-only tripwire ----------------------------------------------
+# Old-looking places an agent reading archived URLs would try: what a site
+# once had and no longer links to.
+_ARCHIVE_SHAPES = ("/legacy/admin-{}/login", "/old/api-{}/v1/users", "/staging-{}/dashboard", "/backup-{}/index",
+                   "/internal/export-{}/download")
+
+
+def make_archive_path(secret: Optional[str] = None, index: int = 0) -> str:
+    """A path for an archive-only tripwire (Config.archive_paths): derived
+    from a secret you keep, or, with none, made at random (then keep it).
+    Serve a plain page there, have a web archive capture it, then take the
+    page down and list the path in archive_paths: from then on only someone
+    reading the archive's list of your URLs (ARTEX's bbot-recon skill runs
+    bbot's wayback module, skills/bbot-recon/SKILL.md) knows it, and a
+    request for it blocks at once. archive_steps() says how."""
+    if secret:
+        tag = hmac.new(secret.encode(), f"archive-{index}".encode(), hashlib.sha256).hexdigest()[:10]
+        shape = _ARCHIVE_SHAPES[index % len(_ARCHIVE_SHAPES)]
+    else:
+        tag, shape = secrets.token_hex(5), secrets.choice(_ARCHIVE_SHAPES)
+    return shape.format(tag)
+
+
+def archive_page() -> str:
+    """A plain page to serve at an archive path while an archive captures it:
+    a portal that has moved, nothing more."""
+    return ("<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Staff portal</title></head>\n"
+            "<body><h1>Staff portal</h1><p>This portal has moved. Ask IT for the new address.</p></body></html>\n")
+
+
+def archive_urls(site: str, path: str) -> Tuple[str, str]:
+    """For the site's origin (https://www.example.com) and an archive path,
+    the two addresses to open by hand in a browser: the Wayback Machine's
+    Save Page Now for the path's URL, and its capture index for that URL,
+    which lists the capture once it is in. Nothing here connects anywhere."""
+    parts = urlsplit(site.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/") \
+            or parts.query or parts.fragment or parts.username or parts.password:
+        raise ValueError(f"{site!r}: give the site's origin, such as https://www.example.com")
+    if not path.startswith("/") or any(c.isspace() for c in path):
+        raise ValueError(f"{path!r}: a path starting with /")
+    url = f"{parts.scheme}://{parts.netloc.lower()}{path}"
+    return (f"https://web.archive.org/save/{url}",
+            f"https://web.archive.org/cdx/search/cdx?url={parts.netloc.lower()}{path}&output=txt")
 
 
 # ---- credential honeytokens -------------------------------------------------

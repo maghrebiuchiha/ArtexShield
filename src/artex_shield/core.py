@@ -115,6 +115,11 @@ class Config:
     # Decoy downloads (see make_debug_build()): fetching one blocks at once,
     # whatever block_score is.
     debug_build_paths: List[str] = field(default_factory=list)
+    # Archive-only tripwires, off unless listed (see make_archive_path()):
+    # paths a web archive captured and your site no longer has or links to.
+    # Only someone reading the archive's list of your URLs knows them, so a
+    # request for one is a hard signal (decoy:archive-url, 100).
+    archive_paths: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -404,6 +409,9 @@ class Config:
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
         if isinstance(self.debug_build_paths, str):
             raise ValueError("debug_build_paths must be a list, not one string")
+        if isinstance(self.archive_paths, str):
+            raise ValueError("archive_paths must be a list, not one string")
+        _prefixes(self.archive_paths, "archive_paths")
         if isinstance(self.lure_tokens, (str, bytes)) or not isinstance(self.lure_tokens, Mapping):
             raise ValueError("lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))")
         self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
@@ -609,6 +617,7 @@ class Shield:
         self._cloud_hosts = _hosts(self.cfg.cloud_ignore_hosts, "cloud_ignore_hosts")
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
+        self._archive = {_norm_path(p) for p in self.cfg.archive_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
@@ -1448,6 +1457,9 @@ class Shield:
             hits.append(("decoy:canary-path", 100.0, False))
         elif SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
+        # Known only from a web archive's list of the site's URLs.
+        if npath in self._archive:
+            hits.append(("decoy:archive-url", 100.0, False))
         if npath in self._builds:                   # worth a block on its own, whatever block_score is
             hits.append(("decoy:debug-build", max(100.0, cfg.block_score), False))
 
