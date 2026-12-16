@@ -51,6 +51,7 @@ GATE = "agent/discovery_gate.go"
 GHIDRA = "skills/ghidra/SKILL.md"
 PROXY_POOL = "server/proxy_pool.go"
 REWRITE_DOC = "docs/traffic-rewrite-rules.md"
+BBOT = "skills/bbot-recon/SKILL.md"
 GO_DEFAULT_UA = "Go-http-client/1.1"     # what Go's net/http sends when a request sets no User-Agent
 
 # Code that would hide a browser's automation from the page (and so from a
@@ -321,6 +322,16 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     put("egress.proxy_pool_switch", PROXY_POOL,
         True if "ActivateProxyPoolEntry(" in activate and "rebuildAgentsForProxy()" in activate else None,
         "func (s *Server) proxyPoolActivate: ActivateProxyPoolEntry, then rebuildAgentsForProxy")
+    # bbot-recon: archived URLs read passively (the archive-only tripwire), certificate transparency among the
+    # passive subdomain sources and the takeover pass (what `artex-shield dns-check` looks for first).
+    bbot = _read(root, BBOT) or ""
+    m = re.search(r"Archived URLs[^`\n]*`bbot [^`]*?-m\s+([a-z0-9_,]+)", bbot)
+    put("recon.archived_urls", BBOT, m and sorted(m.group(1).split(",")), "the Archived URLs recipe's modules")
+    m = re.search(r"Passive subdomain sweep[^`]*`bbot [^`]*?-m\s+([a-z0-9_,]+)", bbot)
+    ct = m and sorted(set(m.group(1).split(",")) & {"crt", "crt_db", "certspotter"})
+    put("recon.ct_subdomains", BBOT, ct or None, "certificate transparency in the passive subdomain sweep")
+    m = re.search(r"Takeover pass[^`\n]*`bbot [^`]*?-p\s+([a-z0-9_-]+)", bbot)
+    put("recon.takeover_preset", BBOT, m and m.group(1), "the Takeover pass recipe's preset")
     # Headers the capture proxy's rewrite rules may not set. Any other, Sec-Fetch-* included, can be set on every
     # request, which the induced budget answers.
     doc = _read(root, REWRITE_DOC) or ""

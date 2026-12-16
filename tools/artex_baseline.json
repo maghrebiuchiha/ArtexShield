@@ -1,5 +1,5 @@
 {
-  "artex_commit": "62841c20955b1461e69fc60daa6ef7c24706d52d",
+  "artex_commit": "859af48b9daaed7401dbed153fe49b359a02363f",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -284,6 +284,24 @@
         "request_s": 3.0,
         "whole_s": 4.0
       }
+    },
+    "recon.archived_urls": {
+      "file": "skills/bbot-recon/SKILL.md",
+      "value": [
+        "wayback"
+      ]
+    },
+    "recon.ct_subdomains": {
+      "file": "skills/bbot-recon/SKILL.md",
+      "value": [
+        "certspotter",
+        "crt",
+        "crt_db"
+      ]
+    },
+    "recon.takeover_preset": {
+      "file": "skills/bbot-recon/SKILL.md",
+      "value": "baddns-heavy"
     },
     "tools.apt": {
       "file": "Dockerfile",

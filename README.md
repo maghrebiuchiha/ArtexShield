@@ -183,7 +183,7 @@ Soft signals cannot stop a request on their own, however many fire or however lo
 | Its capture proxy's rewrite rules can set any request header but a short list (`Host`, `Content-Length`, the hop-by-hop headers, `Proxy-*`): `Sec-Fetch-Site` too, so every request can claim a page sent it | `docs/traffic-rewrite-rules.md` | Such requests are never scored, so the induced budget limits them: 60 misses (404s and refusals) per 10 minutes for each kind, then they are refused |
 | Resumes a paused or interrupted task where it left off, days later if need be | `server/engine.go`, `server/task_control.go`, `agent/planner.go` | An address's blocks are remembered for a week after the last one ends, also once its track is gone, so the resumed campaign gets the doubled block |
 
-Checked against ARTEX at [`62841c20955b`](https://github.com/BaaRai/ARTEX/tree/62841c20955b1461e69fc60daa6ef7c24706d52d) (14 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
+Checked against ARTEX at [`859af48b9daa`](https://github.com/BaaRai/ARTEX/tree/859af48b9daaed7401dbed153fe49b359a02363f) (16 December 2026), the commit `tools/artex_baseline.json` records. The weekly check below says when ARTEX has moved on in a way that matters.
 
 ## Keeping up with ARTEX
 
@@ -1082,6 +1082,23 @@ A file write happens after the shield's lock is released, so a slow disk delays 
 
 For the TLS sensor, have your edge pass a JA3 or JA4 value in a header and set `tls_header` and `tls_denylist`. The denylist ships empty on purpose: fingerprints change with each Go and Python release, so capture your own from traffic you have already confirmed as hostile.
 
+## Subdomain takeovers: `artex-shield dns-check`
+
+ARTEX's bbot-recon skill sweeps a target's subdomains from certificate transparency and other public sources, then runs bbot's takeover pass over them (`baddns`; `skills/bbot-recon/SKILL.md`, Recipes 1 and 4). A name whose CNAME still points at a cloud resource you deleted, or at a service account no one holds any more, can be claimed by anyone, who then serves pages, scripts and cookies on your name. No request filter sees that coming: the traffic never reaches your server. So find those names first.
+
+```sh
+artex-shield dns-check example.com --ct                         # the names in certificates issued for it (crt.sh)
+artex-shield dns-check example.com --names subdomains.txt       # a list you keep, one a line; or both
+artex-shield dns-check example.com --ct --no-http --json        # DNS only; one JSON object a line
+```
+
+For each name it asks a DNS resolver (your system's, or `--resolver IP[:PORT]`) for its addresses, which also gives the CNAMEs on the way. It flags:
+
+- `DANGLING`: a CNAME whose target does not exist. Named for the service when it is one where a deleted resource's name can be registered again (Azure, Elastic Beanstalk); otherwise check whether anyone can register the target.
+- `UNCLAIMED`: a CNAME to a service that answers a name no one has claimed with a page of its own (S3, GitHub Pages, Heroku, Shopify, Pantheon, Surge, Bitbucket, Tumblr, Fastly, Zendesk, ReadMe, Webflow), when it does. For these it sends one `GET /` over HTTP to the name, at the address the resolver gave, and reads the first 64 KB. `--no-http` leaves that out.
+
+It exits 1 when there is something to fix, so it can run from cron or CI. Names not under the domain you give are left out, so it only asks about your own. Each finding is a lead: what a service answers can change (the can-i-take-over-xyz list keeps each one's current state). Check it by hand, then remove the DNS record, or claim the resource back. What it contacts: the resolver, crt.sh with `--ct` (asking for the domain), and, unless `--no-http`, the service behind each name it fetches a page for. It changes nothing.
+
 ## Limits
 
 - **There is no list of ARTEX addresses.** It is self-hosted, so it arrives from wherever its operator runs it. Addresses are blocked for behaviour, and an operator with fresh addresses starts each one from zero. On IPv6 that includes every fresh /64 inside one /56 or /48, unless you turn on block widening (`v6_escalate_after`, off by default; see "IPv6 block widening"). Even with it on, an operator with addresses in unrelated prefixes starts from zero in each.
@@ -1111,6 +1128,7 @@ src/artex_shield/
   chain.py        the tamper-evident event log: each line names the hash of the one before
   evidence.py     verify-log, and the evidence bundle
   report.py       abuse-report drafts, from RDAP lookups; sends nothing
+  dnscheck.py     the subdomain takeover check: dangling CNAMEs and unclaimed services
   cli.py          artex-shield, the command that runs them
   middleware.py   WSGI and ASGI adapters
   proxy.py        artex-shield-proxy, the reverse proxy

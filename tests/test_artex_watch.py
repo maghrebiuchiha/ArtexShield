@@ -35,6 +35,10 @@ func label(ref *string) string {
 	return ua
 }
 ''',
+    "skills/bbot-recon/SKILL.md": ("1. Passive subdomain sweep (P):\n"
+                                   "   `bbot -s example.com -m crt,crt_db,certspotter,hackertarget -n passive-subdoms`\n"
+                                   "2. Archived URLs (P): `bbot -s example.com -m wayback -n wayback-urls`\n"
+                                   "4. Takeover pass (A): `bbot -t example.com -p baddns-heavy -n takeover`\n"),
     "server/proxy_pool.go": ("package server\n\n// --- proxy pool (#545) ---\n"
                              "func (s *Server) proxyPoolActivate(w http.ResponseWriter, r *http.Request) {\n"
                              "\te, applied, err := s.m.ActivateProxyPoolEntry(id)\n"
@@ -191,6 +195,9 @@ class Watch(unittest.TestCase):
         self.assertEqual(facts["egress.target_user_agent"]["value"], "ARTEX_TARGET_USER_AGENT")
         self.assertIs(facts["egress.proxy_pool"]["value"], True)
         self.assertIs(facts["egress.proxy_pool_switch"]["value"], True)
+        self.assertEqual(facts["recon.archived_urls"]["value"], ["wayback"])
+        self.assertEqual(facts["recon.ct_subdomains"]["value"], ["certspotter", "crt", "crt_db"])
+        self.assertEqual(facts["recon.takeover_preset"]["value"], "baddns-heavy")
         self.assertEqual(facts["capture.rewrite_refused_headers"]["value"],
                          ["Connection", "Content-Length", "Host", "Proxy-*"])
 
