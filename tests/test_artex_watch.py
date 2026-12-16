@@ -35,6 +35,8 @@ func label(ref *string) string {
 	return ua
 }
 ''',
+    "skills/patch-diff/SKILL.md": ("## When to use\n\n1. **Known CVE, no public PoC.** The advisory ships only the fix.\n"
+                                   "3. **Backport gap.** A distribution has not picked it up.\n"),
     "skills/bbot-recon/SKILL.md": ("1. Passive subdomain sweep (P):\n"
                                    "   `bbot -s example.com -m crt,crt_db,certspotter,hackertarget -n passive-subdoms`\n"
                                    "2. Archived URLs (P): `bbot -s example.com -m wayback -n wayback-urls`\n"
@@ -109,6 +111,7 @@ func (s *Server) FingerprintTarget(ctx context.Context, t *Task, goalURL string)
 			probePaths[p] = probeHeadThenGet(reqCtx, client, originBase+p)
 		}
 	}
+	fp := &TargetFingerprint{Status: resp.StatusCode, Server: resp.Header.Get("Server")}
 	return fp, factID, nil
 }
 
@@ -198,6 +201,8 @@ class Watch(unittest.TestCase):
         self.assertEqual(facts["recon.archived_urls"]["value"], ["wayback"])
         self.assertEqual(facts["recon.ct_subdomains"]["value"], ["certspotter", "crt", "crt_db"])
         self.assertEqual(facts["recon.takeover_preset"]["value"], "baddns-heavy")
+        self.assertIs(facts["probe.fingerprint_server_header"]["value"], True)
+        self.assertIs(facts["skills.patch_diff"]["value"], True)
         self.assertEqual(facts["capture.rewrite_refused_headers"]["value"],
                          ["Connection", "Content-Length", "Host", "Proxy-*"])
 

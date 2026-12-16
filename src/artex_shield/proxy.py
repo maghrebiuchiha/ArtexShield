@@ -72,6 +72,12 @@ _AUTHORITY = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[
 # read as "-", since CGI, FastCGI and WSGI servers turn both into the same variable.
 _FORWARDING = ("x-forwarded-", "forwarded", "x-real-ip")
 _READ = 65536
+# Headers needed to read the answer or keep the connection: hide_headers may not take them out.
+_FRAMING = frozenset({"content-length", "transfer-encoding", "connection", "upgrade", "content-type"})
+# What a site's answers often say about the software and version behind it (see docs/version-strings.md).
+VERSION_HEADERS = ("Server", "X-Powered-By", "X-AspNet-Version", "X-AspNetMvc-Version", "X-Generator",
+                   "X-Drupal-Cache", "X-Drupal-Dynamic-Cache", "X-Runtime", "X-Version", "X-Pingback", "X-Redirect-By",
+                   "X-Litespeed-Cache", "Liferay-Portal", "X-Jenkins", "X-Varnish")
 _REASONS = {400: "Bad Request", 408: "Request Timeout", 405: "Method Not Allowed", 413: "Content Too Large",
             414: "URI Too Long",
             431: "Request Header Fields Too Large", 503: "Service Unavailable",
@@ -113,6 +119,11 @@ class Settings:
     max_buffered_bytes: int = 268435456   # request bodies held at once, in memory and on disk, then 503; 0: no limit
     backend_idle_timeout: float = 4.0     # reuse a pooled connection only this long: under the backend's keep-alive
     access_log: bool = False
+    # Version hiding, off unless set: response headers taken out of the site's
+    # answers (any of VERSION_HEADERS, or others), and one Server value for
+    # every answer, the site's and the proxy's own, in place of what the site sent.
+    hide_headers: List[str] = field(default_factory=list)
+    server_header: str = ""
     shield: Config = field(default_factory=Config)
 
     def __post_init__(self):
@@ -135,6 +146,16 @@ class Settings:
                      "max_buffered_bytes"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must not be negative")
+        if isinstance(self.hide_headers, str):
+            raise ValueError("hide_headers must be a list of header names, not one string")
+        for name in self.hide_headers:
+            if not isinstance(name, str) or not _TOKEN.fullmatch(name.encode("latin-1", "replace")):
+                raise ValueError(f"hide_headers: {name!r} is not a header name")
+            if name.lower() in _FRAMING or name.lower() in HOP_BY_HOP:
+                raise ValueError(f"hide_headers: {name} is needed to read the answer and cannot be taken out")
+        if not re.fullmatch(r"[\x21-\x7e](?:[\x20-\x7e]{0,98}[\x21-\x7e])?|", self.server_header):
+            raise ValueError("server_header must be printable ASCII, at most 100 characters, with no space at "
+                             "either end")
 
 
 def _host_port(text: str) -> Tuple[str, int]:
@@ -617,6 +638,10 @@ class Proxy:
         self._busy_logged = float("-inf")
         self.per_client: Dict[str, int] = {}                              # connections each address holds
         self.buffered = 0                                                   # bytes of request bodies held now
+        # Version hiding: the site's headers left out of its answers, and the Server line every answer carries.
+        self.hidden = frozenset(n.lower() for n in settings.hide_headers) | (
+            {"server"} if settings.server_header else frozenset())
+        self.server_line = f"Server: {settings.server_header}\r\n" if settings.server_header else ""
 
     async def start(self, host: Optional[str] = None, port: Optional[int] = None) -> asyncio.AbstractServer:
         self.server = await asyncio.start_server(
@@ -725,8 +750,10 @@ class Proxy:
                                      f"new connections are answered 503")
         body = b"503 Service Unavailable\n"
         try:
-            writer.write(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Type: text/plain; charset=utf-8\r\n"
-                         b"Content-Length: %d\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n%s" % (len(body), body))
+            writer.write(b"HTTP/1.1 503 Service Unavailable\r\n%sRetry-After: 5\r\n"
+                         b"Content-Type: text/plain; charset=utf-8\r\n"
+                         b"Content-Length: %d\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n%s"
+                         % (self.server_line.encode(), len(body), body))
             await asyncio.wait_for(writer.drain(), 5)
         except (OSError, asyncio.TimeoutError):
             pass
@@ -744,7 +771,7 @@ class Proxy:
             body = f"{status} {reason}\n".encode()
         else:
             body = f"{status} {reason}: {why}\n".encode()
-        writer.write(f"HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\n"
+        writer.write(f"HTTP/1.1 {status} {reason}\r\n{self.server_line}Content-Type: text/plain; charset=utf-8\r\n"
                      f"Content-Length: {len(body)}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n".encode()
                      + body)
         self.linger.add(writer)
@@ -835,7 +862,7 @@ class Proxy:
             keep = keep and not has_body           # an unread body would be taken for the next request
             if not keep:
                 self.linger.add(writer)
-            out = "".join(f"{k}: {v}\r\n" for k, v in hdrs)
+            out = self.server_line + "".join(f"{k}: {v}\r\n" for k, v in hdrs)
             writer.write(f"HTTP/1.1 {status}\r\n{out}Connection: {'keep-alive' if keep else 'close'}\r\n\r\n".encode()
                          + (b"" if method == "HEAD" else body))
             await writer.drain()
@@ -953,7 +980,7 @@ class Proxy:
         not the site."""
         if not keep:
             self.linger.add(writer)                        # a body came with it, unread
-        out = "".join(f"{k}: {v}\r\n" for k, v in hdrs)
+        out = self.server_line + "".join(f"{k}: {v}\r\n" for k, v in hdrs)
         writer.write(f"HTTP/1.1 {code} {HTTPStatus(code).phrase}\r\n{out}"
                      f"Connection: {'keep-alive' if keep else 'close'}\r\n\r\n".encode()
                      + (b"" if method == "HEAD" else payload))
@@ -1001,8 +1028,9 @@ class Proxy:
     def _head_bytes(self, response: Head, extra: List[Tuple[str, str]], drop: frozenset = HOP_BY_HOP) -> bytes:
         version, status, reason = response.first
         listed = set(response.tokens("connection")) - {"upgrade"} if status == "101" else set(response.tokens("connection"))
-        out = [f"HTTP/1.1 {status} {reason}"]
-        out += [f"{k}: {v}" for k, v in response.headers if k.lower() not in drop and k.lower() not in listed]
+        out = [f"HTTP/1.1 {status} {reason}"] + ([self.server_line[:-2]] if self.server_line else [])
+        out += [f"{k}: {v}" for k, v in response.headers
+                if k.lower() not in drop and k.lower() not in listed and k.lower() not in self.hidden]
         out += [f"{k}: {v}" for k, v in extra]
         return ("\r\n".join(out) + "\r\n\r\n").encode("latin-1")
 

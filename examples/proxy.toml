@@ -25,6 +25,8 @@ listen = "0.0.0.0:8080"             # also "[::]:8080", or a bare port
 # max_client_connections = 32       # connections one address (an IPv6 /64) may hold at once, then 503; 0: no limit
 # max_buffered_bytes = 268435456    # request bodies held at once, in memory and on disk, then 503; 0: no limit
 # access_log = false                # one line per request on stderr
+# hide_headers = ["X-Powered-By", "X-Generator"]   # taken out of the site's answers (docs/version-strings.md)
+# server_header = "web"             # one Server value for every answer, the site's and the proxy's own
 
 [shield]
 mode = "monitor"                    # "enforce" once the logs show no visitor you would have stopped

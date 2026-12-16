@@ -1,5 +1,5 @@
 {
-  "artex_commit": "859af48b9daaed7401dbed153fe49b359a02363f",
+  "artex_commit": "e9d4217e677842ec3cf1fd36e8b981659cf98bfe",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -273,6 +273,10 @@
         "second_only_after": 405
       }
     },
+    "probe.fingerprint_server_header": {
+      "file": "server/target_fingerprint.go",
+      "value": true
+    },
     "probe.fingerprint_source": {
       "file": "server/target_fingerprint.go",
       "value": "sha256:210f53ac995b69ab"
@@ -302,6 +306,10 @@
     "recon.takeover_preset": {
       "file": "skills/bbot-recon/SKILL.md",
       "value": "baddns-heavy"
+    },
+    "skills.patch_diff": {
+      "file": "skills/patch-diff/SKILL.md",
+      "value": true
     },
     "tools.apt": {
       "file": "Dockerfile",

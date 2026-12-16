@@ -58,6 +58,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `docs/port-scans.md`, `examples/firewall/` - an optional nftables/iptables snippet that logs and drops crafted SYN
   scans (no TCP timestamp, or a small window) on the ports the site doesn't use; config only, nothing in the shield
   reads its log. `tests/test_docs.py` checks the page shows the files as they are, and cites the baseline's ARTEX commit
+- `docs/version-strings.md` - hiding version strings: the proxy's `hide_headers` and `server_header`, and each common
+  app's own settings; `tests/test_docs.py` checks it cites the baseline's ARTEX commit and shows the proxy's list
 - `tools/artex_watch.py`, `tools/artex_baseline.json` - weekly check that ARTEX still does what the shield relies on
   (`.github/workflows/artex-watch.yml` files one `artex-drift` issue when it does not)
 
