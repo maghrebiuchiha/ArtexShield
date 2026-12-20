@@ -33,7 +33,9 @@ function _M.new(now)
         script_n = 0,            -- and how many came in it
         ev_at = 0,               -- when this half-life of its events began (0: none),
         ev_n = 0,                -- the events logged in it (event_budget),
-        ev_held = 0}             -- and those held back
+        ev_held = 0,             -- and those held back
+        seq = {},                -- its sequence (sequence_window): missing paths (digests), oldest first,
+        seq_at = 0}              -- and when the last was added (0: never)
 end
 
 function _M.score(t)
@@ -107,7 +109,7 @@ function _M.encode(t, now, rate_window, cadence_samples)
         num(t.git_at) .. "=" .. num(t.git_kinds), num(t.first),
         num(t.ind_at) .. "=" .. t.ind_n[1] .. "," .. t.ind_n[2] .. "=" .. t.ind_miss[1] .. "," .. t.ind_miss[2] .. "="
             .. t.ind_last, num(t.script_at) .. "=" .. t.script_n,
-        num(t.ev_at) .. "=" .. t.ev_n .. "=" .. t.ev_held}, "|")
+        num(t.ev_at) .. "=" .. t.ev_n .. "=" .. t.ev_held, num(t.seq_at) .. "=" .. concat(t.seq, ",")}, "|")
 end
 
 local function split(s, sep)
@@ -138,7 +140,7 @@ end
 -- A track from encode()'s text, or nil if it is not one.
 function _M.decode(text)
     local f = split(text, "|")
-    if f[1] ~= "1" or #f < 14 or #f > 24 then     -- 14 to 23: saved before the later fields
+    if f[1] ~= "1" or #f < 14 or #f > 25 then     -- 14 to 24: saved before the later fields
         return nil
     end
     local t = {hard = tonumber(f[2]), soft_points = tonumber(f[3]), updated = tonumber(f[4]),
@@ -181,6 +183,8 @@ function _M.decode(text)
     t.script_at, t.script_n = tonumber(sa) or 0, tonumber(sn) or 0
     local ea, en, eh = (f[24] or ""):match("^(.-)=(%d+)=(%d+)$")
     t.ev_at, t.ev_n, t.ev_held = tonumber(ea) or 0, tonumber(en) or 0, tonumber(eh) or 0
+    local qa, seq = (f[25] or ""):match("^(.-)=(.*)$")
+    t.seq_at, t.seq = tonumber(qa) or 0, split(seq or "", ",")
     return t
 end
 

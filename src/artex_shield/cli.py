@@ -6,6 +6,9 @@
     artex-shield verify-log [--allow-unchained] [--json] [--anchors FILE [--allow-unanchored]] [--save-anchors FILE] FILE...
     artex-shield evidence --log FILE [--log FILE]... [--anchors FILE] [--out FILE.zip] IP | CAMPAIGN
     artex-shield report --log FILE [--log FILE]... [--anchors FILE] [--out DIR] [--no-lookup] IP | CAMPAIGN
+    artex-shield archive-tripwire [--index N] SITE
+    artex-shield dns-check [--names FILE]... [--ct] [--resolver IP[:PORT]] [--no-http] [--all] [--json]
+                           DOMAIN
 
 The callbacks tools read the tripwire secret from ARTEX_SHIELD_TRIPWIRE_SECRET (never from
 the command line, where other users of the machine can see it) and the
@@ -26,6 +29,18 @@ RDAP and writes a draft report to each, sending nothing. A log written with
 event_chain_secret is checked with the secret in ARTEX_SHIELD_EVENT_CHAIN_SECRET.
 `callbacks serve|read --chain` chain the callback events the same way. See
 artex_shield.evidence and artex_shield.report.
+
+archive-tripwire makes a path for an archive-only tripwire (Config.archive_paths)
+and prints the steps to get it into the Wayback Machine and then off your
+site: the page to serve there, and the addresses to open by hand. With
+ARTEX_SHIELD_ARCHIVE_SECRET set the path comes from it (the same each time);
+without, it is made at random. It connects nowhere.
+
+dns-check lists your subdomains (from --names files, from certificate
+transparency with --ct, or both) and flags each whose CNAME points at a
+service no one has claimed: a target that does not exist, or a service whose
+own page says no one has claimed the name. It asks only about names under the
+domain given. See artex_shield.dnscheck.
 """
 from __future__ import annotations
 
@@ -43,6 +58,7 @@ from . import __version__
 from .callbacks import MAX_CONNECTIONS, Reader, Receiver, follow, json_lines, read_log, tls_context
 from .chain import Chain
 from .core import Config
+from .decoys import archive_page, archive_urls, make_archive_path
 from .evidence import (Scan, anchors_text, bundle, chain_anchored, chain_state, default_name, find, read_anchors,
                        render_verdict, scan)
 from .proxy import _host_port
@@ -270,6 +286,91 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _archive(args: argparse.Namespace) -> int:
+    secret = os.environ.get("ARTEX_SHIELD_ARCHIVE_SECRET", "")
+    if secret and len(secret.encode()) < 16:
+        raise SystemExit("artex-shield archive-tripwire: ARTEX_SHIELD_ARCHIVE_SECRET must be at least 16 bytes")
+    path = make_archive_path(secret or None, args.index)
+    try:
+        save, index = archive_urls(args.site, path)
+    except ValueError as e:
+        raise SystemExit(f"artex-shield archive-tripwire: {e}")
+    url = save[len("https://web.archive.org/save/"):]
+    print(f"""An archive-only tripwire for {url}
+
+path: {path}{"" if secret else "   (made at random: keep it)"}
+
+1. Serve this page at that path, and link to it from nowhere (a static file is enough):
+
+{archive_page()}
+2. Open this in your browser, to have the Wayback Machine capture it:
+
+   {save}
+
+3. Open this now and then until it lists a capture. That takes minutes to days, and
+   tools that read the archive see the URL only once it does:
+
+   {index}
+
+4. Take the page down (your site then answers that path as any missing page), and
+   add the path to archive_paths:
+
+   Python:      Config(archive_paths=["{path}"], ...)
+   the proxy:   archive_paths = ["{path}"] under [shield]  (ARTEX_SHIELD_ARCHIVE_PATHS)
+   PHP:         ARTEX_SHIELD_ARCHIVE_PATHS={path}  (WordPress: "Archive paths" in the settings)
+   OpenResty:   ARTEX_SHIELD_ARCHIVE_PATHS={path}
+   Node:        archivePaths: ["{path}"]
+
+From then on a request for it blocks the address at once (decoy:archive-url). Nothing
+here was sent anywhere: the archive hears of the page only when you open step 2.""")
+    return 0
+
+
+def _dns_check(args: argparse.Namespace) -> int:
+    from . import dnscheck
+    from .report import RDAPError
+    try:
+        domain = dnscheck.hostname(args.domain)
+        server = dnscheck.resolver_address(args.resolver) if args.resolver else dnscheck.system_resolver()
+    except ValueError as e:
+        raise SystemExit(f"artex-shield dns-check: {e}")
+    if not args.names and not args.ct:
+        raise SystemExit("artex-shield dns-check: give --names FILE, --ct, or both")
+    names, left_out = [domain], []
+    for path in args.names or ():
+        try:
+            with (sys.stdin if path == "-" else open(path, encoding="utf-8", errors="replace")) as f:
+                keep, out = dnscheck.read_names(f, domain)
+        except OSError as e:
+            raise SystemExit(f"artex-shield dns-check: {e}")
+        names += keep
+        left_out += out
+    if args.ct:
+        try:
+            names += dnscheck.ct_names(domain, args.ct_url)
+        except RDAPError as e:
+            raise SystemExit(f"artex-shield dns-check: certificate transparency: {e}")
+    names = list(dict.fromkeys(names))
+    if left_out:
+        print(f"artex-shield dns-check: left out {len(left_out)} name(s) not under {domain}, such as "
+              f"{shown(left_out[0])}", file=sys.stderr)
+    findings = dnscheck.check(names, dnscheck.Resolver(server, timeout=args.timeout), http=not args.no_http,
+                              timeout=args.timeout)
+    flagged = [f for f in findings if f.flagged]
+    if args.json:
+        for f in findings:
+            if f.flagged or args.all:
+                print(dnscheck.as_json(f))
+    else:
+        for line in dnscheck.render(findings, args.all):
+            print(line)
+        errors = sum(f.status == "error" for f in findings)
+        print(f"\nchecked {len(names)} name(s) under {domain}: {len(flagged)} to fix"
+              + (f", {errors} not answered (see --all)" if errors else "")
+              + (". Check each by hand, then remove its DNS record or claim the resource back." if flagged else "."))
+    return 1 if flagged else 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="artex-shield", description="Tools that go with artex-shield.")
     tools = ap.add_subparsers(dest="tool", required=True)
@@ -322,7 +423,30 @@ def main(argv: Optional[List[str]] = None) -> int:
     rp.add_argument("--rdap-bootstrap", default=BOOTSTRAP,
                     help=f"where the RDAP bootstrap files ipv4.json and ipv6.json are (default {BOOTSTRAP})")
     rp.add_argument("--delay", type=float, default=1.0, help="seconds between two RDAP questions (default 1)")
+    ar = tools.add_parser("archive-tripwire", help="make a path for an archive-only tripwire, and print the steps to "
+                                                    "get it archived and then off your site; connects nowhere")
+    ar.add_argument("site", help="your site's origin, such as https://www.example.com")
+    ar.add_argument("--index", type=int, default=0,
+                    help="which path, with ARTEX_SHIELD_ARCHIVE_SECRET set (0, 1, ...; default 0)")
+    dc = tools.add_parser("dns-check", help="flag your subdomains whose CNAME points at a service no one has claimed; "
+                                            "asks only about names under the domain")
+    dc.add_argument("domain", help="your domain, such as example.com")
+    dc.add_argument("--names", action="append", metavar="FILE",
+                    help="a file of host names, one a line (repeat for more; - for standard input)")
+    dc.add_argument("--ct", action="store_true", help="also the names in certificates issued for the domain (crt.sh)")
+    dc.add_argument("--ct-url", default="https://crt.sh/?q=%25.{domain}&output=json",
+                    help="a crt.sh-style search, {domain} in it (default crt.sh)")
+    dc.add_argument("--resolver", help="the DNS resolver to ask, IP or IP:PORT (default: /etc/resolv.conf's first)")
+    dc.add_argument("--no-http", action="store_true",
+                    help="DNS only: do not GET / from names whose service is known by its page")
+    dc.add_argument("--timeout", type=float, default=5.0, help="seconds for each question (default 5)")
+    dc.add_argument("--all", action="store_true", help="list every name, not only those to fix")
+    dc.add_argument("--json", action="store_true", help="one JSON object a line")
     args = ap.parse_args(argv)
+    if args.tool == "dns-check":
+        return _dns_check(args)
+    if args.tool == "archive-tripwire":
+        return _archive(args)
     if args.tool == "timeline":
         return _timeline(args)
     if args.tool == "verify-log":

@@ -22,6 +22,11 @@ const DEFAULTS = {
   engagements: [],
   canaryPaths: [],
   debugBuildPaths: [],
+  // Archive-only tripwires, off unless listed: paths a web archive captured
+  // and your site no longer has or links to. Only someone reading the
+  // archive's list of your URLs knows them, so a request for one is a hard
+  // signal (decoy:archive-url, 100).
+  archivePaths: [],
   enum404Threshold: 15,
   enumWindow: 60,
   rateLimit: 240,
@@ -154,6 +159,21 @@ const DEFAULTS = {
   // Allowlisted addresses are never linked, nor is a request a page induced.
   // Needs tripwireSecret; 86400 is a reasonable setting.
   campaignWindow: 0,
+  // Sequence linking, off unless set: a number of seconds. Each client's
+  // sequence is the paths it was told do not exist, in order (those the
+  // enumeration sensor counts), and, while it is blocked in enforce mode,
+  // those it asks for. When an address is blocked, the runs of sequenceLength
+  // paths in a row in its sequence are kept for this long, and so is each run
+  // its sequence ends with as it goes on while blocked. Another address told
+  // that sequenceLength paths, one after another, do not exist, in the same
+  // order as one kept, is carrying on where the blocked one left off: it is
+  // blocked (sequence:continues=<the other>), and both join one campaign.
+  // Pages the site serves are never in anyone's sequence, so visitors browsing
+  // the same pages, in whatever order, are never linked. 3600 is a reasonable
+  // setting. Needs no tripwireSecret.
+  sequenceWindow: 0,
+  // How many missing paths in a row must match, from 3 to 32: more is stricter.
+  sequenceLength: 6,
   // A tamper-evident event log, off unless set: each event also carries chain
   // (this process's chain, 16 hex digits), seq (its place in it) and prev (the
   // SHA-256 of the event line before it, all zeros for the first), so changing,
@@ -205,12 +225,15 @@ function makeConfig(options = {}) {
   if (!(c.openingProbeWindow >= 0)) throw new Error("openingProbeWindow must be 0 (off) or positive");
   if (!(c.gitDumperWindow >= 0)) throw new Error("gitDumperWindow must be 0 (off) or positive");
   if (!(c.campaignWindow >= 0)) throw new Error("campaignWindow must be 0 (off) or positive");
+  if (!(c.sequenceWindow >= 0)) throw new Error("sequenceWindow must be 0 (off) or positive");
+  if (!(c.sequenceLength >= 3 && c.sequenceLength <= 32)) throw new Error("sequenceLength must be from 3 to 32");
   if (!(c.strikeMemory >= 0)) throw new Error("strikeMemory must be 0 or more");
   for (const name of ["halfLife", "rateWindow", "enumWindow", "slowEnumWindow", "blockTtl", "wordlistWindow",
     "methodMatrixWindow", "paramGuessWindow", "inducedWindow"]) {
     if (!(c[name] > 0)) throw new Error(`${name} must be positive`);
   }
   c.exemptPaths = prefixes(c.exemptPaths, "exemptPaths");
+  prefixes(list(c.archivePaths, "archivePaths"), "archivePaths");      // checked as paths; matched as they are
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
   c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
   c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");

@@ -6,7 +6,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 ## Layout
 - `src/artex_shield/core.py` - Config, Shield: per-client scoring, sensors, throttle/block logic
 - `src/artex_shield/signatures.py` - User-Agent, path and payload patterns
-- `src/artex_shield/decoys.py` - canary paths, credential honeytokens, lure credentials (one set per place planted,
+- `src/artex_shield/decoys.py` - canary paths, archive paths (an archive-only tripwire: a page a web archive captured
+  and the site took down), credential honeytokens, lure credentials (one set per place planted,
   `lure:<place>` in the event), a decoy debug build, the inert decoy `.git/` (plain text, stored zlib; its lures are
   git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
   hidden field and the fake openapi.json that carry them, the decoy surfaces (a fake console at /admin, API at
@@ -19,8 +20,10 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   back from the event logs; `src/artex_shield/chain.py` - the tamper-evident event log (`event_chain`: `chain`, `seq`,
   `prev`, SHA-256 or HMAC of the line before); `src/artex_shield/evidence.py` - verify-log and the evidence bundle;
   `src/artex_shield/report.py` - abuse-report drafts from RDAP lookups (registries only, sends nothing);
-  `src/artex_shield/cli.py` - the `artex-shield callbacks serve|read`, `timeline`, `verify-log`, `evidence` and
-  `report` commands
+  `src/artex_shield/dnscheck.py` - subdomain takeover check (names from a file or crt.sh, a small DNS client,
+  dangling CNAMEs and services known by their unclaimed page); `src/artex_shield/cli.py` - the
+  `artex-shield callbacks serve|read`, `timeline`, `verify-log`, `evidence`, `report`, `archive-tripwire` and
+  `dns-check` commands
 - `src/artex_shield/client_check.py` - optional client-side check: automation-reporting script, signed cookie
 - `src/artex_shield/proxy.py` - `artex-shield-proxy`, the asyncio reverse proxy for non-Python sites; `Dockerfile`,
   `examples/wordpress/` (compose file and CI smoke test), `examples/proxy.toml`
@@ -35,10 +38,12 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `tests/test_callbacks.py` - callback names: the setting, where the decoys name hosts, the receiver over HTTP and
   TLS on 127.0.0.1, DNS query logs, and the command
 - `tests/test_campaigns.py` - campaign linking (`campaign_window`): who is linked, merges, blocking every address in a
-  campaign, and the events' `first` and `issued`
+  campaign, and the events' `first` and `issued`; sequence linking (`sequence_window`, `sequence_length`): an address
+  going on with a blocked one's run of missing paths, and visitors on the same pages never linked
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts
+- `tests/test_dnscheck.py` - `artex-shield dns-check`: a fake resolver (UDP and TCP), service and crt.sh on 127.0.0.1
 - `tests/test_proxy.py` - the proxy against a local origin on 127.0.0.1, and spec/vectors.json replayed through it
 - `spec/vectors.json`, `spec/patterns.json`, `spec/SPEC.md` - the cases, signature patterns and rules every port must
   match; `tests/test_vectors.py` runs them
@@ -53,6 +58,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `docs/port-scans.md`, `examples/firewall/` - an optional nftables/iptables snippet that logs and drops crafted SYN
   scans (no TCP timestamp, or a small window) on the ports the site doesn't use; config only, nothing in the shield
   reads its log. `tests/test_docs.py` checks the page shows the files as they are, and cites the baseline's ARTEX commit
+- `docs/version-strings.md` - hiding version strings: the proxy's `hide_headers` and `server_header`, and each common
+  app's own settings; `tests/test_docs.py` checks it cites the baseline's ARTEX commit and shows the proxy's list
 - `tools/artex_watch.py`, `tools/artex_baseline.json` - weekly check that ARTEX still does what the shield relies on
   (`.github/workflows/artex-watch.yml` files one `artex-drift` issue when it does not)
 

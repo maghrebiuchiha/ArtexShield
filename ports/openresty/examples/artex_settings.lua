@@ -15,6 +15,9 @@
 --                                   listing of /backup/, /debug/ or /static/models/, a hard signal
 --   ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES  where the site really serves such files, paths separated by commas
 --                                   or spaces: its 404s there never count
+--   ARTEX_SHIELD_ARCHIVE_PATHS      paths a web archive captured and the site no longer has or links to,
+--                                   separated by commas or spaces (artex-shield archive-tripwire makes one
+--                                   and says how): a request for one is a hard signal. Unset: off
 --   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
 --                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
 --                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
@@ -39,6 +42,11 @@
 --                                   comes back from another address within it links the two into one
 --                                   campaign, and every address in it is blocked; needs
 --                                   ARTEX_SHIELD_TRIPWIRE_SECRET. Unset or 0: off
+--   ARTEX_SHIELD_SEQUENCE_WINDOW    seconds (3600 is reasonable): an address told ARTEX_SHIELD_SEQUENCE_LENGTH
+--                                   (default 6) missing paths in a row, in the same order as one blocked
+--                                   within it asked for them, is carrying on its run: it is blocked, and the
+--                                   two are linked in one campaign. Unset or 0: off
+--   ARTEX_SHIELD_SEQUENCE_LENGTH    how many in a row, from 3 to 32 (more is stricter)
 --   ARTEX_SHIELD_EVENT_CHAIN        1 for a tamper-evident log: each event line carries the hash of the one
 --                                   before it in its worker's chain (artex-shield verify-log checks them)
 --   ARTEX_SHIELD_EVENT_CHAIN_SECRET with ARTEX_SHIELD_EVENT_CHAIN: an HMAC under this secret instead of a hash
@@ -75,6 +83,7 @@ function _M.from_env()
         git_decoy_secret = set("ARTEX_SHIELD_GIT_DECOY_SECRET"),
         artifact_probes = on("ARTEX_SHIELD_ARTIFACT_PROBES"),
         artifact_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES")),
+        archive_paths = list(os.getenv("ARTEX_SHIELD_ARCHIVE_PATHS")),
         cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
         cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),
@@ -92,6 +101,16 @@ function _M.from_env()
     if campaigns then
         settings.campaign_window = tonumber(campaigns)
             or error("ARTEX_SHIELD_CAMPAIGN_WINDOW: seconds, not " .. campaigns, 0)
+    end
+    local sequences = set("ARTEX_SHIELD_SEQUENCE_WINDOW")
+    if sequences then
+        settings.sequence_window = tonumber(sequences)
+            or error("ARTEX_SHIELD_SEQUENCE_WINDOW: seconds, not " .. sequences, 0)
+    end
+    local length = set("ARTEX_SHIELD_SEQUENCE_LENGTH")
+    if length then
+        settings.sequence_length = tonumber(length)
+            or error("ARTEX_SHIELD_SEQUENCE_LENGTH: a number, not " .. length, 0)
     end
     if on("ARTEX_SHIELD_EVENT_CHAIN") then
         settings.event_chain = true

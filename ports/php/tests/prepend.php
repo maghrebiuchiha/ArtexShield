@@ -379,6 +379,44 @@ check('campaigns: off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is set; on, a token fr
     truthy(str_contains((string) @file_get_contents($errors), 'campaign_window must be 0 (off) or positive'), 'and says why');
 });
 
+check('archive paths: off unless ARTEX_SHIELD_ARCHIVE_PATHS lists them; listed, a request for one blocks', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    [$port] = server('archive-off', $env, true);
+    same(404, http($port, 'GET', '/missing/legacy-0123456789/login', from('203.0.113.185'))[0], 'off: a missing page');
+    [$port, , $errors] = server('archive-on', $env + ['ARCHIVE_PATHS' => '/missing/legacy-0123456789/login'], true);
+    same(403, http($port, 'GET', '/missing/legacy-0123456789/login', from('203.0.113.186'))[0]);
+    same(403, http($port, 'GET', '/', from('203.0.113.186'))[0], 'and the address stays blocked');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"decoy:archive-url"'), 'named in the log');
+});
+
+check('sequences: off unless ARTEX_SHIELD_SEQUENCE_WINDOW is set; on, going on with a blocked address\'s misses blocks', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $run = static function (int $port, string $first, string $next): array {
+        foreach (range(0, 3) as $i) {
+            same(404, http($port, 'GET', "/missing/w$i", from($first))[0]);
+        }
+        same(403, http($port, 'GET', '/', from($first, ['User-Agent' => 'sqlmap/1.8.4#stable']))[0]);
+        foreach (range(4, 6) as $i) {
+            same(403, http($port, 'GET', "/missing/w$i", from($first))[0]);    // turned away, and still asking
+        }
+        return array_map(static fn (int $i): int => http($port, 'GET', "/missing/w$i", from($next))[0], range(4, 7));
+    };
+    [$port] = server('sequences-off', $env, true);
+    same([404, 404, 404, 404], $run($port, '203.0.113.180', '198.51.100.181'), 'off: the next address goes on');
+    [$port, , $errors] = server('sequences-on', $env + ['SEQUENCE_WINDOW' => '3600', 'SEQUENCE_LENGTH' => '3'], true);
+    same([404, 404, 404, 403], $run($port, '203.0.113.182', '198.51.100.183'), 'on: blocked on the third in a row');
+    usleep(100000);
+    $log = (string) @file_get_contents($errors);
+    foreach (['"sequence:continues=203.0.113.182"', '"campaign:c-203.0.113.182"'] as $text) {
+        truthy(str_contains($log, $text), "$text in the log");
+    }
+    [$port, , $errors] = server('sequences-bad', $env + ['SEQUENCE_LENGTH' => '2'], true);
+    same(200, http($port, 'GET', '/', BROWSER)[0], 'a bad length leaves the site up');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), 'sequence_length must be from 3 to 32'), 'and says why');
+});
+
 check('a tamper-evident log: off unless ARTEX_SHIELD_EVENT_CHAIN is on; on, one chain, keyed with its secret', function () {
     $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];

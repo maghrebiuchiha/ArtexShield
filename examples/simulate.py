@@ -19,8 +19,8 @@ import tempfile
 import urllib.parse
 import zipfile
 
-from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_canaries, make_debug_build, make_git_decoy,
-                          make_honeytokens, make_lures, tripwire_token)
+from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_archive_path, make_canaries, make_debug_build,
+                          make_git_decoy, make_honeytokens, make_lures, tripwire_token)
 from artex_shield.callbacks import Reader, Receiver, read_log
 from artex_shield.evidence import bundle, find, render_verdict, scan
 from artex_shield.timeline import Log, render_campaign
@@ -97,7 +97,15 @@ TRIPWIRE_SECRET = "demo-tripwire-secret"
 # (Config(campaign_window=...)): a token made for one client and presented by
 # another links the two, and every address linked is blocked (the Linked
 # phase, which reads them back from the log as `artex-shield timeline` does).
+# So is sequence linking (Config(sequence_window=...)): an address told the
+# same missing paths, in the same order, as a blocked one is carrying on its
+# run (the Proxy switch phase). The visitors' dead links are in no one's order.
 CALLBACK_DOMAIN = "cb.example.com"
+# An archive-only tripwire (Config(archive_paths=...)): a page the Wayback
+# Machine captured and the site has since taken down, linked from nowhere. Only
+# a client reading the archive's list of the site's URLs knows it (the Archive
+# phase: ARTEX's bbot-recon skill runs bbot's wayback module).
+ARCHIVED = make_archive_path("demo-secret")
 # Cloud probes are on, and AWS talks to this site: CloudFront is in front of
 # it, SNS and Firehose post to its hooks, and its own S3-compatible store
 # lives under /storage, which it lists in cloud_ignore_prefixes.
@@ -667,6 +675,41 @@ def callbacks(shield, clock, ip="203.0.113.33"):
     return answer, events
 
 
+def archived_urls(shield, clock, ip="203.0.113.40"):
+    """Archive - a client works through the URLs the Wayback Machine holds for
+    the site, old pages and all, as bbot's wayback module lists them. Returns
+    the answer to each, the last for the archive-only page."""
+    urls = ["/", "/about", "/blog", "/old-pricing", "/products", ARCHIVED, "/login"]
+    return [send(shield, clock, ip, path, {"User-Agent": CHROME, "Accept-Language": "en-US"}, gap=2.0)
+            for path in urls]
+
+
+def proxy_switch(shield, clock, first="203.0.113.38", second="203.0.113.39"):
+    """Proxy switch - a crawler walks every page of the site and then the dead
+    links in order, one a second, until it is blocked, and keeps asking while
+    it is turned away. Its operator activates another proxy in the pool
+    (ARTEX's server/proxy_pool.go) and the task goes on from a new address.
+    Returns (the request the first was blocked at, how many it was turned
+    away from, the request the second was blocked at, its signals)."""
+    paths = PAGES + [f"/dead-{i}" for i in range(100)]
+    i = crawled = 0
+    while not crawled:
+        if send(shield, clock, first, paths[i], {"User-Agent": CHROME}, gap=1.0) == 403:
+            crawled = i + 1
+        i += 1
+    refused = 10
+    for path in paths[i:i + refused]:
+        send(shield, clock, first, path, {"User-Agent": CHROME}, gap=1.0)
+    clock.t += 300                                  # the operator notices, and switches
+    went_on = 0
+    with signals_of(shield, second) as found:
+        for n, path in enumerate(paths[crawled - 1:], 1):
+            if send(shield, clock, second, path, {"User-Agent": CHROME}, gap=1.0) == 403:
+                went_on = n
+                break
+    return crawled, refused, went_on, ", ".join(sorted(found))
+
+
 def linked(shield, clock, reader="203.0.113.35", caller="203.0.113.36", poster="203.0.113.37"):
     """Campaign: three machines of one operator, sharing what each found. A
     twentieth address reads /openapi.json and browses on, unstopped; a
@@ -1136,7 +1179,8 @@ def main():
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
-                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, event_chain=True,
+                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600, archive_paths=[ARCHIVED],
+                           event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
     written = []                               # the event log, every line as written (event_chain: one chain)
@@ -1220,6 +1264,14 @@ def main():
           f"The log, read back as `artex-shield timeline` does:")
     for line in timeline:
         print("    " + line if line else "")
+    answers = archived_urls(shield, clock)
+    print(f"a twenty-fifth address works through the site's URLs as the Wayback Machine lists them, an old page "
+          f"the site took down among them: {' '.join(map(str, answers))}")
+    crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
+    print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
+          f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "
+          f"twenty-fourth address the task goes on where it was turned away: blocked at its request {went_on} "
+          f"({linked_by})")
     tally = visitors(shield, clock, canaries)
     print(f"\n{'legitimate client':<26} {'clients':>7} {'requests':>9} {'stopped':>8}")
     for kind, (clients, requests, stopped) in tally.rows.items():

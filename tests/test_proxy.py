@@ -29,7 +29,7 @@ from artex_shield import (GIT_DECOY_PLACES, Config, Shield, debug_build_html, de
                           lure_js, lure_robots, lure_tokens, make_debug_build, make_git_decoy, make_honeytokens,
                           make_lures, read_tripwire)
 from artex_shield.evidence import scan
-from artex_shield.proxy import Proxy, Settings, _connection_cap, _host_port, load_settings, main
+from artex_shield.proxy import VERSION_HEADERS, Proxy, Settings, _connection_cap, _host_port, load_settings, main
 
 from test_git_decoy import FILES as GIT_FILES, GIT, git, tree_entries
 from test_vectors import Runner, body as vector_body, load
@@ -84,6 +84,7 @@ class Origin:
         self.content_type = "application/json"
         self.handler = None
         self.writers = set()
+        self.extra = b""                  # more response headers, each ending in CRLF
 
     async def start(self):
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
@@ -113,8 +114,9 @@ class Origin:
                 req.body = await read_body(req.headers, reader)
                 body = json.dumps({"method": req.method, "target": req.target, "headers": req.headers,
                                    "body": hashlib.sha256(req.body).hexdigest(), "length": len(req.body)}).encode()
-                writer.write(b"HTTP/1.1 %d Whatever\r\nContent-Type: %s\r\nX-Origin: yes\r\n"
-                             b"Content-Length: %d\r\n\r\n%s" % (self.status, self.content_type.encode(), len(body), body))
+                writer.write(b"HTTP/1.1 %d Whatever\r\nContent-Type: %s\r\nX-Origin: yes\r\n%s"
+                             b"Content-Length: %d\r\n\r\n%s" % (self.status, self.content_type.encode(), self.extra,
+                                                                 len(body), body))
                 await writer.drain()
         except (ConnectionError, asyncio.IncompleteReadError):
             pass
@@ -227,6 +229,59 @@ class ProxyTest(unittest.IsolatedAsyncioTestCase):
     async def fetch(self, raw, method="GET"):
         async with self.client() as c:
             return await c.ask(raw, method)
+
+
+# ---- version hiding ---------------------------------------------------------------------
+VERSIONS = (b"Server: Apache/2.4.41 (Ubuntu)\r\nX-Powered-By: PHP/7.4.3\r\nx-generator: Drupal 9 (https://www.drupal.org)"
+            b"\r\nX-Pingback: https://shop.example/xmlrpc.php\r\nSet-Cookie: s=1; HttpOnly\r\n")
+
+
+class VersionsShown(ProxyTest):
+    async def test_off_by_default_the_sites_headers_pass_through(self):
+        self.origin.extra = VERSIONS
+        r = await self.fetch(get())
+        self.assertEqual((r.one("Server"), r.one("X-Powered-By"), r.one("X-Generator")),
+                         ("Apache/2.4.41 (Ubuntu)", "PHP/7.4.3", "Drupal 9 (https://www.drupal.org)"))
+
+
+class VersionsHidden(ProxyTest):
+    config = {"mode": "enforce", "git_decoy_secret": "a-long-random-secret-you-keep"}
+    settings = {"hide_headers": ["x-powered-by", "X-Generator", "X-Pingback"], "server_header": "web"}
+
+    async def test_the_listed_headers_are_taken_out_and_server_is_replaced(self):
+        self.origin.extra = VERSIONS
+        r = await self.fetch(get())
+        self.assertEqual(r.status, 200)
+        names = [k.lower() for k, _ in r.headers]
+        self.assertEqual(r.get("Server"), ["web"])
+        for name in ("x-powered-by", "x-generator", "x-pingback"):
+            self.assertNotIn(name, names)
+        self.assertEqual((r.one("X-Origin"), r.one("Set-Cookie"), r.one("Content-Type")),
+                         ("yes", "s=1; HttpOnly", "application/json"))
+        self.assertEqual(r.json()["method"], "GET")
+
+    async def test_the_proxys_own_answers_carry_the_same_server(self):
+        decoy = await self.fetch(get("/.git/HEAD"))                          # the decoy .git/
+        self.assertEqual((decoy.status, decoy.get("Server")), (200, ["web"]))
+        bad = await self.fetch(b"GET / HTTP/1.1\r\nHost: shop.example\r\nContent-Length: x\r\n\r\n")
+        self.assertEqual((bad.status, bad.get("Server")), (400, ["web"]))
+        blocked = await self.fetch(get(extra=SCANNER))
+        self.assertEqual((blocked.status, blocked.get("Server")), (403, ["web"]))
+
+    def test_settings(self):
+        for bad in ({"hide_headers": "X-Powered-By"}, {"hide_headers": ["X-Powered-By:"]},
+                    {"hide_headers": ["Content-Length"]}, {"hide_headers": ["transfer-encoding"]},
+                    {"hide_headers": ["Content-Type"]}, {"hide_headers": ["Connection"]},
+                    {"server_header": "web\r\nSet-Cookie: x=1"}, {"server_header": " web"},
+                    {"server_header": "x" * 101}, {"server_header": "caf\u00e9"}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                Settings(backend="http://127.0.0.1:1", **bad)
+        s = Settings(backend="http://127.0.0.1:1", hide_headers=list(VERSION_HEADERS), server_header="nginx")
+        self.assertEqual((len(s.hide_headers), s.server_header), (len(VERSION_HEADERS), "nginx"))
+        loaded = load_settings(env={"ARTEX_SHIELD_BACKEND": "http://127.0.0.1:1",
+                                    "ARTEX_SHIELD_HIDE_HEADERS": "X-Powered-By, X-Generator",
+                                    "ARTEX_SHIELD_SERVER_HEADER": "web"})
+        self.assertEqual((loaded.hide_headers, loaded.server_header), (["X-Powered-By", "X-Generator"], "web"))
 
 
 # ---- forwarding -----------------------------------------------------------------------

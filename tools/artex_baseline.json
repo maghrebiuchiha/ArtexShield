@@ -1,5 +1,5 @@
 {
-  "artex_commit": "f2723d43a27d422cf73dfbbd9941fa08025d8bd3",
+  "artex_commit": "e9d4217e677842ec3cf1fd36e8b981659cf98bfe",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
     "browser.automation_hiding": {
@@ -26,6 +26,10 @@
       ]
     },
     "egress.proxy_pool": {
+      "file": "server/proxy_pool.go",
+      "value": true
+    },
+    "egress.proxy_pool_switch": {
       "file": "server/proxy_pool.go",
       "value": true
     },
@@ -269,9 +273,13 @@
         "second_only_after": 405
       }
     },
+    "probe.fingerprint_server_header": {
+      "file": "server/target_fingerprint.go",
+      "value": true
+    },
     "probe.fingerprint_source": {
       "file": "server/target_fingerprint.go",
-      "value": "sha256:59feff12a66fdaf6"
+      "value": "sha256:210f53ac995b69ab"
     },
     "probe.fingerprint_timeouts": {
       "file": "server/target_fingerprint.go",
@@ -280,6 +288,28 @@
         "request_s": 3.0,
         "whole_s": 4.0
       }
+    },
+    "recon.archived_urls": {
+      "file": "skills/bbot-recon/SKILL.md",
+      "value": [
+        "wayback"
+      ]
+    },
+    "recon.ct_subdomains": {
+      "file": "skills/bbot-recon/SKILL.md",
+      "value": [
+        "certspotter",
+        "crt",
+        "crt_db"
+      ]
+    },
+    "recon.takeover_preset": {
+      "file": "skills/bbot-recon/SKILL.md",
+      "value": "baddns-heavy"
+    },
+    "skills.patch_diff": {
+      "file": "skills/patch-diff/SKILL.md",
+      "value": true
     },
     "tools.apt": {
       "file": "Dockerfile",
@@ -369,6 +399,7 @@
     "tools.pip_locks": {
       "file": "Dockerfile",
       "value": [
+        "requirements-bbot-meteorjson.lock",
         "requirements-bbot.lock"
       ]
     },

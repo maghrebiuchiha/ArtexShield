@@ -49,6 +49,7 @@ _KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most on
 _GIT_KINDS = {"": 1, "HEAD": 2, "config": 4, "index": 8}
 _GIT_FIRED = 32                      # behavior:git-dumper has fired in this window
 _CAMPAIGN_SIZE = 64                  # addresses one campaign holds
+_SEQ_MEMORY = 32                     # paths in a client's sequence (Config.sequence_window)
 
 
 def _printable(data: "Optional[str | bytes]", limit: int = 1024) -> str:
@@ -114,6 +115,11 @@ class Config:
     # Decoy downloads (see make_debug_build()): fetching one blocks at once,
     # whatever block_score is.
     debug_build_paths: List[str] = field(default_factory=list)
+    # Archive-only tripwires, off unless listed (see make_archive_path()):
+    # paths a web archive captured and your site no longer has or links to.
+    # Only someone reading the archive's list of your URLs knows them, so a
+    # request for one is a hard signal (decoy:archive-url, 100).
+    archive_paths: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -332,6 +338,25 @@ class Config:
     # Allowlisted addresses are never linked, nor is a request a page induced.
     # Needs tripwire_secret; 86400 is a reasonable setting.
     campaign_window: float = 0.0
+    # Sequence linking, off unless set: a number of seconds. Each client's
+    # sequence is the paths it was told do not exist, in order (those the
+    # enumeration sensor counts: not under enum_ignore_prefixes, not with an
+    # extension in enum_ignore_extensions), and, while it is blocked in
+    # enforce mode, those it asks for. When an address is blocked, the runs of
+    # sequence_length paths in a row in its sequence are kept for this long,
+    # and so is each run its sequence ends with as it goes on while blocked.
+    # Another address told that sequence_length paths, one after another,
+    # do not exist, in the same order as one kept, is carrying on where the
+    # blocked one left off: it is blocked (sequence:continues=<the other>),
+    # and both join one campaign (as campaign_window says). Pages the site
+    # serves are never in anyone's sequence, so visitors browsing the same
+    # pages, in whatever order, are never linked. ARTEX's operator moves its
+    # agents to another exit address by activating another proxy in its pool;
+    # 3600 is a reasonable setting. Needs no tripwire_secret.
+    sequence_window: float = 0.0
+    # How many missing paths in a row must match, from 3 to 32: more is
+    # stricter. A run never holds the same path twice.
+    sequence_length: int = 6
     # A tamper-evident event log, off unless set: each event also carries
     # chain (this process's chain, 16 hex digits), seq (its place in it) and
     # prev (the SHA-256 of the event line before it, all zeros for the first),
@@ -364,6 +389,10 @@ class Config:
             raise ValueError("git_dumper_window must be 0 (off) or positive")
         if not self.campaign_window >= 0:
             raise ValueError("campaign_window must be 0 (off) or positive")
+        if not self.sequence_window >= 0:
+            raise ValueError("sequence_window must be 0 (off) or positive")
+        if not 3 <= self.sequence_length <= _SEQ_MEMORY:
+            raise ValueError(f"sequence_length must be from 3 to {_SEQ_MEMORY}")
         if not self.strike_memory >= 0:
             raise ValueError("strike_memory must be 0 or more")
         for name in ("half_life", "rate_window", "enum_window", "slow_enum_window", "block_ttl", "wordlist_window",
@@ -380,6 +409,9 @@ class Config:
             raise ValueError("honeytokens must be a list of values (or make_honeytokens(...)), not one string")
         if isinstance(self.debug_build_paths, str):
             raise ValueError("debug_build_paths must be a list, not one string")
+        if isinstance(self.archive_paths, str):
+            raise ValueError("archive_paths must be a list, not one string")
+        _prefixes(self.archive_paths, "archive_paths")
         if isinstance(self.lure_tokens, (str, bytes)) or not isinstance(self.lure_tokens, Mapping):
             raise ValueError("lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))")
         self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
@@ -473,7 +505,7 @@ class _Track:
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
-                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held")
+                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -514,6 +546,8 @@ class _Track:
         self.ev_at = 0.0                 # when this half-life of its events began (0: none),
         self.ev_n = 0                    # the events logged in it (Config.event_budget),
         self.ev_held = 0                 # and those held back
+        self.seq: Optional[array] = None  # its sequence (sequence_window): missing paths (hashes), oldest first,
+        self.seq_at = 0.0                # and when the last was added
 
     @property
     def score(self) -> float:
@@ -522,14 +556,15 @@ class _Track:
 
 class _Campaign:
     """Addresses linked by tripwire tokens one presented and another was given
-    (Config.campaign_window): up to _CAMPAIGN_SIZE track keys, first linked
+    (Config.campaign_window), or by one carrying on another's sequence
+    (Config.sequence_window): up to _CAMPAIGN_SIZE track keys, first linked
     first."""
     __slots__ = ("id", "created", "linked", "members")
 
     def __init__(self, cid: str, now: float):
         self.id = cid
         self.created = now           # when it was made: of two that merge, the older keeps its name
-        self.linked = now            # its last link: it is kept until campaign_window after
+        self.linked = now            # its last link: it is kept until the longer window after
         self.members: List[str] = []
 
 
@@ -582,6 +617,7 @@ class Shield:
         self._cloud_hosts = _hosts(self.cfg.cloud_ignore_hosts, "cloud_ignore_hosts")
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
+        self._archive = {_norm_path(p) for p in self.cfg.archive_paths}
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
@@ -595,6 +631,9 @@ class Shield:
         # Campaigns (Config.campaign_window): id -> campaign, least recently linked first, and key -> its campaign.
         self._campaigns: "OrderedDict[str, _Campaign]" = OrderedDict()
         self._campaign_of: Dict[str, str] = {}
+        self._campaign_life = max(self.cfg.campaign_window, self.cfg.sequence_window)
+        # Runs of the sequences of blocked clients (Config.sequence_window): run -> (key, until when), earliest first.
+        self._runs: "OrderedDict[Tuple[int, ...], Tuple[str, float]]" = OrderedDict()
         self._tls_deny = {str(v).lower() for v in self.cfg.tls_denylist}
         secret = self.cfg.client_check_secret
         self._check_key = secret.encode() if secret else secrets.token_bytes(32)
@@ -753,6 +792,8 @@ class Shield:
             # stop the client, so there it keeps looking: see below.) On a
             # decoy surface the surface answers it, once out of the lock.
             if enforce and self._blocked(key, now):
+                if cfg.sequence_window and not induced and self._guess(path, npath):
+                    self._sequence(self._track(key, now), key, npath, now, True)
                 if not surface:
                     return Decision("block", enforce, cfg.block_score, ["blocklist"], ref, ip, decoy=decoy)
                 cornered = True
@@ -904,12 +945,20 @@ class Shield:
                 hits.append(("recon:serialized-artifact", 60.0, False))
             elif ARTIFACT_LISTING.search(npath):
                 hits.append(("recon:artifact-listing", 40.0, False))
-        guess = missing and not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
+        guess = missing and self._guess(path, npath)
         with self._state():
             t = self._tracks.get(key)
-            if t is None or self._blocked(key, now):
+            if t is None:
+                return
+            if self._blocked(key, now):
+                if guess and cfg.sequence_window:   # what it asks for while blocked goes on in its sequence
+                    self._sequence(t, key, npath, now, True)
                 return
             self._decay(t, now)
+            # Carrying on a blocked client's sequence of missing paths.
+            other = self._sequence(t, key, npath, now, False) if guess and cfg.sequence_window else None
+            if other is not None:
+                hits.append((f"sequence:continues={other}", cfg.block_score, False))
             # Enumeration is many different missing paths. Asking again for one
             # already counted (polling, a reload, the same dead link on every
             # page) adds nothing, however often it happens.
@@ -963,10 +1012,14 @@ class Shield:
                 return
             self._add(t, hits)
             labels = [l for l, _, _ in hits]
+            campaign, linked = self._unite(key, other, now) if other is not None else (None, [])
+            labels += linked
             score = t.score
             if score >= cfg.block_score:
                 self._block(t, key, now)
                 self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
+                if campaign is not None:
+                    self._fan_out(campaign, key, now)
             else:
                 due = self._event_due(t, now)
                 if due is not None:
@@ -1404,6 +1457,9 @@ class Shield:
             hits.append(("decoy:canary-path", 100.0, False))
         elif SENSITIVE_PATHS.search(npath):
             hits.append(("decoy:sensitive-file-probe", 60.0, False))
+        # Known only from a web archive's list of the site's URLs.
+        if npath in self._archive:
+            hits.append(("decoy:archive-url", 100.0, False))
         if npath in self._builds:                   # worth a block on its own, whatever block_score is
             hits.append(("decoy:debug-build", max(100.0, cfg.block_score), False))
 
@@ -1534,6 +1590,10 @@ class Shield:
         t.hard = t.soft_points = 0.0     # served its sentence when the block expires
         t.throttled_until = 0.0
         del t.not_found[:]
+        if t.seq and now - t.seq_at <= self.cfg.sequence_window:
+            n = self.cfg.sequence_length
+            for i in range(len(t.seq) - n + 1):
+                self._keep_run(tuple(t.seq[i:i + n]), key, now)
         self._want_export(self._escalate(key, now))
 
     def _escalate(self, key: str, now: float) -> List[str]:
@@ -1595,11 +1655,16 @@ class Shield:
         if (not window or wire is None or wire.client == key or now - wire.issued > window
                 or _key_in_nets(wire.client, self._allowed)):
             return None, []
+        return self._unite(key, wire.client, now)
+
+    def _unite(self, key: str, other: str, now: float) -> Tuple[_Campaign, List[str]]:
+        """Put `key` in one campaign with `other`, whose token it presented or
+        whose sequence it carried on; as _link says."""
         self._prune_campaigns(now)
-        theirs, mine = self._campaign_for(wire.client), self._campaign_for(key)
+        theirs, mine = self._campaign_for(other), self._campaign_for(key)
         labels = []
         if theirs is None and mine is None:
-            c = self._campaigns[f"c-{wire.client}"] = _Campaign(f"c-{wire.client}", now)
+            c = self._campaigns[f"c-{other}"] = _Campaign(f"c-{other}", now)
         elif theirs is None or mine is None or theirs is mine:
             c = theirs or mine
         else:                                       # two campaigns: the older one takes the other in
@@ -1609,7 +1674,7 @@ class Shield:
                 del self._campaign_of[member]
                 self._join(c, member)
             labels.append(f"campaign:merged={gone.id}")
-        self._join(c, wire.client)
+        self._join(c, other)
         self._join(c, key)
         c.linked = now
         self._campaigns.move_to_end(c.id)
@@ -1627,9 +1692,10 @@ class Shield:
             self._campaign_of[key] = c.id
 
     def _prune_campaigns(self, now: float) -> None:
-        """Forget campaigns not linked within campaign_window, and the least
-        recently linked while the addresses in them outnumber max_tracks."""
-        window, campaigns = self.cfg.campaign_window, self._campaigns
+        """Forget campaigns not linked within the longer of campaign_window and
+        sequence_window, and the least recently linked while the addresses in
+        them outnumber max_tracks."""
+        window, campaigns = self._campaign_life, self._campaigns
         while campaigns:
             c = next(iter(campaigns.values()))
             if c.linked + window > now and len(self._campaign_of) <= self.cfg.max_tracks:
@@ -1637,6 +1703,47 @@ class Shield:
             del campaigns[c.id]
             for member in c.members:
                 del self._campaign_of[member]
+
+    # ---- sequences -------------------------------------------------------------
+    def _guess(self, path: str, npath: str) -> bool:
+        """Whether a missing `path` is one the enumeration sensor counts."""
+        return not _under(path, self._enum_skip) and _extension(npath) not in self._enum_skip_ext
+
+    def _sequence(self, t: _Track, key: str, npath: str, now: float, blocked: bool) -> Optional[str]:
+        """Add `npath` to the client's sequence (Config.sequence_window),
+        unless it is one of the last sequence_length - 1 there, so that no run
+        holds a path twice. A blocked client's run its sequence now ends with
+        is kept; for any other, returns the blocked client one kept that run,
+        if any: it is carrying on where that one left off."""
+        cfg, n = self.cfg, self.cfg.sequence_length
+        if t.seq is None or now - t.seq_at > cfg.sequence_window:     # none yet, or too long ago to go on from
+            t.seq = array("q")
+        h = hash(npath)
+        if h in t.seq[len(t.seq) - n + 1:]:
+            return None
+        if len(t.seq) >= _SEQ_MEMORY:
+            del t.seq[0]
+        t.seq.append(h)
+        t.seq_at = now
+        if len(t.seq) < n:
+            return None
+        run = tuple(t.seq[-n:])
+        if blocked:
+            self._keep_run(run, key, now)
+            return None
+        kept = self._runs.get(run)
+        if kept is None or kept[1] <= now or kept[0] == key or _key_in_nets(kept[0], self._allowed):
+            return None
+        return kept[0]
+
+    def _keep_run(self, run: Tuple[int, ...], key: str, now: float) -> None:
+        """Keep `run`, from the sequence of the blocked client `key`, for
+        sequence_window; at most max_tracks runs, the earliest dropped first."""
+        runs = self._runs
+        runs[run] = (key, now + self.cfg.sequence_window)
+        runs.move_to_end(run)
+        while runs and (len(runs) > self.cfg.max_tracks or next(iter(runs.values()))[1] <= now):
+            runs.popitem(last=False)
 
     def _fan_out(self, c: _Campaign, key: str, now: float) -> None:
         """Block every address in `c` not blocked already, until the block on
@@ -1700,11 +1807,13 @@ class Shield:
 
     def unblock(self, ip: str) -> bool:
         """Lift the block on `ip`, including a wider IPv6 prefix that covers it,
-        forget its score and its past blocks, and take it out of its
-        campaign."""
+        forget its score and its past blocks, take it out of its campaign,
+        and forget the runs of its sequence kept to link others."""
         with self._state():
             key = _track_key(ip)
             self._tracks.pop(key, None)
+            for run in [r for r, (k, _) in self._runs.items() if k == key]:
+                del self._runs[run]
             self._strikes.pop(key, None)            # its next block, if any, is a first one again
             c = self._campaigns.get(self._campaign_of.pop(key, ""))
             if c is not None:

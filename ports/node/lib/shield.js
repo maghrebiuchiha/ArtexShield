@@ -25,6 +25,7 @@ const KNOWN_REFRESH = 86400;       // a known name's time is renewed at most onc
 const GIT_KINDS = new Map([["", 1], ["HEAD", 2], ["config", 4], ["index", 8]]);
 const GIT_FIRED = 32;              // behavior:git-dumper has fired in this window
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
+const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
 
 /** A path as a short digest: kept whole, paths a client chose would make its track hold megabytes. */
 function digest(npath) {
@@ -124,6 +125,8 @@ class Track {
     this.evAt = 0;                  // when this half-life of its events began (0: none),
     this.evN = 0;                   // the events logged in it (eventBudget),
     this.evHeld = 0;                // and those held back
+    this.seq = null;                // its sequence (sequenceWindow): missing paths, oldest first,
+    this.seqAt = 0;                 // and when the last was added
   }
 
   get score() { return this.hard + this.softPoints; }
@@ -192,6 +195,7 @@ class Shield {
     this.cloudSkip = this.cfg.cloudIgnorePrefixes;
     this.cloudHosts = this.cfg.cloudIgnoreHosts;
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
+    this.archive = new Set(this.cfg.archivePaths.map(normPath));
     // Honeytokens in the order they are looked for: lure values first, by code
     // point (UTF-8 byte order), so a request with two names the same place in
     // every port; then the rest as given.
@@ -206,6 +210,10 @@ class Shield {
     // recently linked first, and key -> its campaign's id.
     this.campaigns = new Map();
     this.campaignOf = new Map();
+    this.campaignLife = Math.max(this.cfg.campaignWindow, this.cfg.sequenceWindow);
+    // Runs of the sequences of blocked clients (sequenceWindow): run (its
+    // paths joined by NUL) -> [key, until when], earliest first.
+    this.runs = new Map();
     this.probeBits = new Map(S.OPENING_PROBE_PATHS.map((p, i) => [p, 1 << i]));
     this.tlsDeny = new Set(this.cfg.tlsDenylist.map((v) => String(v).toLowerCase()));
     this.engagements = this.cfg.engagements.map((e) => ({ ...e, nets: nets(e.cidrs) }));
@@ -307,6 +315,9 @@ class Shield {
       hits.push(["artex:unverified-assessment-label", 100, false]);
     }
     if (enforce && this.blocked(key, now)) {
+      if (cfg.sequenceWindow && !induced && this.isGuess(path, npath)) {
+        this.sequence(this.track(key, now), key, npath, now, true);
+      }
       if (!surface) return new Decision("block", enforce, cfg.blockScore, ["blocklist"], ref, clientIp, { decoy });
       const [cornerLured, cornerWire] = this.lureHits(npath, query, h, body, key);
       return this.cornered(clientIp, key, now, method, path, query, body, ua, ref, surface, cornerLured,
@@ -423,10 +434,17 @@ class Shield {
       if (S.SERIALIZED_ARTIFACT.test(npath)) hits.push(["recon:serialized-artifact", 60, false]);
       else if (S.ARTIFACT_LISTING.test(npath)) hits.push(["recon:artifact-listing", 40, false]);
     }
-    const guess = missing && !under(path, this.enumSkip) && !this.enumSkipExt.has(extension(npath));
+    const guess = missing && this.isGuess(path, npath);
     const t = this.tracks.get(key);
-    if (t === undefined || this.blocked(key, now)) return;
+    if (t === undefined) return;
+    if (this.blocked(key, now)) {
+      if (guess && cfg.sequenceWindow) this.sequence(t, key, npath, now, true);   // goes on in its sequence
+      return;
+    }
     this.decay(t, now);
+    // Carrying on a blocked client's sequence of missing paths.
+    const other = guess && cfg.sequenceWindow ? this.sequence(t, key, npath, now, false) : null;
+    if (other !== null) hits.push([`sequence:continues=${other}`, cfg.blockScore, false]);
     if (guess && this.newlyMissing(t, npath, now)) {
       t.notFound.push(now);
       if (cfg.slowEnumBudget) {
@@ -480,10 +498,13 @@ class Shield {
     if (!hits.length) return;
     this.add(t, hits);
     const labels = hits.map(([l]) => l);
+    const [campaign, linked] = other !== null ? this.unite(key, other, now) : [null, []];
+    labels.push(...linked);
     const score = t.score;
     if (score >= cfg.blockScore) {
       this.block(t, key, now);
       this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
+      if (campaign) this.fanOut(campaign, key, now);
     } else {
       const due = this.eventDue(t, now);
       if (due) this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", { ...this.info(key), ...due });
@@ -910,6 +931,8 @@ class Shield {
     const hits = [];
     if (this.canaries.has(npath)) hits.push(["decoy:canary-path", 100, false]);
     else if (S.SENSITIVE_PATHS.test(npath)) hits.push(["decoy:sensitive-file-probe", 60, false]);
+    // Known only from a web archive's list of the site's URLs.
+    if (this.archive.has(npath)) hits.push(["decoy:archive-url", 100, false]);
     // worth a block on its own, whatever blockScore is
     if (this.builds.has(npath)) hits.push(["decoy:debug-build", Math.max(100, cfg.blockScore), false]);
 
@@ -1039,6 +1062,10 @@ class Shield {
     t.softPoints = 0;
     t.throttledUntil = 0;
     t.notFound.items.length = 0;
+    if (t.seq && now - t.seqAt <= this.cfg.sequenceWindow) {
+      const n = this.cfg.sequenceLength;
+      for (let i = 0; i + n <= t.seq.length; i++) this.keepRun(t.seq.slice(i, i + n).join("\0"), key, now);
+    }
     this.escalate(key, now);
   }
 
@@ -1101,13 +1128,19 @@ class Shield {
         || ip.keyInNets(wire.client, this.allowed)) {
       return [null, []];
     }
+    return this.unite(key, wire.client, now);
+  }
+
+  /** Put `key` in one campaign with `other`, whose token it presented or
+   * whose sequence it carried on; as link() says. */
+  unite(key, other, now) {
     this.pruneCampaigns(now);
-    const theirs = this.campaignFor(wire.client);
+    const theirs = this.campaignFor(other);
     const mine = this.campaignFor(key);
     const labels = [];
     let c;
     if (!theirs && !mine) {
-      c = { id: `c-${wire.client}`, created: now, linked: now, members: [] };
+      c = { id: `c-${other}`, created: now, linked: now, members: [] };
       this.campaigns.set(c.id, c);
     } else if (!theirs || !mine || theirs === mine) {
       c = theirs || mine;
@@ -1122,7 +1155,7 @@ class Shield {
       }
       labels.push(`campaign:merged=${gone.id}`);
     }
-    this.join(c, wire.client);
+    this.join(c, other);
     this.join(c, key);
     c.linked = now;
     this.campaigns.delete(c.id);                  // most recently linked last
@@ -1144,13 +1177,54 @@ class Shield {
     }
   }
 
-  /** Forget campaigns not linked within campaignWindow, and the least recently
-   * linked while the addresses in them outnumber maxTracks. */
+  /** Forget campaigns not linked within the longer of campaignWindow and
+   * sequenceWindow, and the least recently linked while the addresses in them
+   * outnumber maxTracks. */
   pruneCampaigns(now) {
     for (const c of Array.from(this.campaigns.values())) {
-      if (c.linked + this.cfg.campaignWindow > now && this.campaignOf.size <= this.cfg.maxTracks) break;
+      if (c.linked + this.campaignLife > now && this.campaignOf.size <= this.cfg.maxTracks) break;
       this.campaigns.delete(c.id);
       for (const member of c.members) this.campaignOf.delete(member);
+    }
+  }
+
+  // ---- sequences -----------------------------------------------------------------------
+  /** Whether a missing `path` is one the enumeration sensor counts. */
+  isGuess(path, npath) {
+    return !under(path, this.enumSkip) && !this.enumSkipExt.has(extension(npath));
+  }
+
+  /** Add `npath` to the client's sequence (sequenceWindow), unless it is one
+   * of the last sequenceLength - 1 there, so that no run holds a path twice.
+   * A blocked client's run its sequence now ends with is kept; for any other,
+   * returns the blocked client one kept that run, if any (null otherwise): it
+   * is carrying on where that one left off. */
+  sequence(t, key, npath, now, blocked) {
+    const n = this.cfg.sequenceLength;
+    if (t.seq === null || now - t.seqAt > this.cfg.sequenceWindow) t.seq = [];   // none yet, or too long ago
+    if (t.seq.slice(Math.max(t.seq.length - n + 1, 0)).includes(npath)) return null;
+    if (t.seq.length >= SEQ_MEMORY) t.seq.shift();
+    t.seq.push(npath);
+    t.seqAt = now;
+    if (t.seq.length < n) return null;
+    const run = t.seq.slice(-n).join("\0");
+    if (blocked) {
+      this.keepRun(run, key, now);
+      return null;
+    }
+    const kept = this.runs.get(run);
+    if (kept === undefined || kept[1] <= now || kept[0] === key || ip.keyInNets(kept[0], this.allowed)) return null;
+    return kept[0];
+  }
+
+  /** Keep `run`, from the sequence of the blocked client `key`, for
+   * sequenceWindow; at most maxTracks runs, the earliest dropped first. */
+  keepRun(run, key, now) {
+    this.runs.delete(run);
+    this.runs.set(run, [key, now + this.cfg.sequenceWindow]);
+    for (const [r, [, until]] of this.runs) {
+      if (this.runs.size <= this.cfg.maxTracks && until > now) break;
+      this.runs.delete(r);
     }
   }
 
@@ -1191,10 +1265,12 @@ class Shield {
   }
 
   /** Lift the block on `addr`, including a wider IPv6 prefix that covers it,
-   * forget its score and its past blocks, and take it out of its campaign. */
+   * forget its score and its past blocks, take it out of its campaign, and
+   * forget the runs of its sequence kept to link others. */
   unblock(addr) {
     const key = ip.trackKey(addr);
     this.tracks.delete(key);
+    for (const [run, [k]] of Array.from(this.runs)) if (k === key) this.runs.delete(run);
     this.strikes.delete(key);       // its next block, if any, is a first one again
     const c = this.campaigns.get(this.campaignOf.get(key) || "");
     this.campaignOf.delete(key);

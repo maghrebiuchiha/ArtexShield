@@ -30,6 +30,7 @@ local sub, find, gsub, format, concat, sort = string.sub, string.find, string.gs
     table.sort
 local floor, ceil, max, min, sqrt, log = math.floor, math.ceil, math.max, math.min, math.sqrt, math.log
 local insert, remove = table.insert, table.remove
+local unpack = unpack or table.unpack
 local push, score_of = track_.push, track_.score
 
 local MISSING_MEMORY = 128
@@ -47,6 +48,7 @@ local BLOCK_GRACE = 3600                  -- an expired block's entry is kept th
 local GIT_KINDS = {[""] = 1, HEAD = 2, config = 4, index = 8}
 local GIT_FIRED = 32
 local CAMPAIGN_SIZE = 64                  -- addresses one campaign holds
+local SEQ_MEMORY = 32                     -- paths in a client's sequence (sequence_window)
 
 local _M = {}
 local Shield = {}
@@ -119,6 +121,10 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.canary_paths) do
         self.canaries[util.norm_path(tostring(p))] = true
     end
+    self.archive = {}
+    for _, p in ipairs(cfg.archive_paths) do
+        self.archive[util.norm_path(tostring(p))] = true
+    end
     self.builds = {}
     for _, p in ipairs(cfg.debug_build_paths) do
         self.builds[util.norm_path(tostring(p))] = true
@@ -173,6 +179,7 @@ function _M.new(options, opts)
         end
     end
     self.history = max(cfg.rate_limit, cfg.cadence_samples)
+    self.campaign_life = max(cfg.campaign_window, cfg.sequence_window)
     self.track_ttl = max(7 * 86400, 2 * cfg.max_block_ttl, 2 * cfg.client_check_ttl)
     self.stats = {requests = 0, throttled = 0, blocked = 0, friendly = 0, unidentified = 0, refused = 0}
     self.sig = signatures.get()
@@ -296,7 +303,7 @@ local function block_until(self, k)
     return self.bdict:get("b:" .. k)
 end
 
-local prune_blocks
+local prune_blocks, keep_run
 
 local function set_block(self, cx, k, expiry, now)
     lock(self, cx, "blocks")
@@ -447,6 +454,12 @@ local function block(self, cx, t, key, now)
     end
     set_block(self, cx, key, now + ttl, now)
     t.hard, t.soft_points, t.throttled_until, t.not_found = 0, 0, 0, {}
+    if t.seq[1] and now - t.seq_at <= cfg.sequence_window then
+        local n = cfg.sequence_length
+        for i = 1, #t.seq - n + 1 do
+            keep_run(self, {unpack(t.seq, i, i + n - 1)}, key, now)
+        end
+    end
     escalate(self, cx, key, now)
 end
 
@@ -609,10 +622,11 @@ end
 
 -- ---- campaigns ---------------------------------------------------------------------------
 -- Addresses linked by tripwire tokens one presented and another was given
--- (campaign_window), kept in the tracks dict: "cg:<id>" holds
+-- (campaign_window), or by one carrying on another's sequence
+-- (sequence_window), kept in the tracks dict: "cg:<id>" holds
 -- "created|linked|key,key,..." (up to CAMPAIGN_SIZE track keys, first linked
 -- first), and "cm:<key>" the id of the campaign key is in. A campaign lapses
--- campaign_window after its last link; the dict keeps both a minute longer.
+-- the longer window after its last link; the dict keeps both a minute longer.
 local function campaign_get(self, id, now)
     local raw = id and self.tdict:get("cg:" .. id)
     if not raw then
@@ -620,7 +634,7 @@ local function campaign_get(self, id, now)
     end
     local created, linked, list = raw:match("^([^|]*)|([^|]*)|(.*)$")
     created, linked = tonumber(created), tonumber(linked)
-    if not created or not linked or linked + self.cfg.campaign_window <= now then
+    if not created or not linked or linked + self.campaign_life <= now then
         return nil
     end
     local members = {}
@@ -654,18 +668,13 @@ end
 -- the campaign and the labels for the request, campaign:<id> and, when two
 -- campaigns merged, campaign:merged=<the one taken in>; nil, {} when nothing
 -- is linked.
-local function link(self, cx, key, wire, now)
-    local window = self.cfg.campaign_window
-    if window <= 0 or not wire or wire.client == key or now - wire.issued > window
-            or ip.key_in_nets(wire.client, self.allowed) then
-        return nil, {}
-    end
+local function unite(self, cx, key, other, now)
     lock(self, cx, "campaigns")
     local d = self.tdict
-    local theirs, mine = campaign_for(self, wire.client, now), campaign_for(self, key, now)
+    local theirs, mine = campaign_for(self, other, now), campaign_for(self, key, now)
     local labels, c = {}, nil
     if not theirs and not mine then
-        c = {id = "c-" .. wire.client, created = now, linked = now, members = {}}
+        c = {id = "c-" .. other, created = now, linked = now, members = {}}
     elseif not theirs or not mine or theirs.id == mine.id then
         c = theirs or mine
     else                                        -- two campaigns: the older one takes the other in
@@ -682,10 +691,10 @@ local function link(self, cx, key, wire, now)
         end
         labels[1] = "campaign:merged=" .. gone.id
     end
-    join(c, wire.client)
+    join(c, other)
     join(c, key)
     c.linked = now
-    local ttl = ceil(window) + 60
+    local ttl = ceil(self.campaign_life) + 60
     local ok, err = d:set("cg:" .. c.id, format("%.17g|%.17g|%s", c.created, c.linked, concat(c.members, ",")), ttl)
     if not ok then
         ngx.log(ngx.ERR, "artex-shield: cannot keep campaign ", c.id, ": ", err)
@@ -696,6 +705,77 @@ local function link(self, cx, key, wire, now)
     unlock(self, cx, "campaigns")
     insert(labels, 1, "campaign:" .. c.id)
     return c, labels
+end
+
+local function link(self, cx, key, wire, now)
+    local window = self.cfg.campaign_window
+    if window <= 0 or not wire or wire.client == key or now - wire.issued > window
+            or ip.key_in_nets(wire.client, self.allowed) then
+        return nil, {}
+    end
+    return unite(self, cx, key, wire.client, now)
+end
+
+-- ---- sequences ---------------------------------------------------------------------------
+-- Whether a missing path is one the enumeration sensor counts.
+local function is_guess(self, path, npath)
+    return not util.under(path, self.cfg.enum_ignore_prefixes) and not self.enum_skip_ext[util.extension(npath)]
+end
+
+-- Keep run (a list of path digests), from the sequence of the blocked client
+-- key, for sequence_window: "sq:<digest of the run>" holds "key=until" in the
+-- tracks dict, lapsing then.
+function keep_run(self, run, key, now)
+    local window = self.cfg.sequence_window
+    local ok, err = self.tdict:set("sq:" .. ngx.md5(concat(run, ",")), key .. "=" .. format("%.17g", now + window),
+        ceil(window) + 60)
+    if not ok then
+        ngx.log(ngx.ERR, "artex-shield: cannot keep a run of ", key, "'s sequence: ", err)
+    end
+end
+
+-- Add npath to the client's sequence (sequence_window), unless it is one of
+-- the last sequence_length - 1 there, so that no run holds a path twice. A
+-- blocked client's run its sequence now ends with is kept; for any other,
+-- returns the blocked client one kept that run, if any (nil otherwise): it is
+-- carrying on where that one left off. "sx:<key>" is when the client was last
+-- unblocked, which forgets the runs kept for it before.
+local function sequence(self, t, key, npath, now, is_blocked)
+    local cfg = self.cfg
+    local n = cfg.sequence_length
+    if t.seq_at == 0 or now - t.seq_at > cfg.sequence_window then    -- none yet, or too long ago
+        t.seq = {}
+    end
+    local seq, d = t.seq, sub(ngx.md5(npath), 1, 16)
+    for i = max(#seq - n + 2, 1), #seq do
+        if seq[i] == d then
+            return nil
+        end
+    end
+    if #seq >= SEQ_MEMORY then
+        remove(seq, 1)
+    end
+    seq[#seq + 1] = d
+    t.seq_at = now
+    if #seq < n then
+        return nil
+    end
+    local run = {unpack(seq, #seq - n + 1, #seq)}
+    if is_blocked then
+        keep_run(self, run, key, now)
+        return nil
+    end
+    local raw = self.tdict:get("sq:" .. ngx.md5(concat(run, ",")))
+    local other, untl = (raw or ""):match("^(.*)=([^=]*)$")
+    untl = tonumber(untl)
+    if not other or not untl or untl <= now or other == key or ip.key_in_nets(other, self.allowed) then
+        return nil
+    end
+    local cleared = self.tdict:get("sx:" .. other)
+    if cleared and cleared >= untl - cfg.sequence_window then
+        return nil                                  -- kept before it was unblocked
+    end
+    return other
 end
 
 -- Block every address in campaign c not blocked already, until the block on
@@ -1013,6 +1093,10 @@ local function scan(self, method, npath, query, h, order, ua)
         hits[#hits + 1] = {"decoy:canary-path", 100, false}
     elseif search(sig.sensitive_paths, npath) then
         hits[#hits + 1] = {"decoy:sensitive-file-probe", 60, false}
+    end
+    -- Known only from a web archive's list of the site's URLs.
+    if self.archive[npath] then
+        hits[#hits + 1] = {"decoy:archive-url", 100, false}
     end
     if self.builds[npath] then                 -- worth a block on its own, whatever block_score is
         hits[#hits + 1] = {"decoy:debug-build", max(100, cfg.block_score), false}
@@ -1535,6 +1619,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     -- the client, so there it keeps looking: see below.) On a decoy surface
     -- the surface answers it.
     if enforce and blocked(self, cx, key, now) then
+        if cfg.sequence_window > 0 and not induced and is_guess(self, path, npath) then
+            sequence(self, track(self, cx, key, now), key, npath, now, true)
+        end
         if surface == "" then
             return decision("block", enforce, cfg.block_score, {"blocklist"}, ref, addr, {decoy = decoy})
         end
@@ -1811,14 +1898,25 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             hits[#hits + 1] = {"recon:artifact-listing", 40, false}
         end
     end
-    local guess = missing and not util.under(path, cfg.enum_ignore_prefixes)
-        and not self.enum_skip_ext[util.extension(npath)]
+    local guess = missing and is_guess(self, path, npath)
     local t = existing(self, cx, key)
-    if not t or blocked(self, cx, key, now) then
+    if not t then
+        return
+    end
+    if blocked(self, cx, key, now) then
+        if guess and cfg.sequence_window > 0 then     -- what it asks for while blocked goes on in its sequence
+            sequence(self, t, key, npath, now, true)
+            cx.dirty[key] = true
+        end
         return
     end
     decay(self, t, now)
     cx.dirty[key] = true
+    -- Carrying on a blocked client's sequence of missing paths.
+    local other = guess and cfg.sequence_window > 0 and sequence(self, t, key, npath, now, false) or nil
+    if other then
+        hits[#hits + 1] = {"sequence:continues=" .. other, cfg.block_score, false}
+    end
     if guess and newly_missing(self, t, npath, now) then
         push(t.not_found, now, 512)
         if cfg.slow_enum_budget > 0 then
@@ -1882,10 +1980,21 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
     end
     add(self, t, hits)
     local labels = labels_of(hits)
+    local campaign
+    if other then
+        local linked
+        campaign, linked = unite(self, cx, key, other, now)
+        for _, label in ipairs(linked) do
+            labels[#labels + 1] = label
+        end
+    end
     local score = score_of(t)
     if score >= cfg.block_score then
         block(self, cx, t, key, now)
         emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
+        if campaign then
+            fan_out(self, cx, campaign, key, now)
+        end
     else
         local due = event_due(self, cx, t, key, now, info(self, cx, key))
         if due then
@@ -1989,6 +2098,9 @@ function Shield:unblock(addr)
         cx.tracks[key], cx.dirty[key] = nil, nil
         self.tdict:delete("t:" .. key)
         self.tdict:delete("k:" .. key)        -- its next block, if any, is a first one again
+        if self.cfg.sequence_window > 0 then  -- the runs kept for it before now link no one
+            self.tdict:set("sx:" .. key, self:now(), ceil(self.cfg.sequence_window) + 60)
+        end
         local d = self.tdict
         local id = d:get("cm:" .. key)
         if id then
@@ -2004,7 +2116,7 @@ function Shield:unblock(addr)
                 end
                 if rest[1] then
                     d:set("cg:" .. id, format("%.17g|%.17g|%s", c.created, c.linked, concat(rest, ",")),
-                        max(ceil(c.linked + self.cfg.campaign_window - self:now()), 0) + 60)
+                        max(ceil(c.linked + self.campaign_life - self:now()), 0) + 60)
                 else
                     d:delete("cg:" .. id)
                 end

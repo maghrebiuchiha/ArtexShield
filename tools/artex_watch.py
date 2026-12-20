@@ -51,6 +51,8 @@ GATE = "agent/discovery_gate.go"
 GHIDRA = "skills/ghidra/SKILL.md"
 PROXY_POOL = "server/proxy_pool.go"
 REWRITE_DOC = "docs/traffic-rewrite-rules.md"
+BBOT = "skills/bbot-recon/SKILL.md"
+PATCH_DIFF = "skills/patch-diff/SKILL.md"
 GO_DEFAULT_UA = "Go-http-client/1.1"     # what Go's net/http sends when a request sets no User-Agent
 
 # Code that would hide a browser's automation from the page (and so from a
@@ -315,6 +317,31 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     pool = _read(root, PROXY_POOL)
     put("egress.proxy_pool", PROXY_POOL, True if pool and re.search(r"\bproxy pool\b", pool, re.I) else None,
         "the proxy pool")
+    # The operator switches the pool's exit address by hand, and the agents are rebuilt to go on through the new
+    # one: an address told the same missing paths a blocked one asked for is carrying on its run (sequence_window).
+    activate = _go_func(pool or "", "func (s *Server) proxyPoolActivate(") or ""
+    put("egress.proxy_pool_switch", PROXY_POOL,
+        True if "ActivateProxyPoolEntry(" in activate and "rebuildAgentsForProxy()" in activate else None,
+        "func (s *Server) proxyPoolActivate: ActivateProxyPoolEntry, then rebuildAgentsForProxy")
+    # The target fingerprint hands the agent the site's Server header, and the patch-diff skill turns a vendor fix
+    # into an exploit for the builds before it: what the proxy's hide_headers and server_header take away.
+    fp = _go_func(_read(root, FINGERPRINT) or "", "func (s *Server) FingerprintTarget(") or ""
+    put("probe.fingerprint_server_header", FINGERPRINT, True if 'Header.Get("Server")' in fp else None,
+        'resp.Header.Get("Server") in FingerprintTarget')
+    pd = _read(root, PATCH_DIFF) or ""
+    put("skills.patch_diff", PATCH_DIFF,
+        True if re.search(r"Known CVE, no public PoC", pd) and re.search(r"Backport gap", pd) else None,
+        "the patch-diff skill's uses (a known CVE with no public PoC, a backport gap)")
+    # bbot-recon: archived URLs read passively (the archive-only tripwire), certificate transparency among the
+    # passive subdomain sources and the takeover pass (what `artex-shield dns-check` looks for first).
+    bbot = _read(root, BBOT) or ""
+    m = re.search(r"Archived URLs[^`\n]*`bbot [^`]*?-m\s+([a-z0-9_,]+)", bbot)
+    put("recon.archived_urls", BBOT, m and sorted(m.group(1).split(",")), "the Archived URLs recipe's modules")
+    m = re.search(r"Passive subdomain sweep[^`]*`bbot [^`]*?-m\s+([a-z0-9_,]+)", bbot)
+    ct = m and sorted(set(m.group(1).split(",")) & {"crt", "crt_db", "certspotter"})
+    put("recon.ct_subdomains", BBOT, ct or None, "certificate transparency in the passive subdomain sweep")
+    m = re.search(r"Takeover pass[^`\n]*`bbot [^`]*?-p\s+([a-z0-9_-]+)", bbot)
+    put("recon.takeover_preset", BBOT, m and m.group(1), "the Takeover pass recipe's preset")
     # Headers the capture proxy's rewrite rules may not set. Any other, Sec-Fetch-* included, can be set on every
     # request, which the induced budget answers.
     doc = _read(root, REWRITE_DOC) or ""

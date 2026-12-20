@@ -47,6 +47,8 @@ final class Track
     public float $evAt = 0.0;              // when this half-life of its events began (0: none),
     public int $evN = 0;                   // the events logged in it (event_budget),
     public int $evHeld = 0;                // and those held back
+    public array $seq = [];                // its sequence (sequence_window): missing paths (digests), oldest first,
+    public float $seqAt = 0.0;             // and when the last was added (0: never)
 
     public function __construct(float $now)
     {
@@ -85,7 +87,7 @@ final class Track
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
             'fs' => $this->first, 'ia' => $this->indAt, 'in' => $this->indN, 'im' => $this->indMiss,
             'il' => $this->indLast, 'sa' => $this->scriptAt, 'sn' => $this->scriptN,
-            'ea' => $this->evAt, 'en' => $this->evN, 'eh' => $this->evHeld];
+            'ea' => $this->evAt, 'en' => $this->evN, 'eh' => $this->evHeld, 'q' => $this->seq, 'qa' => $this->seqAt];
     }
 
     public static function fromArray(array $a): self
@@ -128,6 +130,8 @@ final class Track
         $t->evAt = (float) ($a['ea'] ?? 0.0);                      // absent from tracks saved before it
         $t->evN = (int) ($a['en'] ?? 0);
         $t->evHeld = (int) ($a['eh'] ?? 0);
+        $t->seq = array_map('strval', $a['q'] ?? []);              // absent from tracks saved before it
+        $t->seqAt = (float) ($a['qa'] ?? 0.0);
         return $t;
     }
 }

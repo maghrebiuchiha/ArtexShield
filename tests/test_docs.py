@@ -146,3 +146,23 @@ class PortScans(unittest.TestCase):
         commit = json.loads(read("tools/artex_baseline.json"))["artex_commit"]
         cited = set(re.findall(r"https://github\.com/BaaRai/ARTEX/tree/([0-9a-f]{40})", self.page))
         self.assertEqual(cited, {commit}, "check the page's ARTEX facts again at the new commit")
+
+
+class VersionStrings(unittest.TestCase):
+    """docs/version-strings.md: its ARTEX facts are from the baseline's commit,
+    and the proxy settings it shows are the proxy's."""
+
+    def test_its_artex_facts_are_from_the_baseline_s_commit(self):
+        import json
+        commit = json.loads(read("tools/artex_baseline.json"))["artex_commit"]
+        cited = set(re.findall(r"https://github\.com/BaaRai/ARTEX/tree/([0-9a-f]{40})", read("docs/version-strings.md")))
+        self.assertEqual(cited, {commit}, "check the page's ARTEX facts again at the new commit")
+
+    def test_its_list_is_the_proxys_less_server(self):
+        from artex_shield.proxy import VERSION_HEADERS, Settings
+        page = read("docs/version-strings.md")
+        block = re.search(r"hide_headers = \[(.*?)\]", page, re.S)
+        self.assertIsNotNone(block)
+        listed = re.findall(r'"([^"]+)"', block.group(1))
+        self.assertEqual(listed, [h for h in VERSION_HEADERS if h != "Server"])
+        Settings(backend="http://127.0.0.1:1", hide_headers=listed, server_header="web")

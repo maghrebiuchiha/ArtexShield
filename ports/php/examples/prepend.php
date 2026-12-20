@@ -48,6 +48,10 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // serves such files, list it in ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES.
         'artifact_probes' => $on('ARTIFACT_PROBES'),
         'artifact_ignore_prefixes' => $list('ARTIFACT_IGNORE_PREFIXES'),     // e.g. /static/models
+        // Archive-only tripwires, off unless ARTEX_SHIELD_ARCHIVE_PATHS lists paths that a
+        // web archive captured and the site no longer has or links to (artex-shield
+        // archive-tripwire makes one and says how): a request for one is a hard signal.
+        'archive_paths' => $list('ARCHIVE_PATHS'),
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard
@@ -114,6 +118,16 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         if (isset($settings['tripwire_secret']) && $env('CAMPAIGN_WINDOW') !== '') {
             $settings['campaign_window'] = is_numeric($env('CAMPAIGN_WINDOW')) ? (float) $env('CAMPAIGN_WINDOW') : -1.0;
         }
+    }
+    // Sequence linking, off unless ARTEX_SHIELD_SEQUENCE_WINDOW is a number of seconds
+    // (3600 is reasonable): an address told ARTEX_SHIELD_SEQUENCE_LENGTH (default 6)
+    // missing paths in a row, in the same order as one blocked within that long asked
+    // for them, is carrying on its run. It is blocked, and the two are linked.
+    if ($env('SEQUENCE_WINDOW') !== '') {
+        $settings['sequence_window'] = is_numeric($env('SEQUENCE_WINDOW')) ? (float) $env('SEQUENCE_WINDOW') : -1.0;
+    }
+    if ($env('SEQUENCE_LENGTH') !== '') {
+        $settings['sequence_length'] = is_numeric($env('SEQUENCE_LENGTH')) ? (int) $env('SEQUENCE_LENGTH') : 0;
     }
     // Lure credentials, off unless ARTEX_SHIELD_LURES is on: a different fake
     // login for each place you plant one (examples/decoys.php prints them), and

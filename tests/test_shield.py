@@ -14,8 +14,9 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI, debug_build_html, debug_build_js,
-                          html_trap, js_trap, make_canaries, make_debug_build, robots_txt_block)
+from artex_shield import (Config, Engagement, Shield, ShieldASGI, ShieldWSGI, archive_page, archive_urls,
+                          debug_build_html, debug_build_js, html_trap, js_trap, make_archive_path, make_canaries,
+                          make_debug_build, robots_txt_block)
 from artex_shield import core, signatures
 
 CHROME = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -1665,6 +1666,103 @@ class DebugBuild(unittest.TestCase):
         html = debug_build_html(self.BUILD)
         self.assertTrue(html.startswith("<!--") and html.endswith("-->") and self.BUILD in html)
         self.assertEqual(debug_build_js(self.BUILD), f'var __debugBuild = "{self.BUILD}";')
+
+
+class ArchiveTripwire(unittest.TestCase):
+    """A path a web archive captured and the site no longer has or links to.
+    ARTEX's bbot-recon skill reads a domain's archived URLs with bbot's
+    wayback module (skills/bbot-recon/SKILL.md, Recipe 2), so only a client
+    working from that list knows it."""
+    IP = "203.0.113.230"
+    PATH = make_archive_path("a-long-random-secret-you-keep")
+
+    def test_off_by_default(self):
+        self.assertEqual(Config().archive_paths, [])
+        s, _ = shield()
+        self.assertEqual(s.check(self.IP, "GET", self.PATH, headers=BROWSER).action, "pass")
+
+    def test_a_request_for_it_blocks_at_once(self):
+        for method in ("GET", "HEAD", "POST"):
+            s, c = shield(archive_paths=[self.PATH])
+            self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "pass")
+            d = s.check(self.IP, method, self.PATH, headers=BROWSER)
+            self.assertEqual((d.action, d.hits), ("block", ["decoy:archive-url"]), method)
+            c.t += 60
+            self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "block")
+
+    def test_the_path_is_matched_as_the_shield_reads_paths(self):
+        s, _ = shield(archive_paths=[self.PATH])
+        quoted = self.PATH.replace("/", "//", 1).replace("-", "%2D", 1)
+        self.assertEqual(s.check(self.IP, "GET", quoted, "from=wayback", headers=BROWSER).action, "block")
+        s, _ = shield(archive_paths=[self.PATH])
+        for near in (self.PATH + "x", self.PATH.rsplit("/", 1)[0], self.PATH + "/more"):
+            self.assertEqual(s.check(self.IP, "GET", near, headers=BROWSER).action, "pass", near)
+
+    def test_monitor_mode_decides_but_lets_it_through(self):
+        s, _ = shield(archive_paths=[self.PATH], mode="monitor")
+        d = s.check(self.IP, "GET", self.PATH, headers=BROWSER)
+        self.assertEqual((d.action, d.stop, d.hits), ("block", False, ["decoy:archive-url"]))
+
+    def test_a_page_that_makes_browsers_fetch_it_gets_the_request_refused_not_the_visitor_blocked(self):
+        s, c = shield(archive_paths=[self.PATH])
+        forced = dict(BROWSER, **{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
+                                  "Sec-Fetch-Dest": "image"})
+        self.assertEqual(s.check(self.IP, "GET", self.PATH, headers=forced).action, "refuse")
+        c.t += 1
+        self.assertEqual(s.check(self.IP, "GET", "/", headers=BROWSER).action, "pass")
+
+    def test_an_allowlisted_address_or_an_exempt_path_is_not_scored(self):
+        s, _ = shield(archive_paths=[self.PATH], allow_cidrs=["203.0.113.0/24"])
+        self.assertEqual(s.check(self.IP, "GET", self.PATH, headers=BROWSER).action, "pass")
+        s, _ = shield(archive_paths=[self.PATH], exempt_paths=[self.PATH.rsplit("/", 1)[0]])
+        self.assertEqual(s.check(self.IP, "GET", self.PATH, headers=BROWSER).action, "pass")
+
+    def test_settings(self):
+        for bad in (self.PATH, ["legacy/admin"], ["/"], [""]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                Config(archive_paths=bad)
+        Config(archive_paths=[self.PATH, "/old/staff/"])
+
+    def test_the_path_and_the_addresses_to_open(self):
+        self.assertEqual(make_archive_path("a-long-random-secret-you-keep"), self.PATH)
+        self.assertNotEqual(make_archive_path("a-long-random-secret-you-keep", 1), self.PATH)
+        self.assertNotEqual(make_archive_path("another secret"), self.PATH)
+        self.assertRegex(self.PATH, r"^/[a-z]+(/[a-z]+)?-[0-9a-f]{10}/[a-z0-9/]+$")
+        made = {make_archive_path() for _ in range(20)}                 # no secret: at random
+        self.assertEqual(len(made), 20)
+        for p in made:
+            self.assertRegex(p, r"^/[a-z/]+-[0-9a-f]{10}/[a-z0-9/]+$")
+        save, index = archive_urls("https://WWW.Example.com/", "/legacy/admin-0123456789/login")
+        self.assertEqual(save, "https://web.archive.org/save/https://www.example.com/legacy/admin-0123456789/login")
+        self.assertEqual(index, "https://web.archive.org/cdx/search/cdx?url=www.example.com/legacy/admin-0123456789/"
+                                "login&output=txt")
+        for site in ("www.example.com", "https://www.example.com/blog", "ftp://example.com", "https://u:p@x.example"):
+            with self.assertRaises(ValueError, msg=site):
+                archive_urls(site, self.PATH)
+        with self.assertRaises(ValueError):
+            archive_urls("https://www.example.com", "legacy/admin")
+        page = archive_page()
+        self.assertTrue(page.startswith("<!doctype html>") and "<script" not in page and "http" not in page)
+
+    def test_the_command_prints_the_steps_and_connects_nowhere(self):
+        import contextlib
+        import socket
+        from artex_shield import cli
+        out = io.StringIO()
+        refuse = mock.patch.object(socket, "create_connection", side_effect=AssertionError("connected"))
+        env = mock.patch.dict(os.environ, {"ARTEX_SHIELD_ARCHIVE_SECRET": "a-long-random-secret-you-keep"})
+        with refuse, env, contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["archive-tripwire", "https://www.example.com"]), 0)
+        text = out.getvalue()
+        self.assertIn(f"path: {self.PATH}\n", text)
+        self.assertIn(f"https://web.archive.org/save/https://www.example.com{self.PATH}", text)
+        self.assertIn("minutes to days", text)
+        self.assertIn(f'Config(archive_paths=["{self.PATH}"]', text)
+        with mock.patch.dict(os.environ, {"ARTEX_SHIELD_ARCHIVE_SECRET": "short"}), self.assertRaises(SystemExit):
+            cli.main(["archive-tripwire", "https://www.example.com"])
+        with mock.patch.dict(os.environ, {"ARTEX_SHIELD_ARCHIVE_SECRET": ""}), self.assertRaises(SystemExit), \
+                contextlib.redirect_stdout(io.StringIO()):
+            cli.main(["archive-tripwire", "www.example.com"])
 
 
 class StrikeMemory(unittest.TestCase):
