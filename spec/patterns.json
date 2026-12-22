@@ -157,6 +157,38 @@
   "DELETE",
   "OPTIONS"
  ],
+ "race_methods": [
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE"
+ ],
+ "relay_headers": [
+  "cf-ray",
+  "fly-request-id",
+  "forwarded",
+  "request-id",
+  "traceparent",
+  "tracestate",
+  "x-amz-cf-id",
+  "x-amzn-trace-id",
+  "x-arr-log-id",
+  "x-azure-ref",
+  "x-b3-parentspanid",
+  "x-b3-spanid",
+  "x-b3-traceid",
+  "x-client-port",
+  "x-cloud-trace-context",
+  "x-correlation-id",
+  "x-forwarded-for",
+  "x-nf-request-id",
+  "x-queue-start",
+  "x-request-id",
+  "x-request-start",
+  "x-unique-id",
+  "x-varnish",
+  "x-vercel-id"
+ ],
  "opening_probe_paths": [
   "/login",
   "/signup",

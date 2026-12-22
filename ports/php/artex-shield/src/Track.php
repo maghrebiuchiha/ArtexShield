@@ -34,6 +34,8 @@ final class Track
     public array $enc = [];                // its requests with a body (encoding_probes), oldest first: [digest of what
                                            // it says, when it was first sent, its encoding then, the second one (the
                                            // same as the first until there is one)]
+    public array $race = [];               // its POSTs, PUTs, PATCHes and DELETEs of the last moment (race_threshold), the
+                                           // last one sent last: [digest, when its copies came]
     public array $soft = [];               // soft label -> when it last counted
     public int $strikes = 0;               // blocks so far, each doubling the next one's length,
     public float $strikesUntil = 0.0;      // counted until then: strike_memory after the last block ends
@@ -91,7 +93,7 @@ final class Track
             'fs' => $this->first, 'ia' => $this->indAt, 'in' => $this->indN, 'im' => $this->indMiss,
             'il' => $this->indLast, 'sa' => $this->scriptAt, 'sn' => $this->scriptN,
             'ea' => $this->evAt, 'en' => $this->evN, 'eh' => $this->evHeld, 'q' => $this->seq, 'qa' => $this->seqAt,
-            'c4' => $this->enc];
+            'c4' => $this->enc, 'rc' => $this->race];
     }
 
     public static function fromArray(array $a): self
@@ -138,6 +140,7 @@ final class Track
         $t->seqAt = (float) ($a['qa'] ?? 0.0);
         $t->enc = array_map(static fn (array $r): array => [(string) $r[0], (float) $r[1], (int) $r[2], (int) $r[3]],
             $a['c4'] ?? []);                                       // absent from tracks saved before it
+        $t->race = array_map(static fn (array $r): array => [(string) $r[0], array_map('floatval', $r[1])], $a['rc'] ?? []);
         return $t;
     }
 }

@@ -383,6 +383,37 @@ class InspectedBodies(ProxyTest):
         self.assertEqual(len(self.origin.seen), 1)
 
 
+class Races(ProxyTest):
+    config = {"mode": "enforce", "race_threshold": 10}
+
+    async def race(self, bodies):
+        """wire/race.go's last_byte_h1: every request on a connection of its
+        own, sent but for its last byte, then all the last bytes at once."""
+        clients = [await self.client().__aenter__() for _ in bodies]
+        for c, body in zip(clients, bodies):
+            await c.send(get("/api/redeem", b"Cookie: session=1\r\nContent-Length: %d\r\n" % len(body), b"POST") + body[:-1])
+            await asyncio.sleep(0.005)
+        self.assertEqual(self.decisions, [])                 # nothing is decided before a request is whole
+        for c, body in zip(clients, bodies):
+            await c.send(body[-1:])
+        statuses = [(await read_response(c.reader)).status for c in clients]
+        for c in clients:
+            await c.__aexit__(None, None, None)
+        self.decisions.clear()
+        return statuses
+
+    async def test_a_burst_is_counted_when_the_last_bytes_come(self):
+        self.assertEqual(await self.race([b"item=%03d" % i for i in range(32)]), [200] * 32)     # different requests
+        got = await self.race([b"coupon=WELCOME10"] * 32)
+        self.assertEqual([got.count(code) for code in (200, 429, 403)], [19, 5, 8])
+
+    async def test_copies_sent_one_by_one_do_not_count(self):
+        for _ in range(12):
+            r = await self.fetch(get("/api/redeem", b"Cookie: session=1\r\nContent-Length: 1\r\n", b"POST") + b"1")
+            self.assertEqual((r.status, self.decisions[-1][4].hits), (200, []))
+            await asyncio.sleep(0.03)
+
+
 class TrustedPeer(ProxyTest):
     config = {"trusted_proxies": ["127.0.0.0/8"]}
 

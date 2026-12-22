@@ -24,11 +24,11 @@ from .chain import Chain
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
                      callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
                      tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
-from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
-                         BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS,
-                         MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RECON_PATHS, S3_HOST,
-                         SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS, SOFT_UA,
-                         TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
+from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE, BROWSER_UA,
+                         CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE,
+                         ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RACE_METHODS, RECON_PATHS, RELAY_HEADERS,
+                         S3_HOST, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS,
+                         SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
 from .util import (_decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced, _is_network,
                    _key_in_nets,
                    _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments,
@@ -52,6 +52,10 @@ _GIT_FIRED = 32                      # behavior:git-dumper has fired in this win
 _ENCODING_BODY = 16384               # how much of a body is read to tell what it says (Config.encoding_probes)
 _ENCODING_MEMORY = 16                # requests with a body per client whose encodings are being told apart
 _ENCODING_WINDOW = 600.0             # for this long
+_RACE_LEAST, _RACE_MOST = 8, 32      # what Config.race_threshold may be
+_RACE_BODY = 16384                   # a body this long or longer is not told apart from another
+_RACE_MEMORY = 8                     # requests per client whose copies are being counted
+_RACE_WINDOW = 0.2                   # copies this close together arrive "at once"
 _CAMPAIGN_SIZE = 64                  # addresses one campaign holds
 _SEQ_MEMORY = 32                     # paths in a client's sequence (Config.sequence_window)
 
@@ -154,6 +158,21 @@ class Config:
     # encoding_ignore_prefixes: neither counts there.
     encoding_probes: bool = False
     encoding_ignore_prefixes: List[str] = field(default_factory=list)
+    # Race bursts, off unless set: how many times a client may send one and the
+    # same POST, PUT, PATCH or DELETE within a fifth of a second before it
+    # counts as an attempt to win a race (behavior:race-burst, 40, hard). The
+    # same means everything is: path, query, headers (cookies too) and body;
+    # one whose body is not seen whole, or is 16 KB or longer, never counts.
+    # From 8 to 32: people clicking, clients trying again and uploads in
+    # parallel stay well below that, and ARTEX sends 32 at most. 10 is a
+    # reasonable setting. One burst stops no one by itself, and what a page of
+    # the site says it sent is soft evidence only: some pages send the same
+    # query many times at once. This sees a race; it does not prevent one.
+    # That takes idempotency keys and locking in the app. Where many identical
+    # requests at once are normal (a GraphQL endpoint that programs call),
+    # list the path in race_ignore_prefixes.
+    race_threshold: int = 0
+    race_ignore_prefixes: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -448,6 +467,10 @@ class Config:
         _prefixes(self.archive_paths, "archive_paths")
         _prefixes(self.body_exempt_paths, "body_exempt_paths")
         _prefixes(self.encoding_ignore_prefixes, "encoding_ignore_prefixes")
+        _prefixes(self.race_ignore_prefixes, "race_ignore_prefixes")
+        if self.race_threshold and not _RACE_LEAST <= self.race_threshold <= _RACE_MOST:
+            raise ValueError(f"race_threshold must be 0 (off) or from {_RACE_LEAST} to {_RACE_MOST}: fewer can be a "
+                             "person clicking or a client trying again")
         if isinstance(self.body_exempt_fields, str):
             raise ValueError("body_exempt_fields must be a list, not one string")
         for name in self.body_exempt_fields:
@@ -547,7 +570,7 @@ class _Track:
     take 100 to 850 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "soft", "strikes",
+                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "race", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
                  "ind_n", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
 
@@ -577,6 +600,9 @@ class _Track:
         # Its requests with a body (encoding_probes), oldest first: a hash of what each says, when it was first
         # sent, its encoding then (body.spelling), and the second one, the same as the first until there is one.
         self.enc: Optional[Tuple[array, array, array, array]] = None
+        # Its POSTs, PUTs, PATCHes and DELETEs of the last moment (race_threshold), the last one sent last: a hash of
+        # each, and when its copies came.
+        self.race: Optional[List[Tuple[int, array]]] = None
         self.soft: Dict[str, float] = {}
         self.strikes = 0                 # blocks so far, each doubling the next one's length,
         self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
@@ -668,6 +694,7 @@ class Shield:
         self._body_skip = _prefixes(self.cfg.body_exempt_paths, "body_exempt_paths")
         self._body_exempt = exempts(self.cfg.body_exempt_fields)
         self._encoding_skip = _prefixes(self.cfg.encoding_ignore_prefixes, "encoding_ignore_prefixes")
+        self._race_skip = _prefixes(self.cfg.race_ignore_prefixes, "race_ignore_prefixes")
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
@@ -766,7 +793,8 @@ class Shield:
               headers: Optional[Dict[str, str]] = None, body: Optional[bytes] = None) -> Decision:
         """Decide on one request before the app sees it. `body` is only looked
         at for honeytokens and, with Config.inspect_body, for payloads, or with
-        Config.encoding_probes, for its encoding: pass its first
+        Config.encoding_probes, for its encoding, or with
+        Config.race_threshold, to tell copies of it: pass its first
         Shield.body_limit bytes (the adapters do)."""
         h = {k.lower(): v for k, v in (headers or {}).items()}
         verb = method.upper()
@@ -864,6 +892,9 @@ class Shield:
             seen += self._charset_hits(kind)
             if body:
                 spelt = spelling(kind, body[:_ENCODING_BODY])
+        raced = None
+        if cfg.race_threshold and not _under(path, self._race_skip):
+            raced = self._race_key(method, npath, query, h, body or b"")
         if cfg.cloud_probes:
             seen += self._cloud_hits(path, h)
         lured, wire = self._lure_hits(npath, query, h, body, key)
@@ -938,6 +969,8 @@ class Shield:
             hits += self._git_hits(t, npath, now)
             if spelt is not None:
                 hits += self._variant_hits(t, f"{method.upper()} {npath}\0{spelt[1]}", spelt[0], now)
+            if raced is not None:
+                hits += self._race_hits(t, raced, _own_page(h), now)
             hits += self._probe_hits(t, method, npath, hits, now)
             if not script:
                 _push(t.times, now, self._history)
@@ -1436,7 +1469,7 @@ class Shield:
     @property
     def reads_body(self) -> bool:
         """Whether check() looks at the body: for honeytokens, tripwire tokens,
-        payloads or encodings. The adapters read its first body_limit bytes then."""
+        payloads, encodings or copies. The adapters read its first body_limit bytes then."""
         return self.body_limit > 0
 
     @property
@@ -1445,7 +1478,8 @@ class Shield:
         cfg = self.cfg
         return max(cfg.honeytoken_body_limit if cfg.honeytokens or self._tripwire else 0,
                    cfg.inspect_body_limit if cfg.inspect_body else 0,
-                   _ENCODING_BODY if cfg.encoding_probes else 0)
+                   _ENCODING_BODY if cfg.encoding_probes else 0,
+                   _RACE_BODY if cfg.race_threshold else 0)
 
     # ---- client check (optional) --------------------------------------------
     def client_check_reply(self, ip: str, query: str, headers: Optional[Dict[str, str]] = None,
@@ -1633,6 +1667,32 @@ class Shield:
         for a in t.enc:
             del a[i]
         return [("encoding:variants", 60.0, False)]
+
+    @staticmethod
+    def _race_key(method: str, npath: str, query: str, h: Dict[str, str], body: bytes) -> Optional[int]:
+        """One request, as a number its exact copies share; None for one that
+        changes nothing, or whose whole body is not at hand."""
+        verb = method.upper()
+        if verb not in RACE_METHODS or len(body) >= _RACE_BODY or (
+                h.get("content-length", str(len(body))).strip() != str(len(body))):
+            return None
+        headers = tuple(sorted((k, v) for k, v in h.items() if k not in RELAY_HEADERS))
+        return hash((verb, npath, query, headers, bytes(body)))
+
+    def _race_hits(self, t: _Track, k: int, own: bool, now: float) -> List[_Hit]:
+        """40 when this is the race_threshold-th copy within _RACE_WINDOW;
+        soft when a page of the site sent it (`own`). Then counting starts
+        again."""
+        times = array("d", sorted([now, *next((times for key, times in t.race or [] if key == k), ())]))
+        while times[-1] - times[0] > _RACE_WINDOW:  # so all of them lie within one window, in whatever order they came
+            del times[0]
+        t.race = [r for r in t.race or [] if r[0] != k and now - r[1][-1] <= _RACE_WINDOW][1 - _RACE_MEMORY:]
+        if len(times) < self.cfg.race_threshold:
+            t.race.append((k, times))               # last: the one copied longest ago is forgotten first
+            return []
+        if own and not self._soft_due(t, "behavior:race-burst", now):
+            return []
+        return [("behavior:race-burst", 40.0, own)]
 
     def _radar(self, t: _Track, now: float, seen: List[_Hit], script: bool = False) -> List[_Hit]:
         """What counts against this client now: the request's own signals, with

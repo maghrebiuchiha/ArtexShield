@@ -59,6 +59,9 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 # encoding_probes = true            # a form declared as IBM037, IBM500 or UTF-16, or one request from one client in
 #                                   # three encodings within ten minutes: hard
 # encoding_ignore_prefixes = ["/edi"]    # paths that really take such forms: never counted
+# race_threshold = 10               # as many copies of one POST, PUT, PATCH or DELETE from one client within a fifth
+#                                   # of a second: hard, but one burst alone stops no one
+# race_ignore_prefixes = ["/graphql"]    # paths where many identical requests at once are normal
 # sequence_window = 3600            # an address told sequence_length (6) missing paths in a row, in the order one
 # sequence_length = 6               # blocked within this many seconds asked for them, is blocked and linked to it
 # event_chain = true               # each event line carries the hash of the one before it: `artex-shield verify-log`

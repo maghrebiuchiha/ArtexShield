@@ -47,6 +47,10 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   `wire/waf_evasion.go`, exemptions, what people really post, and the WSGI and ASGI adapters
 - `tests/test_encoding.py` - encoding disguises (`encoding_probes`): forms declared as IBM037, IBM500 or UTF-16, one
   request sent in several encodings, and what ordinary clients send, which never counts
+- `tests/test_race.py` - race bursts (`race_threshold`): copies of one state-changing request at once, and clicks,
+  retries, parallel uploads and shared addresses, which never count. Real bursts, the last byte held back, are in
+  `tests/test_proxy.py`, `ports/node/test/middleware.test.js`, `ports/php/tests/plugin.php` and
+  `ports/openresty/tests/smoke.py`
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts

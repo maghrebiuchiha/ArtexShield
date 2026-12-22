@@ -126,6 +126,35 @@ for th in threads:
 expect(f"40 payloads at once from one address: only the first passes ({sorted(set(results))}, "
        f"{results.count(200)} passed)", results.count(200) == 1 and len(results) == 40)
 
+# ---- a race: the last byte of 32 copies held back, then let go at once (ARTEX's wire/race.go) -------
+
+
+def race(ip, bodies):
+    socks = []
+    for body in bodies:
+        s = socket.create_connection((URL.hostname, URL.port), timeout=10)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        head = "\r\n".join(["POST /redeem HTTP/1.1", "Host: shop.example", f"X-Forwarded-For: {ip}", "Connection: close",
+                            "Cookie: session=1", f"Content-Length: {len(body)}"]
+                           + [f"{k}: {v}" for k, v in BROWSER.items()])
+        s.sendall(head.encode() + b"\r\n\r\n" + body[:-1])
+        socks.append(s)
+    time.sleep(0.1)
+    for s, body in zip(socks, bodies):
+        s.sendall(body[-1:])
+    codes = []
+    for s in socks:
+        codes.append(int(s.makefile("rb").readline().split()[1]))
+        s.close()
+    return codes
+
+
+codes = race("203.0.113.230", [b"coupon=WELCOME10"] * 32)
+expect(f"32 copies of one request at once, over four workers: 19 pass, then it is stopped ({sorted(set(codes))}, "
+       f"{codes.count(200)} passed)", codes.count(200) == 19 and codes.count(403) == 8, codes)
+codes = race("198.51.100.230", [b"item=%03d" % i for i in range(32)])
+expect("32 different requests as close together all pass", codes == [200] * 32, codes)
+
 # ---- hostile header text costs no more than any other -------------------------------------------
 started = time.perf_counter()
 status, _, _ = fetch("/", "198.51.100.80", {**BROWSER, "X-Pad": "a" + " " * 7000 + "x",

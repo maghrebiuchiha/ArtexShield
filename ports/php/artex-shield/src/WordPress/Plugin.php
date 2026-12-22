@@ -45,6 +45,8 @@ final class Plugin
         'body_exempt_paths' => [],
         'encodings' => false,           // a form in IBM037, IBM500 or UTF-16, or one request in three encodings: hard
         'encoding_ignore_prefixes' => [],   // paths that do take such forms
+        'races' => false,               // one POST, PUT, PATCH or DELETE ten times within a fifth of a second: hard
+        'race_ignore_prefixes' => [],   // paths where that is normal
         'archive_paths' => [],          // paths only a web archive still lists (artex-shield archive-tripwire): hard
         'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
@@ -122,6 +124,8 @@ final class Plugin
             'body_exempt_paths' => array_values((array) $s['body_exempt_paths']),
             'encoding_probes' => (bool) $s['encodings'],
             'encoding_ignore_prefixes' => array_values((array) $s['encoding_ignore_prefixes']),
+            'race_threshold' => $s['races'] ? 10 : 0,
+            'race_ignore_prefixes' => array_values((array) $s['race_ignore_prefixes']),
             'cloud_probes' => (bool) $s['cloud'],
             'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
             'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),

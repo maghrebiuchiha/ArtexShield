@@ -369,6 +369,45 @@ check('encoding disguises: a form in another charset, or one request in three en
     same([200, 200], [$ask("$form; charset=utf-16le", $utf16), $ask("$form; charset=utf-16le", $utf16)], 'a path that takes them');
 });
 
+check('race bursts: copies of one request at once are counted by when they came, and stopped in the end', function () {
+    $form = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded', 'Cookie' => 'session=0a1b2c'];
+    $race = static function (int $n, array $headers, ?callable $body = null): array {
+        global $port;
+        $sockets = [];
+        for ($i = 0; $i < $n; $i++) {                       // as ARTEX does: everything but the last byte, then all of those
+            $sent = $body === null ? 'coupon=WELCOME10' : $body($i);
+            $head = "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: " . strlen($sent) . "\r\n";
+            foreach ($headers as $k => $v) {
+                $head .= "$k: $v\r\n";
+            }
+            $sockets[$i] = stream_socket_client("tcp://127.0.0.1:$port", $errno, $error, 5);
+            fwrite($sockets[$i], "$head\r\n" . substr($sent, 0, -1));
+            $last[$i] = substr($sent, -1);
+        }
+        foreach ($sockets as $i => $socket) {
+            fwrite($socket, $last[$i]);
+        }
+        return array_count_values(array_map(static function ($socket): int {
+            $status = (int) explode(' ', (string) fgets($socket))[1];
+            fclose($socket);
+            return $status;
+        }, $sockets));
+    };
+    site(['mode' => 'enforce']);
+    same([200 => 32], $race(32, $form), 'off');
+    site(['mode' => 'enforce', 'races' => true]);
+    $got = $race(32, $form);
+    truthy(($got[200] ?? 0) <= 19 && array_sum($got) === 32 && isset($got[403]), json_encode($got));
+    site(['mode' => 'enforce', 'races' => true]);
+    same([200 => 32], $race(32, $form, static fn (int $i): string => sprintf('item=%03d', $i)), 'different requests');
+    // Uploads in parallel, their files the same size: PHP has taken the files out, so the body is not seen whole.
+    $multi = ['Content-Type' => 'multipart/form-data; boundary=b'] + $form;
+    same([200 => 32], $race(32, $multi, static fn (int $i): string => "--b\r\nContent-Disposition: form-data; name=\"n\"\r\n\r\n1"
+        . "\r\n--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"p\"\r\n\r\n" . str_repeat(chr(65 + $i), 99) . "\r\n--b--\r\n"));
+    site(['mode' => 'enforce', 'races' => true, 'race_ignore_prefixes' => ['/echo']]);
+    same([200 => 32], $race(32, $form), 'a path where it is normal');
+});
+
 check('the site still reads every body whole', function () {
     site(['mode' => 'enforce']);
     foreach ([1, 70000, 300000] as $size) {
@@ -524,7 +563,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
         'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/",
         'inspect_body' => '1', 'body_exempt_fields' => "content\n my_code # ours", 'body_exempt_paths' => "/editor/",
-        'encodings' => '1', 'encoding_ignore_prefixes' => "/edi/"]);
+        'encodings' => '1', 'encoding_ignore_prefixes' => "/edi/",
+        'races' => '1', 'race_ignore_prefixes' => "/graphql\n/wp-json/batch/"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -538,6 +578,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/legacy/admin-0123456789/login', '/old/staff/'], $out['archive_paths']);     // kept as given
     same([true, ['content', 'my_code'], ['/editor']], [$out['inspect_body'], $out['body_exempt_fields'], $out['body_exempt_paths']]);
     same([true, ['/edi']], [$out['encodings'], $out['encoding_ignore_prefixes']]);
+    same([true, ['/graphql', '/wp-json/batch']], [$out['races'], $out['race_ignore_prefixes']]);
     same([true, false, false, false, false, false, true, true, true, true, true, true], [$out['decoys'],
         $out['honeytokens'], $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'],
         $out['tripwire'], $out['cloud'], $out['decoy_surfaces'], $out['campaigns'], $out['sequences'],

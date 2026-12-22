@@ -181,6 +181,32 @@ test("encoding disguises: one request in three encodings is stopped, and the app
   await s.close();
 });
 
+test("race bursts: the last byte of 32 copies held back and let go at once, as ARTEX's RaceHTTP does", async () => {
+  const s = await site({ mode: "enforce", raceThreshold: 10 });
+  const race = async (n, bodyOf) => {
+    const sent = await Promise.all(Array.from({ length: n }, (_, i) => new Promise((resolve, reject) => {
+      const body = bodyOf(i);
+      const socket = net.connect(s.port, "127.0.0.1", () => {
+        socket.write(`POST /api/redeem HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\nCookie: session=1\r\n`
+          + `Accept-Language: en\r\nUser-Agent: ${BROWSER["User-Agent"]}\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, -1)}`,
+        () => resolve([socket, body.slice(-1)]));
+      });
+      socket.on("error", reject);
+    })));
+    await new Promise((r) => setTimeout(r, 50));
+    const answers = sent.map(([socket, last]) => new Promise((resolve) => {
+      socket.once("data", (d) => { resolve(Number(d.toString().split(" ")[1])); socket.destroy(); });
+      socket.write(last);
+    }));
+    return Promise.all(answers);
+  };
+  const apart = await race(32, (i) => `item=${String(i).padStart(3, "0")}`);
+  assert.deepStrictEqual(apart, Array(32).fill(200));                  // different requests, as close together
+  const got = await race(32, () => "coupon=WELCOME10");
+  assert.deepStrictEqual([200, 429, 403].map((code) => got.filter((c) => c === code).length), [19, 5, 8]);
+  await s.close();
+});
+
 test("honeytokens: in a chunked form, and in a header", async () => {
   const s = await site({ mode: "enforce", honeytokens: TOKENS });
   const form = `log=admin-legacy&pwd=${encodeURIComponent(TOKENS.passwords[1])}`;

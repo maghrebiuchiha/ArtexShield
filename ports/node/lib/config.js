@@ -108,6 +108,19 @@ const DEFAULTS = {
   // there.
   encodingProbes: false,
   encodingIgnorePrefixes: [],
+  // Race bursts, off unless set: how many times a client may send one and the
+  // same POST, PUT, PATCH or DELETE within a fifth of a second before it counts
+  // as an attempt to win a race (behavior:race-burst, 40, hard). The same means
+  // everything is: path, query, headers (cookies too) and body; one whose body
+  // is not seen whole, or is 16 KB or longer, never counts. From 8 to 32:
+  // people clicking, clients trying again and uploads in parallel stay well
+  // below that; 10 is a reasonable setting. One burst stops no one by itself,
+  // and what a page of the site says it sent is soft evidence only. This sees a
+  // race; it does not prevent one: that takes idempotency keys and locking in
+  // the app. Where many identical requests at once are normal, list the path in
+  // raceIgnorePrefixes.
+  raceThreshold: 0,
+  raceIgnorePrefixes: [],
   // Lure credentials with provenance (makeLures, lureTokens): each planted
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
@@ -265,6 +278,10 @@ function makeConfig(options = {}) {
   c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
   c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");
   c.encodingIgnorePrefixes = prefixes(c.encodingIgnorePrefixes, "encodingIgnorePrefixes");
+  c.raceIgnorePrefixes = prefixes(c.raceIgnorePrefixes, "raceIgnorePrefixes");
+  if (c.raceThreshold !== 0 && !(c.raceThreshold >= 8 && c.raceThreshold <= 32)) {
+    throw new Error("raceThreshold must be 0 (off) or from 8 to 32: fewer can be a person clicking or a client trying again");
+  }
   c.cloudIgnoreHosts = hosts(c.cloudIgnoreHosts, "cloudIgnoreHosts");
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");

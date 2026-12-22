@@ -414,6 +414,19 @@ check('encoding disguises: off unless ARTEX_SHIELD_ENCODING_PROBES is on; on, a 
     truthy(str_contains((string) @file_get_contents($errors), '"encoding:form-utf-16"'), 'named in the log');
 });
 
+check('race bursts: off unless ARTEX_SHIELD_RACE_THRESHOLD is set; on, copies of one request at once are named and stopped', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $ask = static fn (int $port, string $ip, string $path = '/login'): array => array_map(static fn (): int
+        => http($port, 'POST', $path, from($ip, BROWSER + ['Cookie' => 'session=1']), 'coupon=WELCOME10')[0], range(1, 24));
+    [$port] = server('race-off', $env, true);
+    same(array_fill(0, 24, 200), $ask($port, '198.51.106.1'), 'off');
+    [$port, , $errors] = server('race-on', $env + ['RACE_THRESHOLD' => '8', 'RACE_IGNORE_PREFIXES' => '/graphql'], true);
+    truthy(in_array(429, $ask($port, '198.51.106.2'), true), 'on');
+    same(array_fill(0, 24, 200), $ask($port, '198.51.106.3', '/graphql'), 'a path where it is normal');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"behavior:race-burst"'), 'named in the log');
+});
+
 check('archive paths: off unless ARTEX_SHIELD_ARCHIVE_PATHS lists them; listed, a request for one blocks', function () {
     $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     [$port] = server('archive-off', $env, true);

@@ -111,6 +111,19 @@ local DEFAULTS = {
     -- neither counts there.
     encoding_probes = false,
     encoding_ignore_prefixes = list(),
+    -- Race bursts, off unless set: how many times a client may send one and the
+    -- same POST, PUT, PATCH or DELETE within a fifth of a second before it
+    -- counts as an attempt to win a race (behavior:race-burst, 40, hard). The
+    -- same means everything is: path, query, headers (cookies too) and body;
+    -- one whose body is not seen whole, or is 16 KB or longer, never counts.
+    -- From 8 to 32: people clicking, clients trying again and uploads in
+    -- parallel stay well below that; 10 is a reasonable setting. One burst
+    -- stops no one by itself, and what a page of the site says it sent is soft
+    -- evidence only. This sees a race; it does not prevent one: that takes
+    -- idempotency keys and locking in the app. Where many identical requests at
+    -- once are normal, list the path in race_ignore_prefixes.
+    race_threshold = 0,
+    race_ignore_prefixes = list(),
     -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
@@ -222,8 +235,8 @@ local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max
     "strike_memory", "git_dumper_window", "campaign_window", "induced_window", "sequence_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
     "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
-    "honeytoken_body_limit", "inspect_body_limit", "max_strike_memory", "induced_budget", "script_rate_limit", "event_budget",
-    "sequence_length"}
+    "honeytoken_body_limit", "inspect_body_limit", "race_threshold", "max_strike_memory", "induced_budget",
+    "script_rate_limit", "event_budget", "sequence_length"}
 local LEAST = {rate_limit = 1, cadence_samples = 2, enum_404_threshold = 1, max_tracks = 1, max_blocks = 1,
     max_strike_memory = 1,
     v6_escalate_after = 0, slow_enum_budget = 0, wordlist_threshold = 0, method_matrix_threshold = 0,
@@ -385,6 +398,10 @@ function _M.make(options)
     c.artifact_ignore_prefixes = prefixes(c.artifact_ignore_prefixes, "artifact_ignore_prefixes")
     c.cloud_ignore_prefixes = prefixes(c.cloud_ignore_prefixes, "cloud_ignore_prefixes")
     c.encoding_ignore_prefixes = prefixes(c.encoding_ignore_prefixes, "encoding_ignore_prefixes")
+    c.race_ignore_prefixes = prefixes(c.race_ignore_prefixes, "race_ignore_prefixes")
+    if c.race_threshold ~= 0 and (c.race_threshold < 8 or c.race_threshold > 32) then
+        fail("race_threshold must be 0 (off) or from 8 to 32: fewer can be a person clicking or a client trying again")
+    end
     c.cloud_ignore_hosts = hosts(c.cloud_ignore_hosts, "cloud_ignore_hosts")
     local lures = c.lure_tokens
     if type(lures) ~= "table" then

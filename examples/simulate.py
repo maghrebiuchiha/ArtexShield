@@ -749,6 +749,26 @@ def respelled(shield, clock, first=70):
     return out
 
 
+def race_bursts(shield, clock, first=80):
+    """Races - ARTEX's RaceHTTP on a coupon (wire/race.go): the last byte of
+    every copy held back, then all let go together, so they arrive within a
+    few milliseconds; each from an address of its own. Returns, for each,
+    (what, how many passed, were throttled and blocked, the signals)."""
+    session = dict(BROWSER, Cookie="session=0a1b2c", **{"Content-Type": "application/json"})
+    out = []
+    for i, (what, count, rounds) in enumerate((("10 copies", 10, 1), ("20 copies", 20, 1), ("32 copies", 32, 1),
+                                               ("12 copies, 5 rounds", 12, 5))):
+        ip, answers = f"203.0.113.{first + i}", []
+        with signals_of(shield, ip) as found:
+            for _ in range(rounds):
+                for j in range(count):
+                    answers.append(send(shield, clock, ip, "/api/redeem", session, gap=0.0005 if j else 1.5, method="POST",
+                                        body=b'{"coupon":"WELCOME10"}', answer=200))
+                send(shield, clock, ip, "/api/items", session, gap=0.5)        # between_rounds: what is the balance now?
+        out.append((what, [answers.count(code) for code in (200, 429, 403)], ", ".join(sorted(found))))
+    return out
+
+
 def proxy_switch(shield, clock, first="203.0.113.38", second="203.0.113.39"):
     """Proxy switch - a crawler walks every page of the site and then the dead
     links in order, one a second, until it is blocked, and keeps asking while
@@ -1295,6 +1315,67 @@ def integrations(shield, clock, tally, rng):
             post(kind, ip, "/support", "multipart/form-data; boundary=" + boundary, body, NAVIGATE, rng.uniform(1, 20))
 
 
+def hasty(shield, clock, tally, rng):
+    """People and programs that send the same thing twice or more, or many
+    things at once: impatient clicks, a key held down, an app trying again,
+    files uploaded in parts, a sale a whole school waits for, and dashboards
+    whose widgets all ask the same question."""
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    page = dict(FETCH, Cookie="sid=4f9c2a71", Origin="https://shop.example", **{"Content-Type": "application/json"})
+    app = {"User-Agent": "ShopApp/7.2 (Android 15)", "Accept-Language": "en-US", "Authorization": "Bearer 0a1b2c",
+           "Content-Type": "application/json"}
+
+    def post(kind, ip, path, headers, body, gap, method="POST", query=""):
+        tally.count(kind, send(shield, clock, ip, path, headers, query, gap=gap, method=method, body=body, answer=200))
+
+    for u in range(40):
+        ip, kind = f"198.19.64.{u + 1}", "double clicks and more"
+        headers = (dict(SIGNED_IN, **form), dict(NAVIGATE, **form), app)[u % 3]
+        tally.client(kind)
+        for i in range(12):                        # an order, a like, a coupon: pressed 2 to 9 times
+            clock.t += rng.uniform(10, 90)
+            for j in range(rng.choice((2, 2, 2, 3, 4, 9))):
+                post(kind, ip, f"/cart/{i}", headers, b"item=5&qty=1", rng.uniform(0.09, 0.3) if j else 0)
+    for u in range(10):
+        ip, kind = f"198.19.65.{u + 1}", "a key held down on a button"
+        tally.client(kind)
+        for i in range(3):
+            clock.t += rng.uniform(10, 90)
+            for _ in range(60):                    # two seconds, at 30 a second
+                post(kind, ip, "/api/like", dict(SIGNED_IN, **form), b"post=7", 1 / 30)
+    for u in range(20):
+        ip, kind = f"198.19.66.{u + 1}", "apps trying again"
+        tally.client(kind)
+        for i in range(20):                        # the server stood still and reads all the tries at once
+            clock.t += rng.uniform(5, 60)
+            for _ in range(rng.randint(2, 7)):
+                post(kind, ip, "/api/orders", app, b'{"order":%d}' % i, 0.0)
+    for u in range(12):
+        ip, kind = f"198.19.67.{u + 1}", "uploads in parallel parts"
+        tally.client(kind)
+        for part in range(96):                     # a disk image: every part all zeros, 32 at a time
+            headers = dict(app, **{"Content-Type": "application/octet-stream"})
+            query, method = f"uploadId=9&partNumber={part}", "PUT"
+            if u % 3 == 1:
+                headers["Content-Range"], query, method = f"bytes {part * 4096}-{part * 4096 + 4095}/393216", "", "PUT"
+            elif u % 3 == 2:                       # raw frames of one size, alike as far as they are read
+                query, method = "", "POST"
+            post(kind, ip, "/upload", headers, bytes(16384 if u % 3 == 2 else 4096), 0.001 if part % 32 else 2.0, method, query)
+    for u in range(4):
+        ip = f"198.19.68.{u + 1}"
+        kind = "a school, when a sale opens"
+        tally.client(kind)
+        for pupil in range(60):                    # one address, sixty sessions, one click each
+            post(kind, ip, "/cart/5", dict(BROWSER, Cookie=f"sid={u:02x}{pupil:04x}", **form), b"item=5&qty=1", 0.001)
+    for u in range(20):
+        ip, kind = f"198.19.69.{u + 1}", "dashboards, 12 same queries"
+        tally.client(kind)
+        for i in range(15):                        # opened again and again, and refreshed
+            clock.t += rng.uniform(20, 300)
+            for _ in range(12):
+                post(kind, ip, "/graphql", page, b'{"query":"{ me { name plan } }"}', 0.0004)
+
+
 def visitors(shield, clock, canaries, n=300):
     """People, polling dashboards, API scripts, monitors and downloads, some of
     them running for hours. None should be stopped."""
@@ -1338,6 +1419,7 @@ def visitors(shield, clock, canaries, n=300):
     awkward(shield, clock, tally, canaries, rng)
     writers(shield, clock, tally, random.Random(13))
     integrations(shield, clock, tally, random.Random(14))
+    hasty(shield, clock, tally, random.Random(15))
     return tally
 
 
@@ -1353,6 +1435,7 @@ def main():
                            callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
                            archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
                            body_exempt_fields=["content"], encoding_probes=True, encoding_ignore_prefixes=["/edi"],
+                           race_threshold=10,
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1446,6 +1529,9 @@ def main():
     print("waf_differential on a request no pattern knows, each disguise after the other from one address:")
     for what, answers, signals in respelled(shield, clock):
         print(f"    {what:<32} {' '.join(map(str, answers)):<28} {signals}")
+    print("a coupon redeemed many times at once (ARTEX's RaceHTTP), each run from an address of its own:")
+    for what, (passed, throttled, blocked), signals in race_bursts(shield, clock):
+        print(f"    {what:<20} {passed:>2} passed, {throttled:>2} throttled, {blocked:>2} blocked   {signals}")
     crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
     print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
           f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "

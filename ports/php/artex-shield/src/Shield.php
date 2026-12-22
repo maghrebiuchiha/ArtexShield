@@ -32,6 +32,9 @@ final class Shield
     private const ENCODING_BODY = 16384;         // how much of a body is read to tell what it says (encoding_probes)
     private const ENCODING_MEMORY = 16;          // requests with a body per client whose encodings are being told apart
     private const ENCODING_WINDOW = 600.0;       // for this long
+    private const RACE_BODY = 16384;             // a body this long or longer is not told apart from another
+    private const RACE_MEMORY = 8;               // requests per client whose copies are being counted (race_threshold)
+    private const RACE_WINDOW = 0.2;             // copies this close together arrive "at once"
     private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
     public array $cfg;
@@ -184,8 +187,12 @@ final class Shield
         return false;
     }
 
-    public function check(string $ip, string $method, string $path, string $query = '', array $headers = [], ?string $body = null): Decision
+    /** $arrived is when the request came, if that is known: loading the site and waiting for the client's lock take time,
+     * and race_threshold is about requests that came together. */
+    public function check(string $ip, string $method, string $path, string $query = '', array $headers = [],
+                          ?string $body = null, ?float $arrived = null): Decision
     {
+        $arrived ??= $this->now();
         $verb = Py::upper($method);
         if (!isset($this->matrixBits[$verb])) {
             $verb = '';
@@ -202,7 +209,7 @@ final class Shield
         $key = Ip::trackKey($ip);
         $this->store->lock("t:$key");
         try {
-            $d = $this->decide($ip, $key, $method, $path, $query, $headers, $body, $verb);
+            $d = $this->decide($ip, $key, $method, $path, $query, $headers, $body, $verb, $arrived);
             return new Decision($d->action, $d->enforced, $d->score, $d->hits, $d->ref, $d->ip, $d->retryAfter,
                 $d->friendly, $d->induced, $verb, $d->decoy);
         } finally {
@@ -212,7 +219,7 @@ final class Shield
     }
 
     private function decide(string $ip, string $key, string $method, string $path, string $query, array $headers,
-                            ?string $body, string $verb): Decision
+                            ?string $body, string $verb, float $arrived): Decision
     {
         $cfg = $this->cfg;
         $now = $this->now();
@@ -306,6 +313,8 @@ final class Shield
                 $spelt = Body::spelling($kind, substr($body, 0, self::ENCODING_BODY));
             }
         }
+        $raced = $cfg['race_threshold'] && !Util::under($path, $cfg['race_ignore_prefixes'])
+            ? self::raceKey($method, $npath, $query, $h, $body ?? '') : null;
         if ($cfg['cloud_probes']) {
             array_push($seen, ...$this->cloudHits($path, $h));
         }
@@ -383,6 +392,9 @@ final class Shield
         $hits = array_merge($hits, $this->gitHits($t, $npath, $now));
         if ($spelt !== null) {
             $hits = array_merge($hits, $this->variantHits($t, Py::upper($method) . " $npath\0$spelt[1]", $spelt[0], $now));
+        }
+        if ($raced !== null) {
+            $hits = array_merge($hits, $this->raceHits($t, $raced, Util::ownPage($h), $arrived, $now));
         }
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
         if (!$script) {
@@ -1097,8 +1109,8 @@ final class Shield
             $this->cfg['callback_domain']);
     }
 
-    /** Whether check() looks at the body: for honeytokens, tripwire tokens, payloads or encodings. Guard
-     * reads its first bodyLimit() bytes then. */
+    /** Whether check() looks at the body: for honeytokens, tripwire tokens, payloads, encodings or
+     * copies. Guard reads its first bodyLimit() bytes then. */
     public function readsBody(): bool
     {
         return $this->bodyLimit() > 0;
@@ -1109,7 +1121,7 @@ final class Shield
     {
         return max($this->cfg['honeytokens'] || $this->tripwire !== null ? $this->cfg['honeytoken_body_limit'] : 0,
             $this->cfg['inspect_body'] ? $this->cfg['inspect_body_limit'] : 0,
-            $this->cfg['encoding_probes'] ? self::ENCODING_BODY : 0);
+            $this->cfg['encoding_probes'] ? self::ENCODING_BODY : 0, $this->cfg['race_threshold'] ? self::RACE_BODY : 0);
     }
 
     // ---- client check (optional) ---------------------------------------------------------
@@ -1345,6 +1357,52 @@ final class Shield
         }
         array_splice($t->enc, $i, 1);
         return [['encoding:variants', 60.0, false]];
+    }
+
+    /** One request, as a digest its exact copies share; null for one that changes nothing, or whose whole body is not at
+     * hand. */
+    private static function raceKey(string $method, string $npath, string $query, array $h, string $body): ?string
+    {
+        $sig = Signatures::get();
+        $verb = Py::upper($method);
+        $length = (string) strlen($body);
+        if (!isset($sig['race_methods'][$verb]) || strlen($body) >= self::RACE_BODY
+            || Py::strip($h['content-length'] ?? $length) !== $length) {
+            return null;
+        }
+        $headers = [];
+        foreach (array_diff_key($h, $sig['relay_headers']) as $k => $v) {
+            $headers[] = "$k: $v";
+        }
+        sort($headers, SORT_STRING);
+        return 'r' . substr(md5(implode("\0", [$verb, $npath, $query, ...$headers, $body])), 0, 16);
+    }
+
+    /**
+     * 40 when this is the race_threshold-th copy within RACE_WINDOW; soft when a page of the site sent it ($own). Then
+     * counting starts again.
+     */
+    private function raceHits(Track $t, string $k, bool $own, float $arrived, float $now): array
+    {
+        $times = [$arrived];
+        $others = [];
+        foreach ($t->race as [$key, $at]) {
+            if ($key === $k) {
+                $times = [...$at, $arrived];
+            } elseif ($arrived - end($at) <= self::RACE_WINDOW) {
+                $others[] = [$key, $at];
+            }
+        }
+        sort($times);
+        while (end($times) - $times[0] > self::RACE_WINDOW) {        // so all of them lie within one window
+            array_shift($times);
+        }
+        $t->race = array_slice($others, 1 - self::RACE_MEMORY);
+        if (count($times) < $this->cfg['race_threshold']) {
+            $t->race[] = [$k, $times];               // last: the one copied longest ago is forgotten first
+            return [];
+        }
+        return $own && !$this->softDue($t, 'behavior:race-burst', $now) ? [] : [['behavior:race-burst', 40.0, $own]];
     }
 
     private function radar(Track $t, float $now, array $seen, bool $script = false): array

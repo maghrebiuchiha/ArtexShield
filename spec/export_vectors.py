@@ -2,14 +2,16 @@
 
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
 test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
-test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py, test_body.py and test_encoding.py) with Shield
-instrumented, and records every decision they make: each test's shield becomes one case (its config, then every
+test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py, test_body.py,
+test_encoding.py and test_race.py) with Shield instrumented, and records every
+decision they make: each test's shield becomes one case (its config, then every
 request, status fed back, client check call, unblock and blocklist check, in
 order, with the outcome, and the answer of a decoy surface or the fake
-openapi.json when the test asked for it with the whole request). The canary and honeytoken derivations and the client check script are
-written out too. Long runs of near-identical requests
-are folded into repeat blocks, and the result is checked by replaying it
-through the Python shield (tests/test_vectors.py) before it is written.
+openapi.json when the test asked for it with the whole request). The canary and
+honeytoken derivations and the client check script are written out too. Long
+runs of near-identical requests are folded into repeat blocks, and the result
+is checked by replaying it through the Python shield (tests/test_vectors.py)
+before it is written.
 
 The expectations are therefore what the reference implementation does under
 the tests that already assert the intended behaviour. Regenerate only after a
@@ -53,7 +55,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
 MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
-           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding")
+           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding", "test_race")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -442,6 +444,10 @@ def patterns() -> Dict[str, Any]:
         "body_charsets": dict(sorted(sig.BODY_CHARSETS.items())),
         "ebcdic": dict(sig.EBCDIC),
         "matrix_methods": list(sig.MATRIX_METHODS),
+        # Config.race_threshold: the methods that count, and the headers a proxy on the way writes anew on each
+        # request, which do not make a copy another request.
+        "race_methods": list(sig.RACE_METHODS),
+        "relay_headers": sorted(sig.RELAY_HEADERS),
         "opening_probe_paths": list(sig.OPENING_PROBE_PATHS),
         # Parameter names, compared in lower case; and two patterns on names and paths.
         "tracking_param_prefixes": list(sig.TRACKING_PARAM_PREFIXES),

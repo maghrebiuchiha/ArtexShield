@@ -22,6 +22,9 @@ function _M.new(now)
         -- its requests with a body (encoding_probes), oldest first: {digest of what it says, when it was first sent,
         -- its encoding then, the second one (the same as the first until there is one)}
         enc = {},
+        -- its POSTs, PUTs, PATCHes and DELETEs of the last moment (race_threshold), the last one sent last: {digest,
+        -- {when each copy came, ...}}
+        race = {},
         soft = {},               -- soft label -> when it last counted
         strikes = 0, throttled_until = 0,
         strikes_until = 0,       -- the strikes count until then: strike_memory after the last block ends
@@ -105,6 +108,10 @@ function _M.encode(t, now, rate_window, cadence_samples)
     for k, r in ipairs(t.enc) do
         enc[k] = r[1] .. "=" .. format("%.17g", r[2]) .. "=" .. r[3] .. "=" .. r[4]
     end
+    local race = {}
+    for k, r in ipairs(t.race) do
+        race[k] = r[1] .. "=" .. nums(r[2])
+    end
     local soft = {}
     for label, when in pairs(t.soft) do
         soft[#soft + 1] = esc(label) .. "=" .. format("%.17g", when)
@@ -117,7 +124,7 @@ function _M.encode(t, now, rate_window, cadence_samples)
         num(t.ind_at) .. "=" .. t.ind_n[1] .. "," .. t.ind_n[2] .. "=" .. t.ind_miss[1] .. "," .. t.ind_miss[2] .. "="
             .. t.ind_last, num(t.script_at) .. "=" .. t.script_n,
         num(t.ev_at) .. "=" .. t.ev_n .. "=" .. t.ev_held, num(t.seq_at) .. "=" .. concat(t.seq, ","),
-        concat(enc, ";")}, "|")
+        concat(enc, ";"), concat(race, ";")}, "|")
 end
 
 local function split(s, sep)
@@ -148,14 +155,14 @@ end
 -- A track from encode()'s text, or nil if it is not one.
 function _M.decode(text)
     local f = split(text, "|")
-    if f[1] ~= "1" or #f < 14 or #f > 26 then     -- 14 to 25: saved before the later fields
+    if f[1] ~= "1" or #f < 14 or #f > 27 then     -- 14 to 26: saved before the later fields
         return nil
     end
     local t = {hard = tonumber(f[2]), soft_points = tonumber(f[3]), updated = tonumber(f[4]),
         strikes = tonumber(f[5]), throttled_until = tonumber(f[6]), page_at = tonumber(f[7]),
         checked_at = tonumber(f[8]), automation_at = tonumber(f[9]), times = list(f[10]), not_found = list(f[11]),
-        slow = list(f[12]), missing = {}, soft = {}, wordlist = {}, matrix = {}, params = {}, enc = {}, probe_at = 0,
-        probe_seen = 0, git_at = 0, git_kinds = 0}
+        slow = list(f[12]), missing = {}, soft = {}, wordlist = {}, matrix = {}, params = {},
+        enc = {}, race = {}, probe_at = 0, probe_seen = 0, git_at = 0, git_kinds = 0}
     for k, pair in ipairs(split(f[13], ";")) do
         local key, when = pair:match("^(.-)=(.*)$")
         t.missing[k] = {key, tonumber(when)}
@@ -196,6 +203,10 @@ function _M.decode(text)
     for k, item in ipairs(split(f[26] or "", ";")) do
         local key, began, a, b = item:match("^(.-)=(.-)=(.-)=(.*)$")
         t.enc[k] = {key, tonumber(began), tonumber(a), tonumber(b)}
+    end
+    for k, item in ipairs(split(f[27] or "", ";")) do
+        local key, times = item:match("^(.-)=(.*)$")
+        t.race[k] = {key, list(times)}
     end
     return t
 end

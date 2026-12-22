@@ -278,6 +278,16 @@ OOB = [(re.compile(p, re.I), label) for p, label in [
      "payload:oob-callback"),
 ]]
 
+# The methods that change something: only these count toward a race burst
+# (Config.race_threshold).
+RACE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+# Headers that a proxy, CDN or load balancer on the way writes anew on each
+# request: two requests that differ in these alone are the same one twice.
+RELAY_HEADERS = frozenset((
+    "cf-ray", "fly-request-id", "forwarded", "request-id", "traceparent", "tracestate", "x-amz-cf-id", "x-amzn-trace-id",
+    "x-arr-log-id", "x-azure-ref", "x-b3-parentspanid", "x-b3-spanid", "x-b3-traceid", "x-client-port",
+    "x-cloud-trace-context", "x-correlation-id", "x-forwarded-for", "x-nf-request-id", "x-queue-start", "x-request-id",
+    "x-request-start", "x-unique-id", "x-varnish", "x-vercel-id"))
 # Charsets a body can be disguised in (Config.inspect_body): what a client may
 # call each, letters and digits only and in lower case, and the two EBCDIC
 # code pages as 256 characters, one a byte. They are the ones ARTEX's

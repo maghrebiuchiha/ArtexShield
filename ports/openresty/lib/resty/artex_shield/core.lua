@@ -39,6 +39,9 @@ local MATRIX_MEMORY = 64                  -- paths per client whose methods are 
 local ENCODING_BODY = 16384               -- how much of a body is read to tell what it says (encoding_probes)
 local ENCODING_MEMORY = 16                -- requests with a body per client whose encodings are being told apart
 local ENCODING_WINDOW = 600               -- for this long
+local RACE_BODY = 16384                   -- a body this long or longer is not told apart from another (race_threshold)
+local RACE_MEMORY = 8                     -- requests per client whose copies are being counted
+local RACE_WINDOW = 0.2                   -- copies this close together arrive "at once"
 local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
 local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
 local KNOWN_TTL = 7 * 86400               -- how long a name stays known after a page of the site last sent it
@@ -1232,6 +1235,55 @@ local function variant_hits(t, said, how, now)
     return {}
 end
 
+-- One request, as a digest its exact copies share; nil for one that changes
+-- nothing, or whose whole body is not at hand.
+local function race_key(self, method, npath, query, h, body)
+    local sig, verb, length = self.sig, py.upper(method), tostring(#body)
+    if not sig.race_methods[verb] or #body >= RACE_BODY or py.strip(h["content-length"] or length) ~= length then
+        return nil
+    end
+    local headers = {}
+    for k, v in pairs(h) do
+        if not sig.relay_headers[k] then
+            headers[#headers + 1] = k .. ": " .. v
+        end
+    end
+    sort(headers)
+    return sub(ngx.md5(concat({verb, npath, query, concat(headers, "\0"), body}, "\0")), 1, 16)
+end
+
+-- 40 when this is the race_threshold-th copy within RACE_WINDOW; soft when a
+-- page of the site sent it (own). Then counting starts again. arrived is when
+-- the request came, before this call waited for its client's lock.
+local function race_hits(self, t, k, own, arrived, now)
+    local times, others = {arrived}, {}
+    for _, r in ipairs(t.race) do
+        if r[1] == k then
+            for _, at in ipairs(r[2]) do
+                times[#times + 1] = at
+            end
+        elseif arrived - r[2][#r[2]] <= RACE_WINDOW then
+            others[#others + 1] = r
+        end
+    end
+    sort(times)
+    while times[#times] - times[1] > RACE_WINDOW do  -- so all of them lie within one window
+        remove(times, 1)
+    end
+    while #others >= RACE_MEMORY do
+        remove(others, 1)
+    end
+    t.race = others
+    if #times < self.cfg.race_threshold then
+        others[#others + 1] = {k, times}             -- last: the one copied longest ago is forgotten first
+        return {}
+    end
+    if own and not soft_due(self, t, "behavior:race-burst", now) then
+        return {}
+    end
+    return {{"behavior:race-burst", 40, own}}
+end
+
 local function radar(self, t, now, seen, script)
     local cfg = self.cfg
     local hits = {}
@@ -1629,7 +1681,7 @@ function Shield:observe_method(method, headers)
 end
 
 -- ---- before the site runs ---------------------------------------------------------------------
-local function decide(self, cx, addr, key, method, path, query, headers, body, verb)
+local function decide(self, cx, addr, key, method, path, query, headers, body, verb, arrived)
     local cfg, sig = self.cfg, self.sig
     local now = self:now()
     local h, order = header_map(headers or {})
@@ -1716,6 +1768,10 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         if body and body ~= "" then
             how, said = body_.spelling(kind, sub(body, 1, ENCODING_BODY))
         end
+    end
+    local raced
+    if cfg.race_threshold > 0 and not util.under(path, cfg.race_ignore_prefixes) then
+        raced = race_key(self, method, npath, query, h, body or "")
     end
     if cfg.cloud_probes then
         for _, hit in ipairs(cloud_hits(self, path, h, order)) do
@@ -1804,6 +1860,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     if how then
         hits = concat_lists(hits, variant_hits(t, py.upper(method) .. " " .. npath .. "\0" .. said, how, now))
     end
+    if raced then
+        hits = concat_lists(hits, race_hits(self, t, raced, util.own_page(h) and true or false, arrived, now))
+    end
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     if not script then
         push(t.times, now, self.history)
@@ -1836,7 +1895,7 @@ function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
     local verb = self:observe_method(method, headers)
     local d = with_client(self, ip.track_key(addr), decide, addr, ip.track_key(addr), py.utf8(method or "GET"),
-        py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb)
+        py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb, self:now())
     d.method = verb
     return d
 end
@@ -1902,11 +1961,12 @@ function Shield:tripwire_openapi(addr)
 end
 
 -- How much of the start of a body check() looks at: for honeytokens,
--- tripwire tokens, payloads and encodings.
+-- tripwire tokens, payloads, encodings and copies.
 function Shield:body_limit()
     local cfg = self.cfg
     return max((cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and cfg.honeytoken_body_limit or 0,
-        cfg.inspect_body and cfg.inspect_body_limit or 0, cfg.encoding_probes and ENCODING_BODY or 0)
+        cfg.inspect_body and cfg.inspect_body_limit or 0, cfg.encoding_probes and ENCODING_BODY or 0,
+        cfg.race_threshold > 0 and RACE_BODY or 0)
 end
 
 -- Whether check() looks at the body; access() reads its first body_limit() bytes then.

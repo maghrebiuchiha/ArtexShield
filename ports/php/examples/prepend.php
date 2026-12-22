@@ -66,6 +66,12 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // in ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES.
         'encoding_probes' => $on('ENCODING_PROBES'),
         'encoding_ignore_prefixes' => $list('ENCODING_IGNORE_PREFIXES'),     // e.g. /edi
+        // Race bursts, off unless ARTEX_SHIELD_RACE_THRESHOLD is set, from 8 to 32 (10 is reasonable):
+        // that many copies of one POST, PUT, PATCH or DELETE from one client within a fifth of a
+        // second is a hard signal. Where many identical requests at once are normal, list the paths
+        // in ARTEX_SHIELD_RACE_IGNORE_PREFIXES.
+        'race_threshold' => (int) $env('RACE_THRESHOLD'),
+        'race_ignore_prefixes' => $list('RACE_IGNORE_PREFIXES'),             // e.g. /graphql
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard

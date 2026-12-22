@@ -28,6 +28,9 @@ const GIT_FIRED = 32;              // behavior:git-dumper has fired in this wind
 const ENCODING_BODY = 16384;       // how much of a body is read to tell what it says (encodingProbes)
 const ENCODING_MEMORY = 16;        // requests with a body per client whose encodings are being told apart
 const ENCODING_WINDOW = 600;       // for this long
+const RACE_BODY = 16384;           // a body this long or longer is not told apart from another (raceThreshold)
+const RACE_MEMORY = 8;             // requests per client whose copies are being counted
+const RACE_WINDOW = 0.2;           // copies this close together arrive "at once"
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
 
@@ -116,6 +119,9 @@ class Track {
     // Its requests with a body (encodingProbes), oldest first: [digest of what it says, when it was first sent,
     // its encoding then, the second one (the same as the first until there is one)].
     this.enc = null;
+    // Its POSTs, PUTs, PATCHes and DELETEs of the last moment (raceThreshold), the last one sent last: [digest,
+    // when its copies came].
+    this.race = [];
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;               // blocks so far, each doubling the next one's length,
     this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
@@ -343,6 +349,8 @@ class Shield {
       if (name) seen.push([`encoding:form-${name}`, 60, false]);
       if (body && body.length) spelt = spelling(kind, Buffer.from(body).subarray(0, ENCODING_BODY));
     }
+    const raced = cfg.raceThreshold && !under(path, cfg.raceIgnorePrefixes)
+      ? this.raceKey(method, npath, query, h, body) : null;
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
     const [lured, foundWire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
@@ -401,6 +409,7 @@ class Shield {
     hits.push(...this.paramHits(t, path, npath, query, h, now));
     hits.push(...this.gitHits(t, npath, now));
     if (spelt) hits.push(...this.variantHits(t, `${method.toUpperCase()} ${npath}\0${spelt[1]}`, spelt[0], now));
+    if (raced !== null) hits.push(...this.raceHits(t, raced, ownPage(h), now));
     hits.push(...this.probeHits(t, method, npath, hits, now));
     if (!script) t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
@@ -845,7 +854,7 @@ class Shield {
   }
 
   /** Whether check() looks at the body: for honeytokens, tripwire tokens,
-   * payloads or encodings. The middleware reads its first bodyLimit bytes then. */
+   * payloads, encodings or copies. The middleware reads its first bodyLimit bytes then. */
   get readsBody() {
     return this.bodyLimit > 0;
   }
@@ -854,7 +863,8 @@ class Shield {
   get bodyLimit() {
     const cfg = this.cfg;
     return Math.max(cfg.honeytokens.length || this.tripwire ? cfg.honeytokenBodyLimit : 0,
-      cfg.inspectBody ? cfg.inspectBodyLimit : 0, cfg.encodingProbes ? ENCODING_BODY : 0);
+      cfg.inspectBody ? cfg.inspectBodyLimit : 0, cfg.encodingProbes ? ENCODING_BODY : 0,
+      cfg.raceThreshold ? RACE_BODY : 0);
   }
 
   // ---- client check (optional) -------------------------------------------------------
@@ -1034,6 +1044,32 @@ class Shield {
     }
     t.enc.splice(i, 1);
     return [["encoding:variants", 60, false]];
+  }
+
+  /** One request, as a digest its exact copies share; null for one that
+   * changes nothing, or whose whole body is not at hand. */
+  raceKey(method, npath, query, h, body) {
+    const verb = method.toUpperCase();
+    const data = Buffer.from(body || "");
+    if (!S.RACE_METHODS.has(verb) || data.length >= RACE_BODY
+      || (h.has("content-length") && py.strip(h.get("content-length")) !== String(data.length))) return null;
+    const headers = [...h].filter(([k]) => !S.RELAY_HEADERS.has(k)).map(([k, v]) => `${k}: ${v}`).sort();
+    return digest(Buffer.concat([Buffer.from([verb, npath, query, ...headers, ""].join("\0")), data]));
+  }
+
+  /** 40 when this is the raceThreshold-th copy within RACE_WINDOW; soft when a
+   * page of the site sent it (`own`). Then counting starts again. */
+  raceHits(t, k, own, now) {
+    const known = t.race.find(([key]) => key === k);
+    const times = [...(known ? known[1] : []), now].sort((a, b) => a - b);
+    while (times[times.length - 1] - times[0] > RACE_WINDOW) times.shift();
+    t.race = t.race.filter(([key, at]) => key !== k && now - at[at.length - 1] <= RACE_WINDOW).slice(1 - RACE_MEMORY);
+    if (times.length < this.cfg.raceThreshold) {
+      t.race.push([k, times]);                      // last: the one copied longest ago is forgotten first
+      return [];
+    }
+    if (own && !this.softDue(t, "behavior:race-burst", now)) return [];
+    return [["behavior:race-burst", 40, own]];
   }
 
   radar(t, now, seen, script = false) {

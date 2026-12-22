@@ -94,6 +94,10 @@ final class Request
                 }
             };
             $write($post, '');
+            if ($_FILES && !isset($this->headers['content-length'])) {
+                // Uploads are not here, and nothing else says so: end the form, and let no two be taken for copies.
+                $body .= "--$boundary--\r\n" . bin2hex(random_bytes(8));
+            }
             $body = substr($body, 0, $limit);
         }
         return $body;

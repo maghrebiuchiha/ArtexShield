@@ -83,6 +83,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `artifact_ignore_prefixes` | `[]` (see "After the app answers") | `tripwire_secret` | none (off; `""` is off too; at least 16 bytes; see "Tripwire") |
 | `tripwire_openapi_paths` | `[]` (paths, refused without `tripwire_secret`) | `cloud_probes` | false |
 | `encoding_probes` | false (see "Encodings") | `encoding_ignore_prefixes` | `[]` (paths, refused as `exempt_paths` entries are; see "Encodings") |
+| `race_threshold` | 0: off (else from 8 to 32; see "Race bursts") | `race_ignore_prefixes` | `[]` (paths, refused as `exempt_paths` entries are; see "Race bursts") |
 | `cloud_ignore_prefixes` | `[]` (paths; see "Cloud probes") | `cloud_ignore_hosts` | `[]` (host names; see "Cloud probes") |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
@@ -126,6 +127,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Add parameter guessing (see "Parameter guessing").
    - Add repository dumping (see "Repository dumpers").
    - Add one request in several encodings (see "Encodings").
+   - Add a race burst (see "Race bursts").
    - Add ARTEX's opening probe (see "Opening probe"), last: whether it is hard depends on the hits before it.
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
@@ -216,6 +218,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `body:field=<name>` (after them, the field the first was found in) | 0 | hard |
 | `encoding:form-ibm037` `encoding:form-ibm500` `encoding:form-utf-16` (with `encoding_probes`: see "Encodings") | 60 | hard |
 | `encoding:variants` (one request in three encodings within 600 s: see "Encodings") | 60 | hard |
+| `behavior:race-burst` (`race_threshold` copies of one state-changing request within 0.2 s: see "Race bursts") | 40 | hard; soft when a page of the site sent it |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
 | `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
 | `decoy:tripwire-header` `-cookie` `-query` `-path` `-body` (a tripwire token, after any honeytoken hit: see "Tripwire") | `max(100, block_score)` | hard |
@@ -285,6 +288,17 @@ Off unless `encoding_probes` is on, and never for a path under `encoding_ignore_
 
 A port may key the list by a digest. Chunked encoding, and a parameter sent twice, are not encodings here: servers undo the first before the shield sees the body, and the second says something else.
 
+## Race bursts
+
+Step 8 of deciding, unless `race_threshold` is 0 or the path is under `race_ignore_prefixes` (whole segments, as for `exempt_paths`).
+
+- **Which requests.** The method, upper-cased, is one of `race_methods` in `patterns.json` (POST, PUT, PATCH, DELETE), and the whole body is at hand: fewer than 16384 bytes of it were given (none counts as 0), and a `Content-Length` header, stripped, is exactly their number in decimal digits. Any other request changes nothing here.
+- **Copies.** Two requests are copies when the method (upper-cased), the normalised path, the query as sent, the body and the headers are the same. Headers are compared as names in lower case with their values, in any order, without those named in `relay_headers` (what a proxy on the way writes anew on each request).
+- **Counting.** A client has a list of requests, at most 8, each with the times its copies came, in order. The time of a request is when it came: a port whose decision may wait (for a lock, or for the site to load) takes it before that. This request's time is put among those of its own entry (or a new one's), and then the earliest are dropped until none is more than 0.2 s before the latest. Entries of other requests whose latest time is more than 0.2 s before this one's are dropped, and then the first ones until at most 7 are left. If this entry now holds fewer than `race_threshold` times, it goes to the end of the list. Otherwise it is dropped and `behavior:race-burst` (40) is added.
+- **Hard or soft.** Hard, unless the request came from a page of the site, as "Parameter guessing" tells (`Sec-Fetch-Site: same-origin`, or a `Referer` from `Host`): then soft, once per `half_life` like any other.
+
+A block does not clear the list. Requests that end before step 8 are not in it. A port may key the list by a digest.
+
 ## Honeytokens
 
 A request carries a honeytoken when one of the configured values is a substring of one of these, looked at in this order; the first place found names the signal:
@@ -292,7 +306,7 @@ A request carries a honeytoken when one of the configured values is a substring 
 1. **Each header value** but `Referer`, in the order the headers came, its first 16384 characters: `cookie` for the `Cookie` header, `header` for any other. For `Authorization` and `Proxy-Authorization` of the form `Basic <base64>` (any case, base64 of 4 to 8192 characters, standard or URL-safe alphabet, padding optional), the decoded credentials too, read as Latin-1: `header`.
 2. **The query string**, its first 65536 characters: `query`.
 3. **The path**, percent-decoded with `//` runs collapsed: `path`.
-4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read before deciding at most the larger of that, when honeytokens or the tripwire are set, `inspect_body_limit`, when `inspect_body` is on, and 16384, when `encoding_probes` is on; nothing when none is.
+4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read before deciding at most the larger of that, when honeytokens or the tripwire are set, `inspect_body_limit`, when `inspect_body` is on, and 16384, when `encoding_probes` or `race_threshold` is on; nothing when none is.
 
 Each text is searched as it is and, if different, after undoing up to two layers of URL encoding (`+` as a space). A hit is a hard signal worth `max(100, block_score)`, so it blocks on its own however `block_score` is set. Like any hard signal, on an induced request it refuses the request and blocks no one.
 
