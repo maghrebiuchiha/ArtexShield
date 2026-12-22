@@ -826,13 +826,14 @@ class StreamedUploads(ProxyTest):
     async def test_time_the_backend_takes_does_not_count_against_the_visitor(self):
         # The visitor sends at once; the backend stops reading for twice
         # read_timeout part-way. The proxy waits on the backend meanwhile, and
-        # that is not the visitor being slow.
-        self.proxy.settings.read_timeout, self.proxy.settings.min_body_rate = 0.5, 10 ** 9
+        # that is not the visitor being slow. The visitor needs up to half a
+        # second for the body here, as it runs on the proxy's own loop.
+        self.proxy.settings.read_timeout, self.proxy.settings.min_body_rate = 1.5, 10 ** 9
         got = []
 
         async def slow_reader(req, reader, writer):
             data = await reader.readexactly(5)
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(3.0)
             data += await reader.readexactly(int(req.one("Content-Length")) - 5)
             got.append(len(data))
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")

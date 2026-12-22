@@ -3,6 +3,7 @@ has claimed, which ARTEX's bbot-recon skill goes looking for (its takeover
 pass, baddns). A fake resolver, a fake service and a fake certificate
 transparency search, all on 127.0.0.1."""
 import contextlib
+import errno
 import http.server
 import io
 import json
@@ -75,12 +76,20 @@ def answer(query, truncate=False):
 class FakeResolver:
     def __init__(self, truncate=False):
         self.asked = []
-        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.udp.bind(("127.0.0.1", 0))
-        self.port = self.udp.getsockname()[1]
-        self.tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.tcp.bind(("127.0.0.1", self.port))
+        while True:                                 # a port free for UDP may be another test's connection over TCP
+            self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.udp.bind(("127.0.0.1", 0))
+            self.port = self.udp.getsockname()[1]
+            self.tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                self.tcp.bind(("127.0.0.1", self.port))
+                break
+            except OSError as e:
+                self.udp.close()
+                self.tcp.close()
+                if e.errno != errno.EADDRINUSE:
+                    raise
         self.tcp.listen(8)
         self.truncate = truncate
         self.stop = False
