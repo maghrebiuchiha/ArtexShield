@@ -542,13 +542,14 @@ class _Track:
     """One client's state. A table holds up to Config.max_tracks of these, and
     whoever controls a /48 can fill it, so they are kept small: each history
     is an array of 8-byte times, oldest first, not a deque of float objects.
-    With its entry in the table a track takes about 0.8 KB after one request,
-    and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
+    With its entry in the table a track takes about 2 KB after one request,
+    and at most about 17 KB with every sensor's memory of it full, so 50,000
+    take 100 to 850 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
                  "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
-                 "ind_n", "ind_miss", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
+                 "ind_n", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -584,8 +585,8 @@ class _Track:
         self.checked_at: Optional[float] = None      # last time it completed the client check
         self.automation_at: Optional[float] = None   # last time that check reported automation
         self.ind_at = 0.0                # when this induced_window began (0: none),
-        self.ind_n = [0, 0]              # induced requests in it (embedded by the site's own pages, the rest),
-        self.ind_miss = [0, 0]           # those answered 404 or refused for a hard signal,
+        self.ind_n = [0, 0, 0, 0]        # induced requests in it (embedded by the site's own pages, the rest), then
+                                         # those of each answered 404 or refused for a hard signal,
         self.ind_last = 0                # and the kind of the last one, for observe()
         self.script_at = 0.0             # when this rate_window of the site's own scripts' requests began (0: none),
         self.script_n = 0                # and how many came in it
@@ -907,12 +908,12 @@ class Shield:
                     kind = 0 if h.get("sec-fetch-site", "").strip().lower() == "same-origin" else 1
                     t = self._track(key, now)
                     if not t.ind_at or now - t.ind_at >= cfg.induced_window:
-                        t.ind_at, t.ind_n, t.ind_miss = now, [0, 0], [0, 0]
+                        t.ind_at, t.ind_n = now, [0, 0, 0, 0]
                     t.ind_n[kind] += 1
                     t.ind_last = kind
                     if labels:                          # refused for a hard signal: one more miss
-                        t.ind_miss[kind] += 1
-                    if t.ind_miss[kind] >= cfg.induced_budget or t.ind_n[kind] > 20 * cfg.induced_budget:
+                        t.ind_n[2 + kind] += 1
+                    if t.ind_n[2 + kind] >= cfg.induced_budget or t.ind_n[kind] > 20 * cfg.induced_budget:
                         labels.append("behavior:induced-over-budget")
                 if not labels:
                     return Decision("pass", enforce, 0.0, [], ref, ip, induced=True)
@@ -978,7 +979,7 @@ class Shield:
                 with self._state():
                     t = self._tracks.get(_track_key(ip))
                     if t is not None and t.ind_at and self.clock() - t.ind_at < cfg.induced_window:
-                        t.ind_miss[t.ind_last] += 1
+                        t.ind_n[2 + t.ind_last] += 1
             return
         if not (missing or bit):
             return
