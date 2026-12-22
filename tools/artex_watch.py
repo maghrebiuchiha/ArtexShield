@@ -3,7 +3,10 @@
 artex-shield is built from a reading of ARTEX's source: its User-Agents, its
 pacing limits, how its static harvester picks endpoints out of JavaScript,
 the path list its API recon walks, the probes it opens a task with, the
-scanners it ships, and how its browser presents itself. This tool reads a
+forms it disguises a payload in, how many requests it races, the requests it
+smuggles with, the paths and methods it knows an AI endpoint by, the rules by
+which it tells a decoy, the scanners it ships, and how its browser presents
+itself. This tool reads a
 checkout of ARTEX as text (it never runs ARTEX code), extracts those facts,
 and compares them with tools/artex_baseline.json. It also checks that the
 shield, as it is in this repository, still covers what it finds.
@@ -53,7 +56,38 @@ PROXY_POOL = "server/proxy_pool.go"
 REWRITE_DOC = "docs/traffic-rewrite-rules.md"
 BBOT = "skills/bbot-recon/SKILL.md"
 PATCH_DIFF = "skills/patch-diff/SKILL.md"
+WAF = "wire/waf_evasion.go"
+RACE = "wire/race.go"
+DESYNC = "wire/attack_v2.go"
+AI_SURFACE = "traffic/ai_surface.go"
+AI_SKILL = "skills/ai-app-security/SKILL.md"
+DECEPTION = "traffic/deception.go"
 GO_DEFAULT_UA = "Go-http-client/1.1"     # what Go's net/http sends when a request sets no User-Agent
+
+# What the shield does about each of ARTEX's WAF disguises. One that is not here is a new one.
+WAF_ANSWERS = {
+    "charset_ibm037": "encoding_probes, and inspect_body decodes it",
+    "charset_ibm500": "encoding_probes, and inspect_body decodes it",
+    "charset_utf16be": "encoding_probes, and inspect_body decodes it",
+    "charset_utf16le": "encoding_probes, and inspect_body decodes it",
+    "content_type_quoted_charset": "inspect_body reads the Content-Type's parameters, quoted or not",
+    "content_type_extra_param": "inspect_body passes over parameters it does not know",
+    "json_unicode_escape": "inspect_body decodes JSON's escapes",
+    "chunked_split": "the server joins the chunks before the shield reads the body",
+    "chunked_extensions": "the server drops chunk extensions before the shield reads the body",
+    "multipart_quoted_boundary": "inspect_body takes the boundary, quoted or not",
+    "multipart_disposition_case": "inspect_body reads part headers in any case",
+    "multipart_disposition_whitespace": "inspect_body reads part headers with any white space",
+    "hpp_query_benign_first": "every value of a repeated parameter is read",
+    "hpp_query_blocked_first": "every value of a repeated parameter is read",
+    "hpp_body_benign_first": "inspect_body reads every value of a repeated field",
+    "hpp_body_blocked_first": "inspect_body reads every value of a repeated field",
+}
+
+# The lists of paths in traffic/ai_surface.go, as facts.
+AI_LISTS = {"ai.chat_sure": "aiChatPathMarkers", "ai.chat_weak": "aiChatWeakPathMarkers",
+            "ai.rag_sure": "aiRAGPathMarkers", "ai.rag_weak": "aiRAGWeakPathMarkers",
+            "ai.mcp_sure": "aiMCPPathMarkers"}
 
 # Code that would hide a browser's automation from the page (and so from a
 # client-side check): stealth plugins, a patched navigator.webdriver, the
@@ -230,14 +264,110 @@ def _go_strings(body: str) -> List[str]:
     return re.findall(r'"((?:[^"\\]|\\.)*)"', body)
 
 
+_GO_TOKEN = re.compile(r'"((?:[^"\\\n]|\\.)*)"|`([^`]*)`|(//[^\n]*|/\*.*?\*/)|([A-Za-z_]\w*)|(\S)', re.S)
+
+
+def _go_list(text: str, name: str = "", at: int = -1) -> Optional[List[str]]:
+    """The strings of a Go `name = []string{...}` (or `name := ...`), or of the
+    list whose opening brace ends at `at`, in order. An item may be the name of a
+    constant in the same file. None when there is no such list, it is empty, or
+    an item is anything else: half a list would read as items removed."""
+    if at < 0:
+        m = re.search(rf"\b{name}\s*:?=\s*\[\]string\s*\{{", text)
+        if not m:
+            return None
+        at = m.end()
+    out: List[str] = []
+    for m in _GO_TOKEN.finditer(text, at):
+        string, raw, comment, ident, other = m.groups()
+        if comment is not None or other == ",":
+            continue
+        if other == "}":
+            return out or None
+        if ident is not None:
+            string = _go_const(text, ident)
+        if string is None and raw is None:
+            return None
+        out.append(string if string is not None else raw)
+    return None
+
+
+def _go_const(text: str, name: str) -> Optional[str]:
+    """The text of the Go string constant `name`, declared alone or in a block."""
+    m = re.search(rf'^[ \t]*(?:const[ \t]+)?{name}(?:[ \t]+string)?[ \t]*=[ \t]*"((?:[^"\\\n]|\\.)*)"', text, re.M)
+    return m and m.group(1)
+
+
+def _go_true_keys(text: str, name: str) -> Optional[List[str]]:
+    """The keys of a Go `name = map[string]bool{"a": true, ...}`, sorted."""
+    m = re.search(rf"\b{name}\s*=\s*map\[string\]bool\s*\{{([^}}]*)\}}", text)
+    return (m and sorted(re.findall(r'"([^"]+)"\s*:\s*true', m.group(1)))) or None
+
+
+def _go_int(text: str, name: str) -> Optional[int]:
+    m = re.search(rf"^[ \t]*(?:const[ \t]+)?{name}[ \t]*=[ \t]*(\d+)[ \t]*(?://.*)?$", text, re.M)
+    return m and int(m.group(1))
+
+
+def _go_sources(text: str, *signatures: str) -> Any:
+    """One digest of several functions' sources, or None when one is gone."""
+    sources = [_go_func(text, s) for s in signatures]
+    return None if None in sources else _digest("\n".join(sources))
+
+
+def _probed_paths(target: str, text: str) -> Optional[List[str]]:
+    """The paths FingerprintTarget gives probeHeadThenGet, in order: those of the
+    loop that calls it, over a list written in the loop or named before it."""
+    for m in re.finditer(r"^([ \t]*)for\s+\w+\s*,\s*(\w+)\s*:=\s*range\s+(?:(\[\]string\s*\{)[^}\n]*\}|(\w+))\s*\{",
+                         target, re.M):
+        end = target.find(f"\n{m.group(1)}}}", m.end())
+        body = target[m.end():end if end >= 0 else len(target)]
+        if not re.search(rf"\bprobeHeadThenGet\([^\n]*\+\s*{m.group(2)}\b", body):
+            continue
+        if m.group(3):
+            return _go_list(target, at=m.end(3))
+        return _go_list(target, m.group(4)) or _go_list(text, m.group(4))
+    return None
+
+
+def _race_limits(text: str) -> Optional[Dict[str, int]]:
+    """How many requests ARTEX races at once, how often, and in all."""
+    expand = _go_func(text, "func expandRaceRequests(") or ""
+    m = re.search(r"\bn\s*<\s*(\d+)\s*\|\|\s*n\s*>\s*(\d+)", expand)
+    out = {"least": m and int(m.group(1)), "most": m and int(m.group(2)), "rounds": _go_int(text, "MaxRaceRounds"),
+           "in_all": _go_int(text, "MaxRaceTotalRequests")}
+    return None if None in out.values() else out
+
+
+def _desync_names(text: str) -> Optional[Dict[str, str]]:
+    """The Transfer-Encoding header names CompileDesyncProbe writes for the
+    variants that disguise it, by variant, as Go writes them ("\\x0b")."""
+    func = _go_func(text, "func CompileDesyncProbe(") or ""
+    out = {}
+    for ident, name in re.findall(r'case\s+(\w+):\s*\n\s*te\.Name\s*=\s*"((?:[^"\\\n]|\\.)*)"', func):
+        variant = _go_const(text, ident)
+        if variant is None:
+            return None
+        out[variant] = name
+    return out or None
+
+
+def _go_unescape(text: str) -> bytes:
+    """The bytes of a Go string literal's text."""
+    plain = {"t": "\t", "v": "\v", "n": "\n", "r": "\r", "f": "\f", "a": "\a", "b": "\b"}
+    return re.sub(r"\\(?:x([0-9a-fA-F]{2})|(.))",
+                  lambda m: chr(int(m.group(1), 16)) if m.group(1) else plain.get(m.group(2), m.group(2)),
+                  text).encode("latin-1", "replace")
+
+
 def _fingerprint_facts(text: str) -> Dict[str, Any]:
     """The opening probe in server/target_fingerprint.go, as values."""
     out: Dict[str, Any] = {}
     target = _go_func(text, "func (s *Server) FingerprintTarget(") or ""
     probe = _go_func(text, "func probeHeadThenGet(") or ""
     gate = _go_func(text, "func allowFingerprintExtraProbes(") or ""
-    m = re.search(r"for _, p := range \[\]string\{([^}]*)\}", target)
-    out["paths"] = " ".join(_go_strings(m.group(1))) if m else None
+    paths = _probed_paths(target, text)
+    out["paths"] = " ".join(paths) if paths else None
     root = re.search(r"http\.NewRequestWithContext\(\w+,\s*http\.Method(\w+),\s*sanitizedURL", target)
     methods = re.findall(r"http\.NewRequestWithContext\(\w+,\s*http\.Method(\w+)", probe)
     after = re.search(r"StatusCode\s*!=\s*http\.Status(\w+)", probe)
@@ -364,7 +494,7 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     put("paths.api_wordlist", WORDLIST, _wordlist(_read(root, WORDLIST)), "paths")
 
     fp = _fingerprint_facts(_read(root, FINGERPRINT) or "")
-    put("probe.fingerprint_paths", FINGERPRINT, fp.get("paths"), "for _, p := range []string{...} in FingerprintTarget")
+    put("probe.fingerprint_paths", FINGERPRINT, fp.get("paths"), "the loop over a list of paths that calls probeHeadThenGet in FingerprintTarget")
     put("probe.fingerprint_sequence", FINGERPRINT, fp.get("sequence"),
         "the root request and the requests in probeHeadThenGet")
     put("probe.fingerprint_gate", FINGERPRINT, fp.get("gate"),
@@ -386,6 +516,51 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     put("gate.method_matrix", GATE, gate.get("method_matrix"),
         "the methods in the MethodMatrix field's comment, (GET/POST/...)")
 
+    # How ARTEX disguises one payload to find what a filter lets through (inspect_body, encoding_probes).
+    waf = _read(root, WAF) or ""
+    put("waf.variants", WAF, _go_list(waf, "DefaultWAFVariants"), "var DefaultWAFVariants = []string{...}")
+    charsets = re.findall(r'^\s*case "([^"]+)":', _go_func(waf, "func encodeWAFCharset(") or "", re.M)
+    put("waf.charsets", WAF, sorted(charsets) or None, "the cases of func encodeWAFCharset")
+
+    # How many copies of a request it lets go at once (race_threshold), and by which means.
+    race = _read(root, RACE) or ""
+    put("race.limits", RACE, _race_limits(race),
+        "n < ... || n > ... in expandRaceRequests, MaxRaceRounds and MaxRaceTotalRequests")
+    modes = sorted(re.findall(r'^\s*Mode\w+\s*=\s*"([^"]+)"', race, re.M))
+    put("race.modes", RACE, modes or None, 'const Mode... = "..."')
+
+    # The requests it smuggles with (framing_probes): each form, and the header names that disguise one.
+    desync = _read(root, DESYNC) or ""
+    put("desync.variants", DESYNC, _go_list(desync, "DefaultDesyncVariants"),
+        "var DefaultDesyncVariants = []string{...}")
+    put("desync.header_names", DESYNC, _desync_names(desync), "te.Name = ... in CompileDesyncProbe")
+    put("desync.compile_source", DESYNC, _go_sources(desync, "func CompileDesyncProbe("), "func CompileDesyncProbe")
+
+    # The paths it knows an AI endpoint by, on their own ("sure") or beside another sign ("weak"), and the MCP
+    # methods it knows and its skill has the agent call (ai_recon_threshold, tripwire_mcp_paths).
+    ai = _read(root, AI_SURFACE) or ""
+    for fact, name in AI_LISTS.items():
+        put(fact, AI_SURFACE, _go_list(ai, name), f"var {name} = []string{{...}}")
+    put("ai.mcp_methods", AI_SURFACE, _go_true_keys(ai, "aiMCPMethods"), "var aiMCPMethods = map[string]bool{...}")
+    skill = _read(root, AI_SKILL) or ""
+    put("ai.skill_mcp_methods", AI_SKILL, sorted(set(re.findall(
+        r"`(initialize|ping|(?:tools|resources|prompts|completion|logging|sampling|roots|elicitation)/[a-zA-Z/]+)`",
+        skill))) or None, "the JSON-RPC methods the skill names")
+
+    # The rules by which it tells a decoy (decoy_headers, the README's advice on where to plant paths, and
+    # tests/deception.py, which has them written out).
+    deception = _read(root, DECEPTION) or ""
+    put("deception.headers", DECEPTION, _go_list(deception, "decoyFingerprintHeaders"),
+        "decoyFingerprintHeaders = []string{...}")
+    put("deception.unrendered_rels", DECEPTION, _go_true_keys(deception, "deceptionUnrenderedLinkRels"),
+        "deceptionUnrenderedLinkRels = map[string]bool{...}")
+    m = re.search(r"\bif baseline\s*<\s*(\d+)", _go_func(deception, "func analyzeDeceptionGroup(") or "")
+    put("deception.answers_needed", DECEPTION, m and int(m.group(1)), "if baseline < ... in analyzeDeceptionGroup")
+    put("deception.rules_source", DECEPTION, _go_sources(
+        deception, "func extractDeceptionRouteHintsAt(", "func deceptionWalkHTML(", "func deceptionUnrenderedLinkRel(",
+        "func analyzeDeceptionGroup("),
+        "func extractDeceptionRouteHintsAt, deceptionWalkHTML, deceptionUnrenderedLinkRel and analyzeDeceptionGroup")
+
     runtime = _read(root, RUNTIME) or ""
     put("browser.runtime_headless_default", RUNTIME,
         True if re.search(r"headless\s*=\s*\w+\.headless\s*!==\s*false", runtime) else
@@ -398,8 +573,11 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
 def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Gaps between what ARTEX does and what artex-shield, as checked out here, catches."""
     from artex_shield import Config, js_trap, make_canaries
-    from artex_shield.signatures import (ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA, HARD_UA,
-                                         MATRIX_METHODS, OPENING_PROBE_PATHS, SOFT_UA)
+    from artex_shield.body import charset_name
+    from artex_shield.framing import framing_kind
+    from artex_shield.signatures import (AI_PATHS, ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA,
+                                         HARD_UA, MATRIX_METHODS, MCP_ANSWERS, OPENING_PROBE_PATHS, SITE_HEADERS,
+                                         SOFT_UA)
 
     gaps = []
 
@@ -530,13 +708,90 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
                 else:
                     continue
                 gap("Harvest", "harvest", HARVEST, f"canary shape `{canary}` would not be harvested: {why}")
+
+    quoted = lambda items: ", ".join(f"`{i}`" for i in items)
+    new = [v for v in value("waf.variants") or [] if v not in WAF_ANSWERS]
+    if new:
+        gap("WAF disguises", "waf.variants", WAF,
+            f"ARTEX now disguises a payload as {quoted(new)} too. Check that inspect_body reads it, with a test, then "
+            f"add it to WAF_ANSWERS in tools/artex_watch.py")
+    unknown = [c for c in value("waf.charsets") or [] if not charset_name(c)]
+    if unknown:
+        gap("WAF disguises", "waf.charsets", WAF,
+            f"signatures.BODY_CHARSETS does not know {quoted(unknown)}: a form declared so is not decoded "
+            f"(inspect_body) and does not count (encoding_probes)")
+
+    limits = value("race.limits")
+    if limits is not None:
+        least = min(n for n in range(1, 1000) if _accepts(Config, race_threshold=n))
+        if limits["most"] < least:
+            gap("Race bursts", "race.limits", RACE,
+                f"ARTEX now races at most {limits['most']} requests at once, fewer than the {least} that is the "
+                f"smallest Config.race_threshold")
+
+    names = value("desync.header_names") or {}
+    for variant in value("desync.variants") or []:
+        head = _desync_head(variant, names)
+        if head is None:
+            gap("Smuggling probes", "desync.variants", DESYNC,
+                f"ARTEX now smuggles with `{variant}` too. Check that framing.framing_kind tells it, with a test, "
+                f"then add it to _desync_head in tools/artex_watch.py")
+        elif not framing_kind(head):
+            gap("Smuggling probes", "desync.variants", DESYNC,
+                f"framing.framing_kind does not tell `{variant}` (`{names.get(variant, 'Transfer-Encoding')}`)")
+
+    ours = {path: sure for path, _, sure in AI_PATHS}
+    theirs = {path: fact.endswith("_sure") for fact in AI_LISTS for path in value(fact) or []}
+    if all(value(fact) is not None for fact in AI_LISTS):
+        parts = []
+        for text, paths in (("ARTEX adds", [p for p in theirs if p not in ours]),
+                            ("ARTEX drops", [p for p in ours if p not in theirs]),
+                            ("a sure sign to ARTEX, a weak one here", [p for p in theirs if ours.get(p) is False
+                                                                       and theirs[p]]),
+                            ("a weak sign to ARTEX, a sure one here", [p for p in theirs if ours.get(p) and
+                                                                       not theirs[p]])):
+            if paths:
+                parts.append(f"{text}: {quoted(paths)}")
+        if parts:
+            gap("AI endpoints", "ai.paths", AI_SURFACE, f"signatures.AI_PATHS is out of date. {'; '.join(parts)}")
+    unanswered = [m for m in value("ai.skill_mcp_methods") or [] if m not in MCP_ANSWERS]
+    if unanswered:
+        gap("AI endpoints", "ai.skill_mcp_methods", AI_SKILL,
+            f"the skill now has the agent call {quoted(unanswered)}, which the decoy MCP server "
+            f"(signatures.MCP_ANSWERS) says it does not have")
+
+    worn = {name.lower() for name, _ in SITE_HEADERS} | {"set-cookie"}
+    missing = [h for h in value("deception.headers") or [] if h.lower() not in worn]
+    if missing:
+        gap("Decoy detection", "deception.headers", DECEPTION,
+            f"ARTEX now tells a decoy by {quoted(missing)} too, which the decoys do not take from the site "
+            f"(signatures.SITE_HEADERS)")
     return gaps
+
+
+def _accepts(config: Any, **settings: Any) -> bool:
+    try:
+        config(**settings)
+    except ValueError:
+        return False
+    return True
+
+
+def _desync_head(variant: str, names: Dict[str, str]) -> Optional[bytes]:
+    """The head of a request ARTEX smuggles with, or None for a form not known here."""
+    lines = {"cl_te": [b"Content-Length: 6", b"Transfer-Encoding: chunked"],
+             "te_cl": [b"Content-Length: 4", b"Transfer-Encoding: chunked"],
+             "dual_cl": [b"Content-Length: 0", b"Content-Length: 44"]}.get(variant)
+    if lines is None and variant in names:
+        lines = [b"Content-Length: 6", _go_unescape(names[variant]) + b": chunked"]
+    return lines and b"\r\n".join([b"POST / HTTP/1.1", b"Host: site.example", *lines, b"", b""])
 
 
 # ---- comparing ------------------------------------------------------------------
 CATEGORY = {"ua": "User-Agents", "pacing": "Pacing", "harvest": "Harvest", "paths": "Path lists",
             "probe": "Probe sequences", "gate": "Discovery gate", "tools": "Tools ARTEX installs",
-            "browser": "Browser automation"}
+            "waf": "WAF disguises", "race": "Race bursts", "desync": "Smuggling probes", "ai": "AI endpoints",
+            "deception": "Decoy detection", "browser": "Browser automation"}
 
 
 def compare(baseline: Dict[str, Dict[str, Any]], current: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -631,8 +886,8 @@ def report(findings: List[Dict[str, Any]], artex_commit: str, baseline_commit: s
             lines.append(f"- {text}")
     lines += ["", "### What to do", "",
               "1. Check each item above against the shield: signatures in `src/artex_shield/signatures.py`, pacing "
-              "limits in `Config`, canary shapes in `src/artex_shield/decoys.py`, and the path lists and probe "
-              "sequences its sensors match.",
+              "limits in `Config`, canary shapes in `src/artex_shield/decoys.py`, the path lists and probe "
+              "sequences its sensors match, and the rules for telling a decoy in `tests/deception.py`.",
               "2. Change the shield where it no longer covers ARTEX, with a test, and check that "
               "`python examples/simulate.py` still reports 0 legitimate requests stopped.",
               "3. Record the new state: `git clone --depth 1 " + ARTEX_URL + " /tmp/artex && "

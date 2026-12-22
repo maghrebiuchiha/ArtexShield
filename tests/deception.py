@@ -1,6 +1,8 @@
 """The rules by which ARTEX tells a decoy, written out from its
-traffic/deception.go (read at f72dd7bb2da0, 22 December 2026) to test this
+traffic/deception.go (read at 1a42d611f241, 22 December 2026) to test this
 shield's own decoys against. Not ARTEX's code, and nothing the shield uses.
+RULES_SOURCE is the hash of the functions it was read from, as the weekly check
+records it: when that moves, read them again, change this, then the hash.
 
 A path is *active* when something a browser shows or runs names it (a link, a
 form, a script, a Location header, JSON), or when nothing seen names it at all:
@@ -17,6 +19,8 @@ from urllib.parse import urljoin, urlsplit
 
 HEADERS = ("server", "set-cookie", "x-powered-by", "x-request-id", "x-correlation-id", "x-trace-id",
            "content-security-policy")
+ANSWERS_NEEDED = 5
+RULES_SOURCE = "sha256:6d087bba6735a803"
 UNRENDERED_RELS = {"alternate", "prefetch", "prerender", "next", "prev", "modulepreload"}
 STATIC = {"css", "js", "mjs", "map", "json", "png", "jpg", "jpeg", "gif", "svg", "ico", "webp", "avif", "woff", "woff2",
           "ttf", "eot", "otf", "mp4", "webm", "mp3", "wav", "pdf"}
@@ -149,7 +153,7 @@ def traps(answers):
                 out.setdefault(k.lower(), []).append(v.strip())
         return {k: ", ".join(v) for k, v in out.items()}
     usual = [sent(headers) for path, status, headers, *_ in seen if 200 <= status < 400 and path not in unrendered]
-    if len(usual) < 5:
+    if len(usual) < ANSWERS_NEEDED:
         return {}
     print_ = [name for name in HEADERS if sum(name in h for h in usual) >= max(2, (len(usual) + 1) // 2)]
 

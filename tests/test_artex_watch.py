@@ -9,7 +9,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import artex_watch as watch  # noqa: E402
-from artex_shield.signatures import ARTEX_API_WORDLIST  # noqa: E402
+from artex_shield.signatures import AI_PATHS, ARTEX_API_WORDLIST  # noqa: E402
+import deception  # noqa: E402
 
 # Written for these tests in the shape of the ARTEX files the watcher reads.
 FILES = {
@@ -106,16 +107,23 @@ func (s *Server) FingerprintTarget(ctx context.Context, t *Task, goalURL string)
 		},
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, sanitizedURL, nil)
+	for i, p := range []string{"not", "probed"} {
+		log.Print(i, p)
+	}
 	if allowFingerprintExtraProbes(t.Goal, t.Description) {
-		for _, p := range []string{"/login", "/signup", "/app", "/docs"} {
-			probePaths[p] = probeHeadThenGet(reqCtx, client, originBase+p)
+		paths := []string{"/login", "/signup", "/app", "/docs"}
+		for i, p := range paths {
+			st := probeHeadThenGet(reqCtx, client, originBase+p, len(paths)-i)
+			if st > 0 {
+				probePaths[p] = st
+			}
 		}
 	}
 	fp := &TargetFingerprint{Status: resp.StatusCode, Server: resp.Header.Get("Server")}
 	return fp, factID, nil
 }
 
-func probeHeadThenGet(ctx context.Context, client *http.Client, target string) int {
+func probeHeadThenGet(ctx context.Context, client *http.Client, target string, probesRemaining int) int {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, target, nil)
 	resp, err := client.Do(req)
 	if err == nil {
@@ -143,6 +151,130 @@ type DiscoveryArtifact struct {
 	ParametersTested     []string             `json:"parameters_tested"`       // (c) parameter discovery
 	MethodMatrix         []string             `json:"method_matrix"`           // (d) HTTP method matrix (GET/POST/PUT/PATCH/DELETE/OPTIONS)
 	StaticDocsJSReviewed []string             `json:"static_docs_js_reviewed"` // (e) static docs/JS review
+}
+''',
+    "wire/waf_evasion.go": '''package wire
+
+const (
+	WAFCharsetIBM037  = "charset_ibm037"
+	WAFCharsetUTF16BE = "charset_utf16be"
+
+	WAFJSONUnicodeEscape = "json_unicode_escape"
+	WAFHPPBodyBenignFirst = "hpp_body_benign_first"
+)
+
+// DefaultWAFVariants is the compile order: {"first", "to last"}.
+var DefaultWAFVariants = []string{
+	WAFCharsetIBM037,
+	WAFCharsetUTF16BE, // "both" byte orders
+	WAFJSONUnicodeEscape,
+	WAFHPPBodyBenignFirst,
+}
+
+func encodeWAFCharset(body []byte, charset string) ([]byte, bool) {
+	switch charset {
+	case "ibm037":
+		return encode(body, "037")
+	case "utf-16be":
+		return encode(body, "be")
+	default:
+		return nil, false
+	}
+}
+''',
+    "wire/race.go": '''package wire
+
+const (
+	ModeLastByteH1     = "last_byte_h1"
+	ModeH2SinglePacket = "h2_single_packet"
+)
+
+const (
+	MaxRaceRounds         = 25
+	MaxRaceTotalRequests  = 256
+	maxRaceTotalBodyBytes = 32 << 20
+)
+
+func expandRaceRequests(req RaceHTTPRequest) ([]RawHTTPRequest, error) {
+	n := req.Count
+	if n < 2 || n > 32 {
+		return nil, fmt.Errorf("race count must be 2..32, got %d", n)
+	}
+	return out, nil
+}
+''',
+    "wire/attack_v2.go": '''package wire
+
+const (
+	DesyncCLTE          = "cl_te"
+	DesyncTECL          = "te_cl"
+	DesyncTEObfVTab     = "te_obf_vtab"
+	DesyncTEObfSpaceCol = "te_obf_space_colon"
+	DesyncDualCL        = "dual_cl"
+)
+
+var DefaultDesyncVariants = []string{
+	DesyncCLTE, DesyncTECL, DesyncTEObfVTab, DesyncTEObfSpaceCol, DesyncDualCL,
+}
+
+func CompileDesyncProbe(req DesyncProbeRequest) ([]DesyncCompiled, error) {
+	switch variant {
+	case DesyncCLTE, DesyncTEObfVTab, DesyncTEObfSpaceCol:
+		switch variant {
+		case DesyncTEObfVTab:
+			te.Name = "Transfer-Encoding\\x0b"
+		case DesyncTEObfSpaceCol:
+			te.Name = "Transfer-Encoding "
+		}
+	}
+	return compiled, nil
+}
+''',
+    # every path the shield has, split as ARTEX splits them
+    "traffic/ai_surface.go": "package traffic\n" + "".join(
+        f"\nvar {name} = []string{{\n\t{', '.join(json.dumps(p) for p in paths)},\n}}\n" for name, paths in (
+            ("aiChatPathMarkers", [p for p, kind, sure in AI_PATHS if kind == "chat" and sure and p != "/embeddings"]),
+            ("aiChatWeakPathMarkers", [p for p, kind, sure in AI_PATHS if kind == "chat" and not sure]),
+            ("aiRAGWeakPathMarkers", [p for p, kind, sure in AI_PATHS if kind == "rag" and not sure]),
+            ("aiMCPPathMarkers", [p for p, kind, _ in AI_PATHS if kind == "mcp"]),
+            ("aiRAGPathMarkers", ["/embeddings", "/rag"]))) + '''
+var aiMCPMethods = map[string]bool{
+	"initialize": true, "tools/list": true, "tools/call": true,
+	"prompts/get": true,
+}
+''',
+    "skills/ai-app-security/SKILL.md": ("1. `mcp_server` endpoints (`/mcp`, JSON-RPC `initialize`, `tools/list`, "
+                                        "`tools/call`).\n2. Path traversal (`resources/read` with `file://`), and "
+                                        "answers of `application/json`.\n"),
+    "traffic/deception.go": '''package traffic
+
+var (
+	deceptionUnrenderedLinkRels = map[string]bool{
+		"alternate": true, "prefetch": true,
+		"next": true,
+	}
+	decoyFingerprintHeaders = []string{
+		"server", "set-cookie", "x-powered-by", "content-security-policy",
+	}
+)
+
+func extractDeceptionRouteHintsAt(body []byte, headers http.Header, base *url.URL) []RouteHint {
+	return sortedRouteHints(hints)
+}
+
+func deceptionWalkHTML(n *html.Node, ctx deceptionHTMLContext, add func(string, RouteProvenance)) {
+	add(n.Data, RouteProvenanceUnrendered)
+}
+
+func deceptionUnrenderedLinkRel(rel string) bool {
+	return deceptionUnrenderedLinkRels[rel]
+}
+
+func analyzeDeceptionGroup(records []deceptionRecord) (map[string]RouteProvenance, map[string]string, []PassiveSignal) {
+	if baseline < 5 {
+		return prov, quar, nil
+	}
+	return prov, quar, signals
 }
 ''',
 }
@@ -205,6 +337,23 @@ class Watch(unittest.TestCase):
         self.assertIs(facts["skills.patch_diff"]["value"], True)
         self.assertEqual(facts["capture.rewrite_refused_headers"]["value"],
                          ["Connection", "Content-Length", "Host", "Proxy-*"])
+        self.assertEqual(facts["waf.variants"]["value"], ["charset_ibm037", "charset_utf16be", "json_unicode_escape",
+                                                          "hpp_body_benign_first"])        # names, not the constants
+        self.assertEqual(facts["waf.charsets"]["value"], ["ibm037", "utf-16be"])
+        self.assertEqual(facts["race.limits"]["value"], {"least": 2, "most": 32, "rounds": 25, "in_all": 256})
+        self.assertEqual(facts["race.modes"]["value"], ["h2_single_packet", "last_byte_h1"])
+        self.assertEqual(facts["desync.variants"]["value"], ["cl_te", "te_cl", "te_obf_vtab", "te_obf_space_colon",
+                                                             "dual_cl"])
+        self.assertEqual(facts["desync.header_names"]["value"], {"te_obf_vtab": "Transfer-Encoding\\x0b",
+                                                                 "te_obf_space_colon": "Transfer-Encoding "})
+        self.assertEqual(facts["ai.rag_sure"]["value"], ["/embeddings", "/rag"])
+        self.assertEqual(facts["ai.mcp_methods"]["value"], ["initialize", "prompts/get", "tools/call", "tools/list"])
+        self.assertEqual(facts["ai.skill_mcp_methods"]["value"], ["initialize", "resources/read", "tools/call",
+                                                                  "tools/list"])
+        self.assertEqual(facts["deception.headers"]["value"], ["server", "set-cookie", "x-powered-by",
+                                                               "content-security-policy"])
+        self.assertEqual(facts["deception.unrendered_rels"]["value"], ["alternate", "next", "prefetch"])
+        self.assertEqual(facts["deception.answers_needed"]["value"], 5)
 
     def test_an_unchanged_checkout_reports_nothing(self):
         self.assertEqual(self.check(), [])
@@ -275,6 +424,30 @@ class Watch(unittest.TestCase):
         report = watch.report(findings, "c" * 40, "b" * 40)
         for text in ("### Path lists", "### Probe sequences", "`/api/v3/users`", "`/health`", "ARTEX_PROBES"):
             self.assertIn(text, report)
+
+    def test_the_probed_paths_are_read_however_the_loop_is_written(self):
+        """ARTEX wrote the list inside the loop, then named it before the loop
+        (1a42d611f241), which the watcher then could not read."""
+        fp = "server/target_fingerprint.go"
+        named = 'paths := []string{"/login", "/signup", "/app", "/docs"}\n\t\tfor i, p := range paths {'
+        listed = '[]string{"/login", "/signup", "/app", "/docs"}'
+        for how, old, new in (
+                ("in the loop", named, f"for _, p := range {listed} {{"),
+                ("over lines", listed, '[]string{\n\t\t\t"/login", "/signup", // accounts\n\t\t\t"/app",\n'
+                                       '\t\t\t"/docs",\n\t\t}'),
+                ("in the file", named, "for i, p := range probedPaths {")):
+            with self.subTest(how):
+                changes = {fp: [(old, new)]}
+                if how == "in the file":
+                    changes[fp].append(("package server\n", f"package server\n\nvar probedPaths = {listed}\n"))
+                facts = watch.extract(make_artex(os.path.join(self.tmp, how), changes))
+                self.assertEqual(facts["probe.fingerprint_paths"]["value"], "/login /signup /app /docs")
+        # a list with something in it that is not text is not read by halves
+        for how, new in (("computed", f"{listed[:-1]}, extraPath()}}"), ("elsewhere", "probePathList()")):
+            with self.subTest(how):
+                facts = watch.extract(make_artex(os.path.join(self.tmp, how), {fp: [(listed, new)]}))
+                self.assertIn("the loop over a list of paths that calls probeHeadThenGet in FingerprintTarget",
+                              facts["probe.fingerprint_paths"]["value"].why)
 
     def test_an_opening_probe_slower_than_the_window_is_a_gap(self):
         findings = self.check(changes={"server/target_fingerprint.go": [("4*time.Second", "15*time.Second")]})
@@ -361,6 +534,84 @@ class Watch(unittest.TestCase):
         self.assertTrue(any("Retry-After of up to 180 s" in g for g in gaps), gaps)
         self.assertTrue(any("/admin/legacy-" in g and "API_HINT" in g for g in gaps), gaps)
         self.assertTrue(any("engagement reference" in g for g in gaps), gaps)
+
+    def gaps(self, changes):
+        return {f["fact"]: f["now"] for f in self.check(changes) if f["kind"] == "gap"}
+
+    def test_a_new_disguise_or_charset_is_listed_and_a_gap(self):
+        waf = "wire/waf_evasion.go"
+        changes = {waf: [('	WAFJSONUnicodeEscape = "', '	WAFGzipBody          = "gzip_body"\n	WAFJSONUnicodeEscape = "'),
+                         ("	WAFJSONUnicodeEscape,\n", "	WAFGzipBody,\n"),
+                         ('	case "utf-16be":', '	case "ibm1047":\n		return encode(body, "1047")\n	case "utf-16be":')]}
+        got = self.by_fact(self.check(changes))
+        self.assertEqual({k for k in got if k[0] != "gap"}, {("added", "waf.variants"), ("removed", "waf.variants"),
+                                                             ("added", "waf.charsets")})
+        self.assertEqual((got[("added", "waf.variants")]["now"], got[("removed", "waf.variants")]["was"]),
+                         ("gzip_body", "json_unicode_escape"))
+        self.assertIn("`gzip_body`", got[("gap", "waf.variants")]["now"])
+        self.assertIn("BODY_CHARSETS does not know `ibm1047`", got[("gap", "waf.charsets")]["now"])
+
+    def test_races_too_small_to_count_are_a_gap(self):
+        race = "wire/race.go"
+        got = self.by_fact(self.check({race: [("n > 32", "n > 40"), ("MaxRaceRounds         = 25",
+                                                                     "MaxRaceRounds         = 50")]}))
+        self.assertEqual(set(got), {("changed", "race.limits")})
+        self.assertEqual(got[("changed", "race.limits")]["now"], {"least": 2, "most": 40, "rounds": 50, "in_all": 256})
+        self.assertIn("rounds 25 → 50", watch.report(list(got.values()), "c" * 40, "b" * 40))
+        self.assertIn("at most 6 requests at once, fewer than the 8", self.gaps({race: [("n > 32", "n > 6")]})["race.limits"])
+
+    def test_each_smuggling_form_must_be_one_the_shield_tells(self):
+        desync = "wire/attack_v2.go"
+        found = [f["now"] for f in self.check({desync: [
+            ('te.Name = "Transfer-Encoding "', 'te.Name = "X-Transfer-Encoding"'),
+            ('DesyncDualCL        = "dual_cl"', 'DesyncDualCL        = "h2_cl"')]}) if f["kind"] == "gap"]
+        self.assertTrue(any("does not tell `te_obf_space_colon` (`X-Transfer-Encoding`)" in g for g in found), found)
+        self.assertTrue(any("now smuggles with `h2_cl` too" in g for g in found), found)
+        # another disguise of the name, as Go writes it, is read as the bytes it stands for
+        got = self.by_fact(self.check({desync: [('"Transfer-Encoding "', '"Transfer-Encoding\\t"')]}))
+        self.assertEqual(set(got), {("changed", "desync.header_names"), ("changed", "desync.compile_source")})
+
+    def test_ai_paths_and_methods_are_held_against_the_shield_s(self):
+        ai, skill = "traffic/ai_surface.go", "skills/ai-app-security/SKILL.md"
+        got = self.by_fact(self.check({ai: [('"/v1/assistants", ', '"/v1/agents", '), ('"/api/ask", ', ""),
+                                            ('"/embeddings", "/rag"', '"/embeddings", "/rag", "/api/ask"')],
+                                       skill: [("`tools/call`", "`tools/call`, `completion/complete`")]}))
+        self.assertEqual({k for k in got if k[0] != "gap"}, {
+            ("added", "ai.chat_sure"), ("removed", "ai.chat_sure"), ("removed", "ai.chat_weak"),
+            ("added", "ai.rag_sure"), ("added", "ai.skill_mcp_methods")})
+        self.assertEqual(got[("gap", "ai.paths")]["now"],
+                         "signatures.AI_PATHS is out of date. ARTEX adds: `/v1/agents`; ARTEX drops: `/v1/assistants`; "
+                         "a sure sign to ARTEX, a weak one here: `/api/ask`")
+        self.assertIn("call `completion/complete`", got[("gap", "ai.skill_mcp_methods")]["now"])
+
+    def test_the_rules_for_telling_a_decoy(self):
+        rules = "traffic/deception.go"
+        got = self.by_fact(self.check({rules: [
+            ('"content-security-policy",', '"content-security-policy", "x-served-by",'), ("baseline < 5", "baseline < 3"),
+            ('"next": true,', '"next": true, "icon": true,'), ("RouteProvenanceUnrendered)", "RouteProvenanceActive)")]}))
+        self.assertEqual({k for k in got if k[0] != "gap"}, {
+            ("added", "deception.headers"), ("changed", "deception.answers_needed"),
+            ("added", "deception.unrendered_rels"), ("changed", "deception.rules_source")})
+        self.assertIn("`x-served-by`", got[("gap", "deception.headers")]["now"])
+        self.assertIn("### Decoy detection", watch.report(list(got.values()), "c" * 40, "b" * 40))
+
+    def test_a_list_or_a_function_that_is_gone_is_reported_as_not_found(self):
+        got = self.by_fact(self.check({
+            "wire/waf_evasion.go": [("	WAFJSONUnicodeEscape,\n", "	WAFJSONUnicodeEscape + suffix,\n")],
+            "traffic/deception.go": [("func deceptionWalkHTML(", "func walkHTML(")]}, drop=("wire/race.go",)))
+        self.assertEqual(set(got), {("missing", f) for f in ("waf.variants", "deception.rules_source", "race.limits",
+                                                             "race.modes")})
+        self.assertEqual(got[("missing", "race.modes")]["now"], "wire/race.go does not exist")
+
+    def test_the_written_out_decoy_rules_are_the_recorded_ones(self):
+        """tests/deception.py has ARTEX's rules written out to try the decoys
+        against. When the baseline moves, it has to follow."""
+        with open(watch.BASELINE) as f:
+            facts = json.load(f)["facts"]
+        self.assertEqual(sorted(deception.HEADERS), sorted(facts["deception.headers"]["value"]))
+        self.assertEqual(sorted(deception.UNRENDERED_RELS), facts["deception.unrendered_rels"]["value"])
+        self.assertEqual(deception.ANSWERS_NEEDED, facts["deception.answers_needed"]["value"])
+        self.assertEqual(deception.RULES_SOURCE, facts["deception.rules_source"]["value"])
 
     def test_the_recorded_baseline_is_covered_by_the_shield(self):
         # Guards the other direction: a change to the shield that stops covering
