@@ -291,6 +291,58 @@ def exempts(fields: List[str]) -> Callable[[str], bool]:
     return exempt
 
 
+_RPC_INT = re.compile(r"-?(?:0|[1-9][0-9]{0,14})(?=[ \t\r\n,}])")
+_RPC_TEXT = re.compile(r"[ !#-\[\]-~]{1,64}")
+
+
+def rpc_call(data: bytes) -> Optional[Tuple[Optional[str], str]]:
+    """The id and method of a JSON-RPC request, for the decoy MCP endpoint
+    (decoys.mcp_reply); None for anything else. The id is as it goes back in
+    the answer: a whole number of up to 15 digits, or a string of up to 64
+    printable ASCII characters without " and \\, in its quotes; "" for one that
+    is none of these, None when there is none (a notification). Only the
+    object's own members are read, the first of each name."""
+    text = data.decode("utf-8", "replace").strip(_BLANK)
+    if text[:1] != "{":
+        return None
+    ident: Optional[str] = None
+    method: Optional[str] = None
+    i, n, depth = 1, len(text), 1
+    while depth:
+        m = _STRUCTURE.search(text, i)
+        if m is None:
+            break
+        i, c = m.end(), m.group()
+        if c != '"':
+            depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(c, 0)
+            continue
+        name, i = _json_string(text, i)
+        if depth != 1:
+            continue
+        j = i
+        while j < n and text[j] in _BLANK:
+            j += 1
+        if j >= n or text[j] != ":":
+            continue                                # a value
+        j += 1
+        while j < n and text[j] in _BLANK:
+            j += 1
+        i = j
+        if name == "method" and method is None:
+            method = ""
+            if text[j:j + 1] == '"':
+                method, i = _json_string(text, j + 1)
+        elif name == "id" and ident is None:
+            ident = ""
+            number = _RPC_INT.match(text, j)
+            if text[j:j + 1] == '"':
+                value, i = _json_string(text, j + 1)
+                ident = f'"{value}"' if _RPC_TEXT.fullmatch(value) else ""
+            elif number:
+                ident = number.group()
+    return (ident, method) if method else None
+
+
 def _known(base: str) -> Optional[str]:
     """What a body of this type holds: "json", "form", "" when it has to be
     looked at to tell, or None for nothing that is read."""

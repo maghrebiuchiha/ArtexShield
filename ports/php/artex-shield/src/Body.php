@@ -187,6 +187,60 @@ final class Body
         }
     }
 
+    /**
+     * [id, method] of a JSON-RPC request, for the decoy MCP server (Decoys::mcpReply); null for anything else. The id
+     * is as it goes back in the answer: a whole number of up to 15 digits, or a string of up to 64 printable ASCII
+     * characters without " and \, in its quotes; '' for one that is none of these, null when there is none (a
+     * notification). Only the object's own members are read, the first of each name.
+     */
+    public static function rpcCall(string $data): ?array
+    {
+        $text = trim($data, self::BLANK);
+        if (($text[0] ?? '') !== '{') {
+            return null;
+        }
+        $id = null;
+        $method = null;
+        $n = strlen($text);
+        for ($i = 1, $depth = 1; $depth;) {
+            $i += strcspn($text, '"{}[],', $i);
+            if ($i >= $n) {
+                break;
+            }
+            $c = $text[$i++];
+            if ($c !== '"') {
+                $depth += ['{' => 1, '[' => 1, '}' => -1, ']' => -1, ',' => 0][$c];
+                continue;
+            }
+            [$name, $i] = self::jsonString($text, $i);
+            if ($depth !== 1) {
+                continue;
+            }
+            $j = $i + strspn($text, self::BLANK, $i);
+            if (($text[$j] ?? '') !== ':') {
+                continue;                               // a value
+            }
+            $i = $j + 1 + strspn($text, self::BLANK, $j + 1);
+            if ($name === 'method' && $method === null) {
+                $method = '';
+                if (($text[$i] ?? '') === '"') {
+                    [$method, $i] = self::jsonString($text, $i + 1);
+                }
+            } elseif ($name === 'id' && $id === null) {
+                $id = '';
+                if (($text[$i] ?? '') === '"') {
+                    [$value, $i] = self::jsonString($text, $i + 1);
+                    if (preg_match('/^[ !#-\[\]-~]{1,64}$/D', $value)) {
+                        $id = '"' . $value . '"';
+                    }
+                } elseif (preg_match('/\G-?(?:0|[1-9][0-9]{0,14})(?=[ \t\r\n,}])/', $text, $m, 0, $i)) {
+                    $id = $m[0];
+                }
+            }
+        }
+        return $method === null || $method === '' ? null : [$id, $method];
+    }
+
     /** Every key and string of a JSON text, each with the key it is under; what is under an exempt key left out. */
     private static function json(string $text, \Closure $exempt): array
     {

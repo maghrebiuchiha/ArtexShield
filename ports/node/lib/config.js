@@ -129,6 +129,16 @@ const DEFAULTS = {
   // broken client is always broken the same way. Each other kind within ten
   // minutes of it is hard, 60. Nothing changes in what is refused.
   framingProbes: false,
+  // Sweeps of AI endpoints, off unless set: a client told 404 for this many
+  // different paths of an AI surface (patterns.json's ai_paths, from ARTEX's
+  // traffic/ai_surface.go) within ten minutes scores 60, a hard signal, when
+  // they are of at least two of its kinds (an LLM API, RAG, an MCP server) and
+  // at least two of them mean nothing else. From 3 to 16; 5 is a reasonable
+  // setting. An LLM or MCP client set up with your address by mistake asks for
+  // one kind; dead links to /documents or /collections are of no kind for sure.
+  // Paths the app serves never count, nor those under enumIgnorePrefixes; those
+  // of the decoy MCP server do.
+  aiReconThreshold: 0,
   // Lure credentials with provenance (makeLures, lureTokens): each planted
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
@@ -164,6 +174,13 @@ const DEFAULTS = {
   // the app: ones the site does not serve, such as /openapi.json or
   // /api/v2/swagger.json. Needs tripwireSecret.
   tripwireOpenapiPaths: [],
+  // Paths where the shield answers as a small MCP server, never the app: ones
+  // the site does not serve, such as /mcp. Fixed JSON: it runs no tool and opens
+  // no file. The one file it shows holds a service key, the asking client's own
+  // tripwire token, so whoever uses it is blocked (tripwire:mcp). Needs
+  // tripwireSecret; given to and kept from the same clients as the fake
+  // openapi.json.
+  tripwireMcpPaths: [],
   // Cloud-credential misuse, off unless true: for a site that is no cloud
   // service. A request whose Authorization holds an AWS signature
   // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
@@ -307,6 +324,12 @@ function makeConfig(options = {}) {
   }
   c.tripwireOpenapiPaths = prefixes(c.tripwireOpenapiPaths, "tripwireOpenapiPaths");
   if (c.tripwireOpenapiPaths.length && !c.tripwireSecret) throw new Error("tripwireOpenapiPaths needs tripwireSecret");
+  c.tripwireMcpPaths = prefixes(c.tripwireMcpPaths, "tripwireMcpPaths");
+  if (c.tripwireMcpPaths.length && !c.tripwireSecret) throw new Error("tripwireMcpPaths needs tripwireSecret");
+  if (c.aiReconThreshold !== 0 && !(c.aiReconThreshold >= 3 && c.aiReconThreshold <= 16)) {
+    throw new Error("aiReconThreshold must be 0 (off) or from 3 to 16: fewer can be a client set up with the wrong " +
+      "address");
+  }
   if (typeof c.decoySurfaces === "string") {
     throw new Error("decoySurfaces must be a list of names (admin, api, backup), not one string");
   }

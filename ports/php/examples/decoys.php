@@ -56,6 +56,10 @@ if (in_array((string) getenv('ARTEX_SHIELD_TRIPWIRE'), ['1', 'true', 'yes', 'on'
     if ($paths !== []) {
         echo '# The fake openapi.json is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n";
     }
+    $paths = array_values(array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_TRIPWIRE_MCP_PATHS')) ?: []));
+    if ($paths !== []) {
+        echo '# The decoy MCP server is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n";
+    }
 }
 $surfaces = array_values(array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_DECOY_SURFACES')) ?: []));
 $paths = array_values(array_intersect_key(Decoys::SURFACE_PATHS, array_flip($surfaces)));
@@ -64,7 +68,7 @@ if ($paths !== []) {
         ",\n# to clients it is stopping, in enforce mode, where those paths reach PHP: nothing to plant.\n";
 }
 $openapi = in_array((string) getenv('ARTEX_SHIELD_TRIPWIRE'), ['1', 'true', 'yes', 'on'], true)
-    && array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS')) ?: []) !== [];
+    && trim(getenv('ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS') . getenv('ARTEX_SHIELD_TRIPWIRE_MCP_PATHS'), ", \t\r\n") !== '';
 $domain = (string) getenv('ARTEX_SHIELD_CALLBACK_DOMAIN');
 if ($domain !== '' && ($paths !== [] || $openapi)) {
     try {
@@ -73,8 +77,8 @@ if ($domain !== '' && ($paths !== [] || $openapi)) {
         fwrite(STDERR, $e->getMessage() . "\n");
         exit(2);
     }
-    echo "\n# Callback names (ARTEX_SHIELD_CALLBACK_DOMAIN): the fake openapi.json and the decoy surfaces' configs\n",
-        "# name hosts <token>.$domain, each made for one client. Point that domain at `artex-shield callbacks serve`\n",
+    echo "\n# Callback names (ARTEX_SHIELD_CALLBACK_DOMAIN): the fake openapi.json's and MCP server's and the decoy\n",
+        "# surfaces' configs name hosts <token>.$domain, each made for one client. Point that domain at `artex-shield callbacks serve`\n",
         "# (a wildcard DNS record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one.\n";
 }
 if (in_array((string) getenv('ARTEX_SHIELD_CLIENT_CHECK'), ['1', 'true', 'yes', 'on'], true)) {

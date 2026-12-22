@@ -197,6 +197,63 @@ local function json_string(text, i)
     end
 end
 
+-- The id and method of a JSON-RPC request, for the decoy MCP server
+-- (decoys.mcp_reply); nil for anything else. The id is as it goes back in the
+-- answer: a whole number of up to 15 digits, or a string of up to 64 printable
+-- ASCII characters without " and \, in its quotes; "" for one that is none of
+-- these, false when there is none (a notification). Only the object's own
+-- members are read, the first of each name.
+function _M.rpc_call(data)
+    local text = strip(data)
+    if byte(text, 1) ~= 123 then
+        return nil
+    end
+    local id, method, i, depth = false, nil, 2, 1
+    while depth > 0 do
+        local at = find(text, '["{}%[%],]', i)
+        if not at then
+            break
+        end
+        i = at + 1
+        local c = byte(text, at)
+        if c == 123 or c == 91 then
+            depth = depth + 1
+        elseif c == 125 or c == 93 then
+            depth = depth - 1
+        elseif c == 34 then
+            local name
+            name, i = json_string(text, i)
+            local j = depth == 1 and find(text, "[^ \t\r\n]", i)
+            if j and byte(text, j) == 58 then                    -- a member of its own, not a value
+                i = find(text, "[^ \t\r\n]", j + 1) or #text + 1
+                if name == "method" and method == nil then
+                    method = ""
+                    if byte(text, i) == 34 then
+                        method, i = json_string(text, i + 1)
+                    end
+                elseif name == "id" and id == false then
+                    id = ""
+                    local number = text:match("^(%-?%d+)[ \t\r\n,}]", i)
+                    if byte(text, i) == 34 then
+                        local value
+                        value, i = json_string(text, i + 1)
+                        if value ~= "" and #value <= 64 and not find(value, '[^ -~]') and not find(value, '["\\]') then
+                            id = '"' .. value .. '"'
+                        end
+                    elseif number and (find(number, "^%-?0$") or find(number, "^%-?[1-9]%d*$")
+                            and #gsub(number, "-", "") <= 15) then
+                        id = number
+                    end
+                end
+            end
+        end
+    end
+    if not method or method == "" then
+        return nil
+    end
+    return id, method
+end
+
 -- Every key and string of a JSON text, each with the key it is under; what is
 -- under an exempt key left out.
 local function json(text, exempt, out)

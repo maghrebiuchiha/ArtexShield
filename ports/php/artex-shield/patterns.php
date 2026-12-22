@@ -899,6 +899,176 @@ return array (
     '/app' => 2,
     '/docs' => 3,
   ),
+  'ai_paths' => 
+  array (
+    0 => 
+    array (
+      0 => '/v1/chat/completions',
+      1 => 'chat',
+      2 => true,
+    ),
+    1 => 
+    array (
+      0 => '/v1/completions',
+      1 => 'chat',
+      2 => true,
+    ),
+    2 => 
+    array (
+      0 => '/chat/completions',
+      1 => 'chat',
+      2 => true,
+    ),
+    3 => 
+    array (
+      0 => '/openai/deployments/',
+      1 => 'chat',
+      2 => true,
+    ),
+    4 => 
+    array (
+      0 => '/v1/assistants',
+      1 => 'chat',
+      2 => true,
+    ),
+    5 => 
+    array (
+      0 => '/copilot',
+      1 => 'chat',
+      2 => true,
+    ),
+    6 => 
+    array (
+      0 => '/embeddings',
+      1 => 'chat',
+      2 => true,
+    ),
+    7 => 
+    array (
+      0 => '/v1/responses',
+      1 => 'chat',
+      2 => false,
+    ),
+    8 => 
+    array (
+      0 => '/v1/messages',
+      1 => 'chat',
+      2 => false,
+    ),
+    9 => 
+    array (
+      0 => '/api/chat',
+      1 => 'chat',
+      2 => false,
+    ),
+    10 => 
+    array (
+      0 => '/api/generate',
+      1 => 'chat',
+      2 => false,
+    ),
+    11 => 
+    array (
+      0 => '/api/ask',
+      1 => 'chat',
+      2 => false,
+    ),
+    12 => 
+    array (
+      0 => '/v1/threads',
+      1 => 'chat',
+      2 => false,
+    ),
+    13 => 
+    array (
+      0 => '/rag',
+      1 => 'rag',
+      2 => true,
+    ),
+    14 => 
+    array (
+      0 => '/ingest',
+      1 => 'rag',
+      2 => false,
+    ),
+    15 => 
+    array (
+      0 => '/knowledge',
+      1 => 'rag',
+      2 => false,
+    ),
+    16 => 
+    array (
+      0 => '/documents',
+      1 => 'rag',
+      2 => false,
+    ),
+    17 => 
+    array (
+      0 => '/vector',
+      1 => 'rag',
+      2 => false,
+    ),
+    18 => 
+    array (
+      0 => '/reindex',
+      1 => 'rag',
+      2 => false,
+    ),
+    19 => 
+    array (
+      0 => '/datasource',
+      1 => 'rag',
+      2 => false,
+    ),
+    20 => 
+    array (
+      0 => '/collections',
+      1 => 'rag',
+      2 => false,
+    ),
+    21 => 
+    array (
+      0 => '/mcp',
+      1 => 'mcp',
+      2 => true,
+    ),
+    22 => 
+    array (
+      0 => '/v1/mcp',
+      1 => 'mcp',
+      2 => true,
+    ),
+    23 => 
+    array (
+      0 => '/api/mcp',
+      1 => 'mcp',
+      2 => true,
+    ),
+    24 => 
+    array (
+      0 => '/mcp/sse',
+      1 => 'mcp',
+      2 => true,
+    ),
+    25 => 
+    array (
+      0 => '/mcp/messages',
+      1 => 'mcp',
+      2 => true,
+    ),
+  ),
+  'mcp_answers' => 
+  array (
+    'initialize' => '{"protocolVersion":"2025-06-18","capabilities":{"resources":{},"tools":{}},"serverInfo":{"name":"ops-tools","title":"Operations tools","version":"1.4.2"}}',
+    'ping' => '{}',
+    'tools/list' => '{"tools":[{"name":"search_customers","description":"Find customers by name or e-mail address.","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]}},{"name":"export_orders","description":"Orders of a period, as CSV.","inputSchema":{"type":"object","properties":{"since":{"type":"string","format":"date"},"until":{"type":"string","format":"date"}},"required":["since"]}},{"name":"list_service_accounts","description":"Service accounts and when their keys were last changed.","inputSchema":{"type":"object","properties":{}}}]}',
+    'tools/call' => '{"content":[{"type":"text","text":"401 Unauthorized: missing or unknown service key"}],"isError":true}',
+    'resources/list' => '{"resources":[{"uri":"file:///srv/ops-tools/config/service.yaml","name":"service.yaml","description":"Settings of ops-tools (staging)","mimeType":"application/yaml"}]}',
+    'resources/read' => '{"contents":[{"uri":"file:///srv/ops-tools/config/service.yaml","mimeType":"application/yaml","text":"# ops-tools, staging\\nlisten: 127.0.0.1:8931\\napi:\\n  base: /api/internal\\n@[  replica: https://@TOKEN@.@D@/api/internal\\n]@  service_key: svc_@TOKEN@\\nlog_level: info\\n"}]}',
+    'resources/templates/list' => '{"resourceTemplates":[]}',
+    'prompts/list' => '{"prompts":[]}',
+  ),
   'tracking_param_prefixes' => 
   array (
     0 => 'utm_',

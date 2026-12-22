@@ -2,9 +2,10 @@
 harvester, a crawler or someone reading your source looks; archive paths,
 planted only in a web archive; an inert decoy
 .git/ for repository dumpers; tripwire tokens, one per client, in a hidden
-form field and a fake openapi.json; decoy surfaces, a fake console, API and
-backup listing for clients the shield is stopping; and callback names in
-their configs, hosts under a domain you own that a client may later reach."""
+form field, a fake openapi.json and a fake MCP server; decoy surfaces, a fake
+console, API and backup listing for clients the shield is stopping; and
+callback names in their configs, hosts under a domain you own that a client
+may later reach."""
 from __future__ import annotations
 
 import hashlib
@@ -21,6 +22,9 @@ import zlib
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
+
+from .body import rpc_call
+from .signatures import MCP_ANSWERS
 
 
 def make_canaries(secret: str, count: int = 3) -> List[str]:
@@ -486,7 +490,7 @@ def _callbacks(template: str, domain: str) -> str:
 # tracked: an IPv4 address or an IPv6 /64) and when, sealed with your secret,
 # so it can be neither read nor forged. The decoy surfaces (below) hand out
 # tokens of the same kind, under places of their own.
-TRIPWIRE_PLACES = ("form", "openapi", "admin", "api", "backup")
+TRIPWIRE_PLACES = ("form", "openapi", "admin", "api", "backup", "mcp")
 TRIPWIRE_CANDIDATES = 32             # token-shaped strings (signatures.TRIPWIRE_TOKEN) read per request, at most
 TRIPWIRE_FIELD_NAME = re.compile(r"\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\Z")
 # The fake openapi.json: plain JSON, every path relative to the site it is
@@ -596,6 +600,40 @@ def tripwire_openapi_reply(method: str, body: str) -> Tuple[int, List[Tuple[str,
     data = body.encode()
     return 200, [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
                  ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")], data if verb == "GET" else b""
+
+
+# ---- the decoy MCP endpoint --------------------------------------------------------
+# ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+# MCP server's tools and resources and to read files through it. The decoy
+# (Config.tripwire_mcp_paths) speaks just enough of that protocol, JSON-RPC in
+# a POST answered with plain JSON, to be read: every answer is fixed text
+# (signatures.MCP_ANSWERS), no tool does anything, and no file is opened,
+# whatever is asked for. The one file it shows holds the client's own tripwire
+# token as a service key.
+def mcp_reply(method: str, body: bytes, token: str,
+              callback_domain: str = "") -> Tuple[int, List[Tuple[str, str]], bytes]:
+    """(status, headers, body) for `method` with `body` on the decoy MCP
+    endpoint, its key made of `token`; "" (no token to give) answers 404."""
+    verb = method.upper()
+    if not token:
+        return tripwire_openapi_reply("HEAD" if verb == "HEAD" else "GET", "")
+    if verb != "POST":
+        return _not_allowed("POST", verb)
+    call = rpc_call(body)
+    if call is None or call[0] == "":
+        return _answer(400, _JSON, _rpc("null", '"error":{"code":-32600,"message":"Invalid Request"}'), verb)
+    ident, name = call
+    if ident is None:                               # a notification: taken, and there is nothing to say
+        return 202, [("Content-Length", "0"), ("Cache-Control", "no-store")], b""
+    result = MCP_ANSWERS.get(name)
+    if result is None:
+        return _answer(200, _JSON, _rpc(ident, '"error":{"code":-32601,"message":"Method not found"}'), verb)
+    result = _callbacks(result, callback_domain).replace("@TOKEN@", token)
+    return _answer(200, _JSON, _rpc(ident, '"result":' + result), verb)
+
+
+def _rpc(ident: str, member: str) -> str:
+    return '{"jsonrpc":"2.0","id":%s,%s}' % (ident, member)
 
 
 # ---- decoy surfaces --------------------------------------------------------------

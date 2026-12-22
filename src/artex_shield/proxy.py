@@ -1227,10 +1227,13 @@ def decoys(settings: Settings) -> str:
         paths = ", ".join(SURFACE_PATHS[name] for name in SURFACES if name in cfg.decoy_surfaces)
         out += [f"# The decoy surfaces (decoy_surfaces) are answered by the proxy at {paths}, to clients it is",
                 "# stopping, in enforce mode: nothing to plant.", ""]
-    if cfg.callback_domain and (cfg.tripwire_openapi_paths or cfg.decoy_surfaces):
-        out += [f"# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
-                f"{cfg.callback_domain},",
-                "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS",
+    if cfg.tripwire_mcp_paths:
+        out += [f"# The decoy MCP server is answered by the proxy at {', '.join(cfg.tripwire_mcp_paths)}: JSON-RPC "
+                "in a POST.", "# Nothing to plant.", ""]
+    if cfg.callback_domain and (cfg.tripwire_openapi_paths or cfg.tripwire_mcp_paths or cfg.decoy_surfaces):
+        out += ["# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name",
+                f"# hosts <token>.{cfg.callback_domain}, each made for one client.",
+                "# Point that domain at `artex-shield callbacks serve` (a wildcard DNS",
                 "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one.", ""]
     if not out:
         return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, "

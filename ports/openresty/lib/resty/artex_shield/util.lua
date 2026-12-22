@@ -63,6 +63,7 @@ end
 local function ascii_lower(s)
     return (gsub(s, "[A-Z]", ASCII_LOWER))
 end
+_M.ascii_lower = ascii_lower
 
 -- Validated host names (letters, digits, hyphens and dots, as in s3.example.com), in lower case and without a
 -- trailing dot, or nil and an error.

@@ -132,6 +132,16 @@ local DEFAULTS = {
     -- client is always broken the same way. Each other kind within ten minutes
     -- of it is hard, 60. Nothing changes in what is refused.
     framing_probes = false,
+    -- Sweeps of AI endpoints, off unless set: a client told 404 for this many
+    -- different paths of an AI surface (patterns.json's ai_paths, from ARTEX's
+    -- traffic/ai_surface.go) within ten minutes scores 60, a hard signal, when
+    -- they are of at least two of its kinds (an LLM API, RAG, an MCP server)
+    -- and at least two of them mean nothing else. From 3 to 16; 5 is a
+    -- reasonable setting. An LLM or MCP client set up with your address by
+    -- mistake asks for one kind; dead links to /documents or /collections are
+    -- of no kind for sure. Paths the site serves never count, nor those under
+    -- enum_ignore_prefixes; those of the decoy MCP server do.
+    ai_recon_threshold = 0,
     -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
@@ -166,6 +176,13 @@ local DEFAULTS = {
     -- service key is a token of the client's own (shield:decoy_reply()), such
     -- as /openapi.json. Fetching it scores nothing; presenting the key blocks.
     tripwire_openapi_paths = list(),
+    -- With tripwire_secret: paths where the shield answers as a small MCP
+    -- server, never the site: ones the site does not serve, such as /mcp. Fixed
+    -- JSON: it runs no tool and opens no file. The one file it shows holds a
+    -- service key, the asking client's own tripwire token, so whoever uses it
+    -- is blocked (tripwire:mcp). Given to and kept from the same clients as the
+    -- fake openapi.json.
+    tripwire_mcp_paths = list(),
     -- Decoy surfaces (decoys.surface_reply), off unless listed: "admin" (a
     -- staff sign-in at /admin/login and a console behind it), "api" (the
     -- internal API at /api/internal that the fake openapi.json describes) and
@@ -230,7 +247,7 @@ local DEFAULTS = {
 -- lure_tokens as git-config, git-repo and git-history. tripwire_secret: the
 -- hidden-field tripwire (shield:tripwire_field()), off unless set, at least
 -- 16 bytes; a token it sealed, found anywhere in a request, is an instant
--- block, named tripwire:<place> (form, openapi, or the decoy surface that
+-- block, named tripwire:<place> (form, openapi, mcp, or the decoy surface that
 -- showed it), and tripwire:issued-to=<client> when it was given to another
 -- client.
 local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true,
@@ -243,8 +260,8 @@ local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max
     "strike_memory", "git_dumper_window", "campaign_window", "induced_window", "sequence_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
     "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
-    "honeytoken_body_limit", "inspect_body_limit", "race_threshold", "max_strike_memory", "induced_budget",
-    "script_rate_limit", "event_budget", "sequence_length"}
+    "honeytoken_body_limit", "inspect_body_limit", "race_threshold", "ai_recon_threshold",
+    "max_strike_memory", "induced_budget", "script_rate_limit", "event_budget", "sequence_length"}
 local LEAST = {rate_limit = 1, cadence_samples = 2, enum_404_threshold = 1, max_tracks = 1, max_blocks = 1,
     max_strike_memory = 1,
     v6_escalate_after = 0, slow_enum_budget = 0, wordlist_threshold = 0, method_matrix_threshold = 0,
@@ -410,6 +427,9 @@ function _M.make(options)
     if c.race_threshold ~= 0 and (c.race_threshold < 8 or c.race_threshold > 32) then
         fail("race_threshold must be 0 (off) or from 8 to 32: fewer can be a person clicking or a client trying again")
     end
+    if c.ai_recon_threshold ~= 0 and (c.ai_recon_threshold < 3 or c.ai_recon_threshold > 16) then
+        fail("ai_recon_threshold must be 0 (off) or from 3 to 16: fewer can be a client set up with the wrong address")
+    end
     c.cloud_ignore_hosts = hosts(c.cloud_ignore_hosts, "cloud_ignore_hosts")
     local lures = c.lure_tokens
     if type(lures) ~= "table" then
@@ -450,6 +470,10 @@ function _M.make(options)
     c.tripwire_openapi_paths = prefixes(c.tripwire_openapi_paths, "tripwire_openapi_paths")
     if c.tripwire_openapi_paths[1] and (wire == nil or wire == "") then
         fail("tripwire_openapi_paths needs tripwire_secret")
+    end
+    c.tripwire_mcp_paths = prefixes(c.tripwire_mcp_paths, "tripwire_mcp_paths")
+    if c.tripwire_mcp_paths[1] and (wire == nil or wire == "") then
+        fail("tripwire_mcp_paths needs tripwire_secret")
     end
     local surfaces = c.decoy_surfaces
     if type(surfaces) == "string" then

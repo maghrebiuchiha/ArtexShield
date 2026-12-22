@@ -61,6 +61,9 @@ services:
       ARTEX_SHIELD_RACE_THRESHOLD: ${ARTEX_SHIELD_RACE_THRESHOLD:-}
       ARTEX_SHIELD_RACE_IGNORE_PREFIXES: ${ARTEX_SHIELD_RACE_IGNORE_PREFIXES:-}
       ARTEX_SHIELD_FRAMING_PROBES: ${ARTEX_SHIELD_FRAMING_PROBES:-}
+      ARTEX_SHIELD_AI_RECON_THRESHOLD: ${ARTEX_SHIELD_AI_RECON_THRESHOLD:-}
+      # A fake MCP server at these paths (/mcp), its key each client's own. Needs the tripwire's secret.
+      ARTEX_SHIELD_TRIPWIRE_MCP_PATHS: ${ARTEX_SHIELD_TRIPWIRE_MCP_PATHS:-}
       ARTEX_SHIELD_SEQUENCE_LENGTH: ${ARTEX_SHIELD_SEQUENCE_LENGTH:-}
       # A tamper-evident log: 1, and each event line carries the hash of the one before it in its worker's
       # chain; `artex-shield verify-log` checks them. With the secret, an HMAC under it instead. Off unless set.

@@ -21,18 +21,19 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 from . import client_check as _cc
 from .body import FORM, MULTIPART, charset_name, entries, exempts, field_label, header_params, spelling
 from .chain import Chain
-from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
-                     callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
-                     tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
-from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE, BROWSER_UA,
-                         CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, FRAMING_KINDS, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE,
-                         ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RACE_METHODS, RECON_PATHS, RELAY_HEADERS,
-                         S3_HOST, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS,
-                         SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
-from .util import (_decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced, _is_network,
-                   _key_in_nets,
-                   _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state, _strip_sql_comments,
-                   _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
+from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
+                     callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, mcp_reply,
+                     read_tripwire, surface_reply, tripwire_field, tripwire_openapi, tripwire_openapi_reply,
+                     tripwire_token)
+from .signatures import (AI_PATHS, AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
+                         BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, FRAMING_KINDS, HARD_UA,
+                         MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS,
+                         RACE_METHODS, RECON_PATHS, RELAY_HEADERS, S3_HOST, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS,
+                         SERIALIZED_ARTIFACT, SOFT_METHODS, SOFT_UA, TRACKING_PARAMS, TRACKING_PARAM_PREFIXES,
+                         TRIPWIRE_TOKEN, WORDLIST_PATHS)
+from .util import (_ASCII_LOWER, _decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced,
+                   _is_network, _key_in_nets, _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state,
+                   _strip_sql_comments, _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
 _UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
@@ -57,6 +58,8 @@ _RACE_BODY = 16384                   # a body this long or longer is not told ap
 _RACE_MEMORY = 8                     # requests per client whose copies are being counted
 _RACE_WINDOW = 0.2                   # copies this close together arrive "at once"
 _FRAMING_WINDOW = 600.0              # how long a kind of refused framing is remembered (Config.framing_probes)
+_AI_LEAST, _AI_MEMORY = 3, 16        # what Config.ai_recon_threshold may be, and AI paths remembered per client
+_AI_WINDOW = 600.0                   # for this long
 _CAMPAIGN_SIZE = 64                  # addresses one campaign holds
 _SEQ_MEMORY = 32                     # paths in a client's sequence (Config.sequence_window)
 
@@ -184,6 +187,16 @@ class Config:
     # broken the same way. Each other kind within ten minutes of it is hard,
     # 60. Nothing changes in what is refused.
     framing_probes: bool = False
+    # Sweeps of AI endpoints, off unless set: a client told 404 for this many
+    # different paths of an AI surface (signatures.AI_PATHS, from ARTEX's
+    # traffic/ai_surface.go) within ten minutes scores 60, a hard signal, when
+    # they are of at least two of its kinds (an LLM API, RAG, an MCP server)
+    # and at least two of them mean nothing else. From 3 to 16; 5 is a
+    # reasonable setting. An LLM or MCP client set up with your address by
+    # mistake asks for one kind; dead links to /documents or /collections are
+    # of no kind for sure. Paths your site serves never count, nor those under
+    # enum_ignore_prefixes; those of the decoy MCP endpoint do.
+    ai_recon_threshold: int = 0
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -356,6 +369,13 @@ class Config:
     # exempt paths, verified engagements, requests a page induced and clients
     # with no address of their own are never given it.
     tripwire_openapi_paths: List[str] = field(default_factory=list)
+    # Paths where the shield answers as a small MCP server, never your site:
+    # ones your site does not serve, such as /mcp. Fixed JSON: it runs no tool
+    # and opens no file. The one file it shows holds a service key, the asking
+    # client's own tripwire token, so whoever uses it is blocked
+    # (tripwire:mcp). Needs tripwire_secret; given to and kept from the same
+    # clients as the fake openapi.json.
+    tripwire_mcp_paths: List[str] = field(default_factory=list)
     # Cloud-credential misuse, off unless switched on: for a site that is no
     # cloud service. A request whose Authorization holds an AWS signature
     # (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
@@ -501,6 +521,12 @@ class Config:
         _prefixes(self.tripwire_openapi_paths, "tripwire_openapi_paths")
         if self.tripwire_openapi_paths and not self.tripwire_secret:
             raise ValueError("tripwire_openapi_paths needs tripwire_secret")
+        _prefixes(self.tripwire_mcp_paths, "tripwire_mcp_paths")
+        if self.tripwire_mcp_paths and not self.tripwire_secret:
+            raise ValueError("tripwire_mcp_paths needs tripwire_secret")
+        if self.ai_recon_threshold and not _AI_LEAST <= self.ai_recon_threshold <= _AI_MEMORY:
+            raise ValueError(f"ai_recon_threshold must be 0 (off) or from {_AI_LEAST} to {_AI_MEMORY}: fewer can be a "
+                             "client set up with the wrong address")
         if isinstance(self.decoy_surfaces, str):
             raise ValueError("decoy_surfaces must be a list of names (admin, api, backup), not one string")
         for name in self.decoy_surfaces:
@@ -563,7 +589,7 @@ class Decision:
     induced: bool = False            # a web page, not the person, made the browser send it; pass on to observe()
     method: str = ""                 # the method, as observe() wants it: "" for a CORS preflight and for methods
                                      # outside the method matrix; pass on to observe()
-    decoy: str = ""                  # "git", "openapi", or a decoy surface ("admin", "api", "backup"): answer
+    decoy: str = ""                  # "git", "openapi", "mcp" or a decoy surface ("admin", "api", "backup"): answer
                                      # with Shield.decoy_reply(), not the site and not 403/429, and do not call
                                      # observe()
 
@@ -577,13 +603,13 @@ class _Track:
     whoever controls a /48 can fill it, so they are kept small: each history
     is an array of 8-byte times, oldest first, not a deque of float objects.
     With its entry in the table a track takes about 2 KB after one request,
-    and at most about 17 KB with every sensor's memory of it full, so 50,000
-    take 100 to 850 MB."""
+    and at most about 19 KB with every sensor's memory of it full, so 50,000
+    take 100 to 950 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "race", "framing", "soft", "strikes",
-                 "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
-                 "ind_n", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
+                 "param_at", "param_names", "probe_at", "probe_seen", "git", "enc", "race", "framing", "ai", "soft",
+                 "strikes", "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first",
+                 "ind_at", "ind_n", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
 
     def __init__(self, now: float):
         self.first = now             # its first request, as far as this table remembers
@@ -606,8 +632,9 @@ class _Track:
         self.param_names: List[array] = []   # and the names not the site's sent there (hashes)
         self.probe_at = 0.0              # the page fetch that may open ARTEX's opening probe (0: none),
         self.probe_seen = 0              # and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
-        self.git_at = 0.0                # when the first .git/ file a dumper asks for came (0: none),
-        self.git_kinds = 0               # and which kinds since (_GIT_KINDS, 16 for objects/, _GIT_FIRED)
+        # When the first .git/ file a dumper asks for came, and which kinds since (_GIT_KINDS, 16 for objects/,
+        # _GIT_FIRED).
+        self.git: Optional[Tuple[float, int]] = None
         # Its requests with a body (encoding_probes), oldest first: a hash of what each says, when it was first
         # sent, its encoding then (body.spelling), and the second one, the same as the first until there is one.
         self.enc: Optional[Tuple[array, array, array, array]] = None
@@ -615,6 +642,9 @@ class _Track:
         # each, and when its copies came.
         self.race: Optional[List[Tuple[int, array]]] = None
         self.framing: Optional[Dict[str, float]] = None  # kinds of framing refused (framing_probes), and when first
+        # AI paths it was told do not exist (ai_recon_threshold), oldest first: a hash of each, when, its kind, and
+        # whether it means nothing else.
+        self.ai: Optional[List[Tuple[int, float, str, bool]]] = None
         self.soft: Dict[str, float] = {}
         self.strikes = 0                 # blocks so far, each doubling the next one's length,
         self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
@@ -731,6 +761,7 @@ class Shield:
         secret = self.cfg.git_decoy_secret
         self._git: Optional[GitDecoy] = make_git_decoy(secret) if secret else None
         self._tripwire: Optional[str] = self.cfg.tripwire_secret or None
+        self._mcp = frozenset(_prefixes(self.cfg.tripwire_mcp_paths, "tripwire_mcp_paths"))
         self._openapi = frozenset(_prefixes(self.cfg.tripwire_openapi_paths, "tripwire_openapi_paths"))
         self._surfaces = tuple((name, SURFACE_PATHS[name]) for name in SURFACES if name in self.cfg.decoy_surfaces)
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
@@ -829,7 +860,7 @@ class Shield:
         allowed = _in_nets(ip, self._allowed)
         exempt = not allowed and _under(path, self._exempt)
         induced = not cfg.score_induced and _induced(h)
-        decoy = "openapi" if npath in self._openapi else (
+        decoy = "openapi" if npath in self._openapi else "mcp" if npath in self._mcp else (
             "git" if self._git is not None and (npath == "/.git" or npath.startswith("/.git/")) else "")
         # A decoy surface answers in enforce mode, only a client the shield is
         # stopping, and never a request some page made a browser send.
@@ -864,8 +895,8 @@ class Shield:
                     self._unidentified_warned = now
                     self._emit("unidentified", ip, 0.0, labels, method, path, ua, ref, enforce)
                 # The decoy .git/ is the same for everyone; the fake openapi.json
-                # holds a token for one client, and this is no one client.
-                return Decision("pass", enforce, 0.0, labels, ref, ip, decoy="" if decoy == "openapi" else decoy)
+                # and MCP server hold a token for one client, and this is no one client.
+                return Decision("pass", enforce, 0.0, labels, ref, ip, decoy=decoy if decoy == "git" else "")
 
             # IFF 2: self-declared ARTEX assessment. Verified -> friend. Unverified -> foe.
             if m:
@@ -983,6 +1014,8 @@ class Shield:
                 hits += self._variant_hits(t, f"{method.upper()} {npath}\0{spelt[1]}", spelt[0], now)
             if raced is not None:
                 hits += self._race_hits(t, raced, _own_page(h), now)
+            if decoy == "mcp" and cfg.ai_recon_threshold:        # the site has no such path
+                hits += self._ai_hits(t, npath, now)
             hits += self._probe_hits(t, method, npath, hits, now)
             if not script:
                 _push(t.times, now, self._history)
@@ -1099,6 +1132,8 @@ class Shield:
                         hits.append(("artex:api-wordlist", 60.0, False))
                         del t.wordlist_ids[:]
                         del t.wordlist_at[:]
+            if guess and cfg.ai_recon_threshold:
+                hits += self._ai_hits(t, npath, now)
             # The method matrix: many methods tried on one path, most turned
             # down. A method the app answered there at any point is not.
             if bit:
@@ -1136,6 +1171,26 @@ class Shield:
         if due is not None:
             self._emit("score", ip, score, labels, method, path, ua, "-", enforce, dict(self._info(key), **due))
         return False
+
+    # ---- AI endpoints ------------------------------------------------------------
+    def _ai_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:
+        """`npath` does not exist here. 60 when it makes ai_recon_threshold
+        different AI paths within _AI_WINDOW, of two kinds or more, two or
+        more of them sure signs. Then they are forgotten."""
+        low = npath.translate(_ASCII_LOWER).rstrip("/")
+        found = next((e for e in AI_PATHS if (e[0] in low if e[0].endswith("/") else low.endswith(e[0]))), None)
+        if found is None:
+            return []
+        k = hash(low)
+        t.ai = [r for r in t.ai or [] if now - r[1] <= _AI_WINDOW]
+        if any(r[0] == k for r in t.ai):
+            return []
+        t.ai = t.ai[1 - _AI_MEMORY:] + [(k, now, found[1], found[2])]
+        if (len(t.ai) < self.cfg.ai_recon_threshold or len({r[2] for r in t.ai}) < 2
+                or sum(r[3] for r in t.ai) < 2):
+            return []
+        t.ai = None
+        return [("recon:ai-endpoints", 60.0, False)]
 
     # ---- requests the server refused --------------------------------------------
     def malformed(self, ip: str, kind: str, method: str = "", path: str = "", user_agent: str = "") -> None:
@@ -1181,12 +1236,13 @@ class Shield:
         kind = _GIT_KINDS.get(rest) or (16 if rest.startswith("objects/") and len(rest) > 8 else 0)
         if not kind:
             return []
-        if not t.git_at or now - t.git_at > window:
-            t.git_at, t.git_kinds = now, kind
+        if t.git is None or now - t.git[0] > window:
+            t.git = now, kind
             return []
-        if t.git_kinds & (_GIT_FIRED | kind):        # fired already in this window, or the same kind again
+        at, kinds = t.git
+        if kinds & (_GIT_FIRED | kind):              # fired already in this window, or the same kind again
             return []
-        t.git_kinds |= kind | _GIT_FIRED
+        t.git = at, kinds | kind | _GIT_FIRED
         return [("behavior:git-dumper", 100.0, False)]
 
     def decoy_reply(self, method: str, path: str, ip: str = "", query: str = "",
@@ -1199,13 +1255,19 @@ class Shield:
         "git": GET or HEAD of a file in the decoy .git/ gets it (200,
         application/octet-stream), anything else there 404, and other
         methods 405. "openapi": GET or HEAD gets the fake openapi.json made
-        for the client at `ip` (Decision.ip), other methods 405. A decoy
+        for the client at `ip` (Decision.ip), other methods 405. "mcp": a
+        JSON-RPC call in a POST gets the decoy MCP server's answer
+        (decoys.mcp_reply), other methods 405. A decoy
         surface answers as decoys.surface_reply says, with credentials made
         for that client; the query, headers and body say whether the request
         presents one the shield planted, which signs it in."""
         npath = _norm_path(path)
         if npath in self._openapi:
             return tripwire_openapi_reply(method, self.tripwire_openapi(ip))
+        if npath in self._mcp:
+            token = (tripwire_token(self._tripwire, "mcp", ip, self.clock())
+                     if self._tripwire and self._identified(ip) else "")
+            return mcp_reply(method, body or b"", token, self.cfg.callback_domain)
         surface = self._surface(npath)
         if surface:
             if not self._tripwire or not self._identified(ip):     # no one client to make credentials for

@@ -292,6 +292,21 @@ check('tripwire: off unless ARTEX_SHIELD_TRIPWIRE is on; on, a token sent back b
     }
 });
 
+check('the fake MCP server and sweeps of AI paths: each off unless its variable is set', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $body = '{"jsonrpc":"2.0","id":7,"method":"resources/read"}';
+    $post = BROWSER + ['Content-Type' => 'application/json'];
+    [$port] = server('mcp-off', $env + ['TRIPWIRE' => '1'], true);
+    same('<html><body>page</body></html>', http($port, 'POST', '/mcp', from('203.0.113.104', $post), $body)[2], 'off by default');
+    [$port, $site, $errors] = server('mcp-on', $env + ['TRIPWIRE' => '1', 'TRIPWIRE_MCP_PATHS' => '/mcp', 'AI_RECON_THRESHOLD' => '5'], true);
+    [$status, $headers, $json] = http($port, 'POST', '/mcp', from('203.0.113.105', $post), $body);
+    same([200, 'application/json', 0], [$status, $headers['content-type'] ?? null, served($site, '203.0.113.105')]);
+    truthy(preg_match('~service_key: svc_([0-9a-f]{44})\\\\n~', $json, $key) === 1, $json);
+    same(403, http($port, 'GET', '/api/internal/users', from('203.0.113.105', BROWSER + ['X-API-Key' => "svc_$key[1]"]))[0]);
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"tripwire:mcp"'), 'the event names it');
+});
+
 check('decoy surfaces: off unless ARTEX_SHIELD_DECOY_SURFACES names them; on, a stopped client gets a fake console', function () {
     $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];
@@ -537,16 +552,17 @@ check('decoys.php prints what to plant, from the same secret', function () use (
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'lure:git-config, lure:git-repo and lure:git-history'), 'the decoy .git/ is mentioned');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_TRIPWIRE=1 '
-        . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+        . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_TRIPWIRE_MCP_PATHS=/mcp ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n")
-        && str_contains($out, 'answered by prepend.php at /openapi.json'), 'the tripwire: where to print the field');
+        && str_contains($out, 'answered by prepend.php at /openapi.json')
+        && str_contains($out, 'answered by prepend.php at /mcp'), 'the tripwire: where to print the field');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup,admin '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'answered by prepend.php at /admin, /backup,'), 'the decoy surfaces: where they answer');
     truthy(!str_contains($out, 'Callback names'), 'callback names only when asked for');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup '
         . 'ARTEX_SHIELD_CALLBACK_DOMAIN=CB.Example.COM ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
-    truthy(str_contains($out, "# name hosts <token>.cb.example.com, each made for one client."), 'the callback names');
+    truthy(str_contains($out, "name hosts <token>.cb.example.com, each made for one client."), 'the callback names');
 });
 
 foreach ($servers as $s) {

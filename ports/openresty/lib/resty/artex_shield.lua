@@ -65,8 +65,8 @@ end
 --                                            lure_config() serves the fake config file
 -- (git_dumper_window and git_decoy_secret are the shield's own: the decoy
 -- .git/ is answered by access(), at /.git/ on every server it runs in. So are
--- tripwire_secret and tripwire_openapi_paths: access() answers the fake
--- openapi.json, and hands the site each client's hidden field in
+-- tripwire_secret, tripwire_openapi_paths and tripwire_mcp_paths: access()
+-- answers the fake openapi.json and MCP server, and hands the site each client's hidden field in
 -- X-Artex-Tripwire-Field.)
 --   tracks_dict, blocks_dict                 lua_shared_dict names (artex_shield, artex_shield_blocks)
 --   admin_token                              admin() then wants "Authorization: Bearer <admin_token>"
@@ -278,8 +278,8 @@ end
 
 -- ---- the phases ---------------------------------------------------------------------------
 -- access_by_lua: decide, and answer the request here when it is stopped, is
--- for a decoy (the decoy .git/, the fake openapi.json, a decoy surface) or is
--- the client check's own. A request that goes on to the site carries the
+-- for a decoy (the decoy .git/, the fake openapi.json, the decoy MCP server, a
+-- decoy surface) or is the client check's own. A request that goes on to the site carries the
 -- client's hidden tripwire field in X-Artex-Tripwire-Field when the tripwire
 -- is on, and never one the client sent.
 function _M.access()
@@ -490,6 +490,11 @@ function _M.decoys()
             .. ": nothing to plant."
         out[#out + 1] = ""
     end
+    if cfg.tripwire_mcp_paths[1] then
+        out[#out + 1] = "# The decoy MCP server is answered by access() at " .. concat(cfg.tripwire_mcp_paths, ", ")
+            .. ": nothing to plant."
+        out[#out + 1] = ""
+    end
     local surfaces = _M.shield().surfaces
     if surfaces[1] then
         local paths = {}
@@ -501,10 +506,11 @@ function _M.decoys()
         out[#out + 1] = "# it is stopping, in enforce mode: nothing to plant."
         out[#out + 1] = ""
     end
-    if cfg.callback_domain ~= "" and (surfaces[1] or cfg.tripwire_openapi_paths[1]) then
-        out[#out + 1] = "# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
-            .. cfg.callback_domain .. ","
-        out[#out + 1] = "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS"
+    if cfg.callback_domain ~= "" and (surfaces[1] or cfg.tripwire_openapi_paths[1]
+            or cfg.tripwire_mcp_paths[1]) then
+        out[#out + 1] = "# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name"
+        out[#out + 1] = "# hosts <token>." .. cfg.callback_domain .. ", each made for one client."
+        out[#out + 1] = "# Point that domain at `artex-shield callbacks serve` (a wildcard DNS"
         out[#out + 1] = "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one."
         out[#out + 1] = ""
     end

@@ -279,6 +279,33 @@ check("the tripwire is off unless turned on; on, wp-login.php's forms carry a fi
     truthy(str_contains($log(), '"decoy:tripwire-header"') && str_contains($log(), '"tripwire:openapi"'), 'the event names it');
 });
 
+check('the fake MCP server is the tripwire\'s, and a sweep of AI paths is hard, each off unless turned on', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    $call = static fn (string $method): array => http('POST', '/mcp', BROWSER + ['Content-Type' => 'application/json'],
+        '{"jsonrpc":"2.0","id":1,"method":"' . $method . '"}');
+    $sweep = static function (): void {
+        foreach (['/v1/chat/completions', '/api/chat', '/api/mcp', '/rag', '/embeddings'] as $path) {
+            same(404, http('GET', $path)[0], $path);
+        }
+    };
+    site(['mode' => 'enforce', 'tripwire_mcp_paths' => ['/mcp']]);
+    same(404, $call('initialize')[0], 'off with the tripwire');
+    $sweep();
+    same(200, http('GET', '/')[0], 'and no sweep counts');
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_mcp_paths' => ['/mcp']]);
+    [$status, $headers, $json] = $call('resources/read');
+    same([200, ['application/json']], [$status, $headers['content-type'] ?? null]);
+    truthy(preg_match('~service_key: svc_([0-9a-f]{44})\\\\n~', $json, $key) === 1, $json);
+    same(405, http('GET', '/mcp')[0]);
+    same(200, http('GET', '/')[0], 'reading it is not counted');
+    same(403, http('GET', '/wp-json/wp/v2/users', BROWSER + ['Authorization' => "Bearer svc_$key[1]"])[0], 'its key is');
+    truthy(str_contains($log(), '"tripwire:mcp"'), 'the event names it');
+    site(['mode' => 'enforce', 'ai_recon' => true]);
+    $sweep();
+    same(429, http('GET', '/')[0], 'the fifth throttles');
+    truthy(str_contains($log(), '"recon:ai-endpoints"'), 'and says why');
+});
+
 check('decoy surfaces are off unless turned on; on, a stopped client explores a fake console, API and backups', function () use ($content) {
     $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
     $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
@@ -559,6 +586,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
+        'tripwire_mcp_paths' => "/mcp/\n/api/mcp", 'ai_recon' => '1',
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
         'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/",
@@ -572,6 +600,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/healthz', '/status'], $out['exempt_paths']);
     same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
     same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
+    same([true, ['/mcp', '/api/mcp']], [$out['ai_recon'], $out['tripwire_mcp_paths']]);
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);

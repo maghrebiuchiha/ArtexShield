@@ -35,6 +35,8 @@ final class Shield
     private const RACE_BODY = 16384;             // a body this long or longer is not told apart from another
     private const RACE_MEMORY = 8;               // requests per client whose copies are being counted (race_threshold)
     private const RACE_WINDOW = 0.2;             // copies this close together arrive "at once"
+    private const AI_MEMORY = 16;                // AI paths remembered per client (ai_recon_threshold),
+    private const AI_WINDOW = 600.0;             // for this long
     private const FRAMING_WINDOW = 600.0;        // how long a kind of refused framing is remembered (framing_probes)
     private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
@@ -54,6 +56,7 @@ final class Shield
     private ?array $git = null;              // and its files, made when first asked for (Decoys::gitDecoy)
     private ?string $tripwire;               // the tripwire's secret (tripwire_secret), null when it is off
     private array $openapi = [];             // tripwire_openapi_paths: path => true
+    private array $mcp = [];                 // tripwire_mcp_paths: path => true
     private array $surfaces = [];            // decoy_surfaces: [name, path] each
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
@@ -115,6 +118,7 @@ final class Shield
         foreach ($this->cfg['tripwire_openapi_paths'] as $p) {
             $this->openapi[$p] = true;
         }
+        $this->mcp = array_fill_keys($this->cfg['tripwire_mcp_paths'], true);
         foreach (Decoys::SURFACES as $name) {
             if (in_array($name, $this->cfg['decoy_surfaces'], true)) {
                 $this->surfaces[] = [$name, Decoys::SURFACE_PATHS[$name]];
@@ -235,8 +239,8 @@ final class Shield
         $allowed = Ip::inNets($ip, $this->allowed);
         $exempt = !$allowed && Util::under($path, $cfg['exempt_paths']);
         $induced = !$cfg['score_induced'] && Util::induced($h);
-        $decoy = isset($this->openapi[$npath]) ? 'openapi'
-            : ($this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : '');
+        $decoy = isset($this->openapi[$npath]) ? 'openapi' : (isset($this->mcp[$npath]) ? 'mcp'
+            : ($this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : ''));
         // A decoy surface answers in enforce mode, only a client the shield is stopping, and never a request some
         // page made a browser send.
         $surface = $decoy !== '' || !$enforce || $induced ? '' : $this->surface($npath);
@@ -265,9 +269,9 @@ final class Shield
                 $this->store->set('unidentified', $now, (int) ceil($cfg['half_life']) + 60);
                 $this->emit('unidentified', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce);
             }
-            // The decoy .git/ is the same for everyone; the fake openapi.json holds
-            // a token for one client, and this is no one client.
-            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy === 'openapi' ? '' : $decoy);
+            // The decoy .git/ is the same for everyone; the fake openapi.json and MCP
+            // server hold a token for one client, and this is no one client.
+            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy === 'git' ? $decoy : '');
         }
         if ($assessment) {
             $eref = $m[1] ?? '';
@@ -394,6 +398,9 @@ final class Shield
         }
         if ($raced !== null) {
             $hits = array_merge($hits, $this->raceHits($t, $raced, Util::ownPage($h), $arrived, $now));
+        }
+        if ($decoy === 'mcp' && $cfg['ai_recon_threshold']) {       // the site has no such path
+            $hits = array_merge($hits, $this->aiHits($t, $npath, $now));
         }
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
         if (!$script) {
@@ -543,6 +550,9 @@ final class Shield
                 }
             }
         }
+        if ($guess && $cfg['ai_recon_threshold']) {
+            $hits = array_merge($hits, $this->aiHits($t, $npath, $now));
+        }
         // The method matrix: many methods tried on one path, most turned down.
         // A method the app answered there at any point is not.
         if ($bit) {
@@ -604,6 +614,37 @@ final class Shield
             }
         }
         return false;
+    }
+
+    // ---- AI endpoints ----------------------------------------------------------------
+    /** $npath does not exist here. 60 when it makes ai_recon_threshold different AI paths within AI_WINDOW, of two
+     * kinds or more, two or more of them sure signs. Then they are forgotten. */
+    private function aiHits(Track $t, string $npath, float $now): array
+    {
+        $low = strtr(rtrim($npath, '/'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+        $found = null;
+        foreach (Signatures::get()['ai_paths'] as $entry) {
+            if (str_ends_with($entry[0], '/') ? str_contains($low, $entry[0]) : str_ends_with($low, $entry[0])) {
+                $found = $entry;
+                break;
+            }
+        }
+        if ($found === null) {
+            return [];
+        }
+        $id = substr(md5($low), 0, 16);
+        $t->ai = array_values(array_filter($t->ai, static fn (array $r): bool => $now - $r[1] <= self::AI_WINDOW));
+        if (in_array($id, array_column($t->ai, 0), true)) {
+            return [];
+        }
+        $t->ai = array_slice($t->ai, 1 - self::AI_MEMORY);
+        $t->ai[] = [$id, $now, $found[1], $found[2]];
+        if (count($t->ai) < $this->cfg['ai_recon_threshold'] || count(array_unique(array_column($t->ai, 2))) < 2
+            || count(array_filter(array_column($t->ai, 3))) < 2) {
+            return [];
+        }
+        $t->ai = [];
+        return [['recon:ai-endpoints', 60.0, false]];
     }
 
     // ---- requests the server refused -----------------------------------------------
@@ -682,6 +723,7 @@ final class Shield
      * 'body' => '...']. Send it instead of running the site, and do not pass its status to observe(). "git": GET or
      * HEAD of a file in the decoy .git/ gets it (200, application/octet-stream), anything else there 404, and other
      * methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the client at $ip (Decision::$ip),
+     * other methods 405. "mcp": a JSON-RPC call in a POST gets the decoy MCP server's answer (Decoys::mcpReply),
      * other methods 405. A decoy surface answers as Decoys::surfaceReply says, with credentials made for that client;
      * the query, headers and body say whether the request presents one the shield planted, which signs it in.
      */
@@ -691,6 +733,11 @@ final class Shield
         $npath = Util::normPath($path);
         if (isset($this->openapi[$npath])) {
             return Decoys::tripwireOpenapiReply($method, $this->tripwireOpenapi($ip));
+        }
+        if (isset($this->mcp[$npath])) {
+            $token = $this->tripwire !== null && $this->identified($ip)
+                ? Decoys::tripwireToken($this->tripwire, 'mcp', $ip, $this->now()) : '';
+            return Decoys::mcpReply($method, $body ?? '', $token, $this->cfg['callback_domain']);
         }
         $surface = $this->surface($npath);
         if ($surface !== '') {

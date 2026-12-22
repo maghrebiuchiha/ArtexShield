@@ -281,6 +281,8 @@ function _M.get()
         end
     end
     c.matrix_methods = p.matrix_methods
+    c.ai_paths = p.ai_paths              -- {how it ends, its kind, whether a sure sign}
+    c.mcp_answers = p.mcp_answers        -- JSON-RPC method -> the text of "result"
     c.opening_probe_paths = {}           -- path -> its bit
     for k, path in ipairs(p.opening_probe_paths) do
         c.opening_probe_paths[path] = bit.lshift(1, k - 1)

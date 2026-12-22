@@ -305,6 +305,14 @@ check('the decoy .git/, byte for byte, and its answers', function () use ($data)
     }
 });
 
+check('what the decoy MCP server answers', function () use ($data) {
+    truthy(count($data['mcp_replies']) > 40);
+    foreach ($data['mcp_replies'] as $item) {
+        $got = Decoys::mcpReply($item['method'], base64_decode($item['body_base64']), $item['token'], $item['callback_domain']);
+        same([$item['status'], $item['headers'], $item['body']], [$got['status'], $got['headers'], $got['body']], $item['body_base64']);
+    }
+});
+
 check('tripwire tokens, the hidden field and the fake openapi.json', function () use ($data) {
     $w = $data['tripwires'];
     foreach ($w['tokens'] as $item) {

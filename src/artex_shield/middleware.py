@@ -23,8 +23,9 @@ def _content_type(hdrs) -> str:
     return ""
 
 
-_STATUS = {200: "200 OK", 204: "204 No Content", 301: "301 Moved Permanently", 303: "303 See Other",
-           401: "401 Unauthorized", 404: "404 Not Found", 405: "405 Method Not Allowed"}
+_STATUS = {200: "200 OK", 202: "202 Accepted", 204: "204 No Content", 301: "301 Moved Permanently",
+           303: "303 See Other", 400: "400 Bad Request", 401: "401 Unauthorized", 404: "404 Not Found",
+           405: "405 Method Not Allowed"}
 
 
 def _reply(d: Decision) -> Tuple[int, str, List[Tuple[str, str]], bytes]:

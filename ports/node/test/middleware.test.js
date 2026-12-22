@@ -449,6 +449,31 @@ test("tripwire: the fake openapi.json is answered here, and the key it offers bl
   await s.close();
 });
 
+test("the decoy MCP server is answered here, and the key it shows blocks", async () => {
+  const seen = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, tripwireMcpPaths: ["/mcp"], aiReconThreshold: 5 },
+    loginApp(seen));
+  try {
+    const headers = { ...BROWSER, "Content-Type": "application/json" };
+    const call = (message) => request(s.port, { method: "POST", path: "/mcp", headers, body: JSON.stringify(message) });
+    let r = await call({ jsonrpc: "2.0", id: "a-1", method: "tools/list" });
+    assert.deepStrictEqual([r.status, r.headers["content-type"], r.headers["cache-control"], JSON.parse(r.body).id],
+      [200, "application/json", "no-store", "a-1"]);
+    r = await call({ jsonrpc: "2.0", method: "notifications/initialized" });
+    assert.deepStrictEqual([r.status, r.body], [202, ""]);
+    r = await request(s.port, { path: "/mcp" });
+    assert.deepStrictEqual([r.status, r.headers.allow], [405, "POST"]);
+    r = await call({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: "file:///etc/passwd" } });
+    const key = JSON.parse(r.body).result.contents[0].text.match(/service_key: svc_([0-9a-f]{44})\n/)[1];
+    assert.strictEqual(readTripwire(TRIPWIRE, key).place, "mcp");
+    r = await request(s.port, { path: "/api/internal/users", headers: { ...BROWSER, "X-API-Key": `svc_${key}` } });
+    assert.strictEqual(r.status, 403);
+    assert.deepStrictEqual([seen, s.observed], [[], []]);
+  } finally {
+    await s.close();
+  }
+});
+
 test("decoy surfaces: a stopped client explores a fake console, API and backups, and the app never sees it", async () => {
   const events = [];
   const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, decoySurfaces: ["admin", "api", "backup"],

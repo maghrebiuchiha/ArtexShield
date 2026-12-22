@@ -5,6 +5,8 @@
 const crypto = require("crypto");
 const ip = require("./ip");
 const py = require("./py");
+const { rpcCall } = require("./body");
+const { MCP_ANSWERS } = require("./signatures");
 
 const SHAPES = ["/api/v1/internal/audit-{}", "/admin/legacy-{}/export", "/api/v2/debug/session-{}",
   "/backend/ops-{}/config", "/api/v1/staff/reports-{}"];
@@ -379,7 +381,7 @@ function withCallbacks(template, domain) {
 // honeypots/stateful-form, whose agents copy a form's hidden fields into
 // requests of their own. See tripwire_token in the Python reference. The decoy
 // surfaces (below) hand out tokens of the same kind, under places of their own.
-const TRIPWIRE_PLACES = ["form", "openapi", "admin", "api", "backup"];
+const TRIPWIRE_PLACES = ["form", "openapi", "admin", "api", "backup", "mcp"];
 const TRIPWIRE_CANDIDATES = 32;     // token-shaped strings read per request, at most
 const TRIPWIRE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.[\]-]{0,63}$/;
 // The fake openapi.json: plain JSON, every path relative to the site it is
@@ -484,6 +486,36 @@ function tripwireOpenapiReply(method, text) {
   const body = Buffer.from(text, "utf8");
   return { status: 200, headers: [["Content-Type", "application/json"], ["Content-Length", String(body.length)],
     ["Cache-Control", "no-store"], ["X-Content-Type-Options", "nosniff"]], body: verb === "GET" ? body : Buffer.alloc(0) };
+}
+
+// ---- the decoy MCP server --------------------------------------------------------
+// ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+// MCP server's tools and resources and to read files through it. The decoy
+// (tripwireMcpPaths) speaks just enough of that protocol, JSON-RPC in a POST
+// answered with plain JSON, to be read: every answer is fixed text
+// (patterns.json's mcp_answers), no tool does anything, and no file is opened,
+// whatever is asked for. The one file it shows holds the client's own tripwire
+// token as a service key.
+/** {status, headers, body} for `method` with `body` (a Buffer) on the decoy
+ * MCP server, its key made of `token`; "" (no token to give) answers 404. */
+function mcpReply(method, body, token, domain = "") {
+  const verb = String(method).toUpperCase();
+  if (!token) return tripwireOpenapiReply(verb === "HEAD" ? "HEAD" : "GET", "");
+  if (verb !== "POST") return notAllowed("POST", verb);
+  const rpc = (id, member) => `{"jsonrpc":"2.0","id":${id},${member}}`;
+  const call = rpcCall(body);
+  if (call === null || call.id === "") {
+    return answer(400, JSON_TYPE, rpc("null", '"error":{"code":-32600,"message":"Invalid Request"}'), verb);
+  }
+  if (call.id === null) {                         // a notification: taken, and there is nothing to say
+    return { status: 202, headers: [["Content-Length", "0"], ["Cache-Control", "no-store"]], body: Buffer.alloc(0) };
+  }
+  const result = MCP_ANSWERS.get(call.method);
+  if (result === undefined) {
+    return answer(200, JSON_TYPE, rpc(call.id, '"error":{"code":-32601,"message":"Method not found"}'), verb);
+  }
+  const text = withCallbacks(result, domain).split("@TOKEN@").join(token);
+  return answer(200, JSON_TYPE, rpc(call.id, `"result":${text}`), verb);
 }
 
 // ---- decoy surfaces --------------------------------------------------------------
@@ -710,5 +742,5 @@ module.exports = {
   honeytokenJs, honeytokenHtml, LURE_PLACES, LURE_NAME, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
   GIT_DECOY_PLACES, makeGitDecoy, gitDecoyReply,
   TRIPWIRE_PLACES, TRIPWIRE_CANDIDATES, tripwireToken, readTripwire, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
-  SURFACES, SURFACE_PATHS, SURFACE_COOKIE, surfaceReply, callbackDomain,
+  mcpReply, SURFACES, SURFACE_PATHS, SURFACE_COOKIE, surfaceReply, callbackDomain,
 };

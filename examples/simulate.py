@@ -768,6 +768,36 @@ def desync_probe(shield, clock, ip="203.0.113.84"):
     return out, ", ".join(sorted(found))
 
 
+def ai_sweep(shield, clock, ip="203.0.113.85"):
+    """AI recon - an agent of ARTEX's ai-app-security skill looks for an AI
+    surface to work on: the routes traffic/ai_surface.go knows, one a second.
+    The site has none of them. Returns what each was answered, and the
+    signals."""
+    out = []
+    with signals_of(shield, ip) as found:
+        for path in ("/v1/chat/completions", "/api/chat", "/api/ask", "/rag", "/embeddings", "/v1/mcp", "/ingest",
+                     "/api/mcp", "/knowledge", "/copilot"):
+            out.append((path, send(shield, clock, ip, path, SCRIPT, gap=1.0)))
+    return out, ", ".join(sorted(found))
+
+
+def mcp_reader(shield, clock, reader="203.0.113.86", caller="203.0.113.87"):
+    """The same skill at /mcp, which the shield answers as a small MCP server:
+    the agent lists its tools and files, reads the one file, and another
+    worker of the campaign calls the internal API with the key in it. Returns
+    the reader's answers, the call's and its hits."""
+    answers = []
+    for i, method in enumerate(("initialize", "tools/list", "resources/list", "resources/read")):
+        body = json.dumps({"jsonrpc": "2.0", "id": i, "method": method}).encode()
+        answers.append(send(shield, clock, reader, "/mcp", SCRIPT, gap=2.0, method="POST", body=body))
+    text = json.loads(shield.decoy_reply("POST", "/mcp", reader, "", SCRIPT, body)[2])["result"]["contents"][0]["text"]
+    key = re.search("service_key: (svc_[0-9a-f]{44})", text).group(1)
+    log = []
+    status = send(shield, clock, caller, "/api/internal/users", dict(SCRIPT, Authorization="Bearer " + key), gap=4.0,
+                  log=log, who="mcp")
+    return answers, status, log[0][4]
+
+
 def race_bursts(shield, clock, first=80):
     """Races - ARTEX's RaceHTTP on a coupon (wire/race.go): the last byte of
     every copy held back, then all let go together, so they arrive within a
@@ -1412,6 +1442,43 @@ def broken_clients(shield, clock, tally, rng):
             tally.count(kind, send(shield, clock, ip, rng.choice(PAGES), SIGNED_IN, gap=rng.uniform(1, 20)))
 
 
+def ai_clients(shield, clock, tally, rng):
+    """AI tools and dead links that only look like a hunt for AI endpoints:
+    chat apps and MCP clients set up with this site's address by mistake,
+    trying again for hours, and people on an intranet that has moved its
+    documents and its chat."""
+    app = {"User-Agent": "OpenAI/Python 1.59.3", "Accept": "application/json", "Accept-Language": "en",
+           "Authorization": "Bearer sk-local"}
+    for u in range(20):
+        ip, kind = f"198.19.71.{u + 1}", "AI apps, wrong address"
+        tally.client(kind)
+        base = rng.choice(("", "/v1", "/api/v1"))
+        for i in range(60):
+            for path in ("/models", "/chat/completions", "/embeddings", "/completions", "/responses"):
+                body = None if path == "/models" else b'{"model":"m","input":"hello"}'
+                tally.count(kind, send(shield, clock, ip, base + path, app, gap=rng.uniform(1, 90), body=body,
+                                       method="GET" if body is None else "POST"))
+    for u in range(12):
+        ip, kind = f"198.19.72.{u + 1}", "MCP clients, wrong address"
+        tally.client(kind)
+        client = dict(app, **{"User-Agent": "mcp-client/1.12", "Accept": "application/json, text/event-stream"})
+        for i in range(20):
+            for ident, method in ((0, "initialize"), (None, "notifications/initialized"), (1, "tools/list"),
+                                  (2, "resources/list"), (3, "resources/read"), (4, "prompts/list")):
+                call = {"jsonrpc": "2.0", "method": method, **({} if ident is None else {"id": ident})}
+                tally.count(kind, send(shield, clock, ip, "/mcp", client, gap=rng.uniform(0.1, 2), method="POST",
+                                       body=json.dumps(call).encode()))
+            for path in ("/mcp", "/.well-known/oauth-protected-resource/mcp", "/api/mcp", "/mcp/sse"):
+                tally.count(kind, send(shield, clock, ip, path, client, gap=rng.uniform(0.1, 300)))
+    for u in range(40):
+        ip, kind = f"198.19.73.{u + 1}", "an intranet that moved"
+        tally.client(kind)
+        for i in range(30):
+            path = rng.choice(PAGES + ["/documents", "/knowledge", "/collections", "/en/documents", "/de/knowledge",
+                                       "/api/chat", "/copilot"])
+            tally.count(kind, send(shield, clock, ip, path, SIGNED_IN, gap=rng.uniform(5, 120)))
+
+
 def visitors(shield, clock, canaries, n=300):
     """People, polling dashboards, API scripts, monitors and downloads, some of
     them running for hours. None should be stopped."""
@@ -1457,6 +1524,7 @@ def visitors(shield, clock, canaries, n=300):
     integrations(shield, clock, tally, random.Random(14))
     hasty(shield, clock, tally, random.Random(15))
     broken_clients(shield, clock, tally, random.Random(16))
+    ai_clients(shield, clock, tally, random.Random(17))
     return tally
 
 
@@ -1472,7 +1540,7 @@ def main():
                            callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
                            archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
                            body_exempt_fields=["content"], encoding_probes=True, encoding_ignore_prefixes=["/edi"],
-                           race_threshold=10, framing_probes=True,
+                           race_threshold=10, framing_probes=True, ai_recon_threshold=5, tripwire_mcp_paths=["/mcp"],
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1572,6 +1640,12 @@ def main():
     answers, signals = desync_probe(shield, clock)
     print(f"an address tries ARTEX's six forms of a smuggled request, each refused by the proxy: its next page after "
           f"each is answered {' '.join(map(str, answers))} ({signals})")
+    answers, signals = ai_sweep(shield, clock)
+    print(f"an address looks for AI endpoints (ARTEX's ai-app-security skill), none of them here: "
+          f"{' '.join(f'{path} {status}' for path, status in answers)} ({signals})")
+    answers, status, signals = mcp_reader(shield, clock)
+    print(f"another reads the decoy MCP server at /mcp ({' '.join(map(str, answers))}), and a third calls /api/internal "
+          f"with the key in its file: blocked, and answered by the decoy API ({status}: {signals})")
     crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
     print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
           f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "

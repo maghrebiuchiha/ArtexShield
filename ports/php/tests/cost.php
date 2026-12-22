@@ -138,6 +138,10 @@ check('hostile bodies are read in linear time', function () {
         [$js, '"', '\\\\', ''], [$js, '', '"b","a",', ''], [$multi, '', "\ncontent-disposition ", ''],
         [$multi, '', "\nContent-Disposition:" . str_repeat(' ', 99), ''], [$js . str_repeat('; charset =', 5000), '', '{}', ''],
         [$js . str_repeat(' ', 60000) . 'x', '', '{}', ''], ["$form; charset=utf-16", '', 'a&', '']];
+    foreach (['{"a":', '[', '"a",', '"id":', ' ', '"\\', '"method":'] as $atom) {
+        $text = '{' . str_repeat($atom, intdiv(65535, strlen($atom)));
+        truthy(timed(fn () => ArtexShield\Body::rpcCall($text)) < BUDGET, "rpcCall $atom");
+    }
     foreach ($cases as [$kind, $lead, $atom, $tail]) {
         $body = $lead . str_repeat($atom, intdiv(65536 - strlen($lead . $tail), strlen($atom))) . $tail;
         $took = timed(fn () => $s->check('192.0.2.99', 'POST', '/', '', BROWSER + ['Content-Type' => $kind], $body));

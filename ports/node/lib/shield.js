@@ -9,7 +9,7 @@ const S = require("./signatures");
 const { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, spelling } = require("./body");
 const { Chain } = require("./chain");
 const { makeConfig, nets } = require("./config");
-const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, surfaceReply,
+const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, mcpReply, readTripwire, surfaceReply,
   tripwireField, tripwireOpenapi, tripwireOpenapiReply, tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
   stripSqlComments, urlText } = require("./util");
@@ -31,6 +31,8 @@ const ENCODING_WINDOW = 600;       // for this long
 const RACE_BODY = 16384;           // a body this long or longer is not told apart from another (raceThreshold)
 const RACE_MEMORY = 8;             // requests per client whose copies are being counted
 const RACE_WINDOW = 0.2;           // copies this close together arrive "at once"
+const AI_MEMORY = 16;              // AI paths remembered per client (aiReconThreshold),
+const AI_WINDOW = 600;             // for this long
 const FRAMING_WINDOW = 600;        // how long a kind of refused framing is remembered (framingProbes)
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
@@ -69,8 +71,8 @@ class Decision {
     this.induced = Boolean(extra.induced);   // a page made the browser send it; pass on to observe()
     this.method = "";                // the method, as observe() wants it: "" for a CORS preflight and for
                                      // methods outside the method matrix; pass on to observe()
-    this.decoy = extra.decoy || "";  // "git", "openapi" or a decoy surface: answer with Shield#decoyReply(), not the app and
-                                     // not 403/429, and do not call observe()
+    this.decoy = extra.decoy || "";  // "git", "openapi", "mcp" or a decoy surface: answer with
+                                     // Shield#decoyReply(), not the app and not 403/429, and do not call observe()
   }
 
   /** True when the request must not reach the app. */
@@ -124,6 +126,7 @@ class Track {
     // when its copies came].
     this.race = [];
     this.framing = new Map();       // kinds of framing refused (framingProbes), and when first
+    this.ai = [];                   // AI paths it was told do not exist (aiReconThreshold): {id, at, kind, sure}
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;               // blocks so far, each doubling the next one's length,
     this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
@@ -240,6 +243,7 @@ class Shield {
     this.git = this.cfg.gitDecoySecret ? makeGitDecoy(this.cfg.gitDecoySecret) : null;
     this.tripwire = this.cfg.tripwireSecret || null;
     this.openapi = new Set(this.cfg.tripwireOpenapiPaths);
+    this.mcp = new Set(this.cfg.tripwireMcpPaths);
     this.surfaces = SURFACES.filter((n) => this.cfg.decoySurfaces.includes(n)).map((n) => [n, SURFACE_PATHS[n]]);
     this.stats = { requests: 0, throttled: 0, blocked: 0, friendly: 0, unidentified: 0, refused: 0 };
     this.unidentifiedWarned = null;
@@ -289,7 +293,7 @@ class Shield {
     const allowed = ip.inNets(clientIp, this.allowed);
     const exempt = !allowed && under(path, this.exempt);
     const induced = !cfg.scoreInduced && isInduced(h);
-    const decoy = this.openapi.has(npath) ? "openapi"
+    const decoy = this.openapi.has(npath) ? "openapi" : this.mcp.has(npath) ? "mcp"
       : this.git !== null && (npath === "/.git" || npath.startsWith("/.git/")) ? "git" : "";
     // A decoy surface answers in enforce mode, only a client the shield is
     // stopping, and never a request some page made a browser send.
@@ -313,9 +317,9 @@ class Shield {
         this.unidentifiedWarned = now;
         this.emit("unidentified", clientIp, 0, labels, method, path, ua, ref, enforce);
       }
-      // The decoy .git/ is the same for everyone; the fake openapi.json holds a
-      // token for one client, and this is no one client.
-      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy: decoy === "openapi" ? "" : decoy });
+      // The decoy .git/ is the same for everyone; the fake openapi.json and MCP
+      // server hold a token for one client, and this is no one client.
+      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy: decoy === "git" ? decoy : "" });
     }
     if (m) {
       const eref = m[1] || "";
@@ -411,6 +415,7 @@ class Shield {
     hits.push(...this.gitHits(t, npath, now));
     if (spelt) hits.push(...this.variantHits(t, `${method.toUpperCase()} ${npath}\0${spelt[1]}`, spelt[0], now));
     if (raced !== null) hits.push(...this.raceHits(t, raced, ownPage(h), now));
+    if (decoy === "mcp" && cfg.aiReconThreshold) hits.push(...this.aiHits(t, npath, now));   // the app has no such path
     hits.push(...this.probeHits(t, method, npath, hits, now));
     if (!script) t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
@@ -507,6 +512,7 @@ class Shield {
         }
       }
     }
+    if (guess && cfg.aiReconThreshold) hits.push(...this.aiHits(t, npath, now));
     // The method matrix: many methods tried on one path, most turned down. A
     // method the app answered there at any point is not.
     if (bit) {
@@ -549,6 +555,27 @@ class Shield {
   /** Whether an assessment you agreed to covers this address now. */
   covered(eref, clientIp, now) {
     return this.engagements.some((e) => e.reference === eref && e.start <= now && now < e.end && ip.inNets(clientIp, e.nets));
+  }
+
+  // ---- AI endpoints --------------------------------------------------------------------
+  /** `npath` does not exist here. 60 when it makes aiReconThreshold different
+   * AI paths within AI_WINDOW, of two kinds or more, two or more of them sure
+   * signs. Then they are forgotten. */
+  aiHits(t, npath, now) {
+    let end = npath.length;
+    while (end && npath[end - 1] === "/") end -= 1;
+    const low = npath.slice(0, end).replace(/[A-Z]+/g, (m) => m.toLowerCase());
+    const found = S.AI_PATHS.find(([marker]) => (marker.endsWith("/") ? low.includes(marker) : low.endsWith(marker)));
+    if (!found) return [];
+    const id = digest(low);
+    t.ai = t.ai.filter((r) => now - r.at <= AI_WINDOW);
+    if (t.ai.some((r) => r.id === id)) return [];
+    if (t.ai.length >= AI_MEMORY) t.ai.shift();
+    t.ai.push({ id, at: now, kind: found[1], sure: found[2] });
+    if (t.ai.length < this.cfg.aiReconThreshold || t.ai.every((r) => r.kind === t.ai[0].kind)
+      || t.ai.filter((r) => r.sure).length < 2) return [];
+    t.ai = [];
+    return [["recon:ai-endpoints", 60, false]];
   }
 
   // ---- requests the server refused ---------------------------------------------------
@@ -603,13 +630,20 @@ class Shield {
    * observe(). "git": GET or HEAD of a file in the decoy .git/ gets it (200,
    * application/octet-stream), anything else there 404, other methods 405.
    * "openapi": GET or HEAD gets the fake openapi.json made for the client at
-   * `clientIp` (Decision.ip), other methods 405. A decoy surface answers as
+   * `clientIp` (Decision.ip), other methods 405. "mcp": a JSON-RPC call in a
+   * POST gets the decoy MCP server's answer (mcpReply), other methods 405. A
+   * decoy surface answers as
    * surfaceReply says, with credentials made for that client; the query,
    * headers and body say whether the request presents one the shield planted,
    * which signs it in. */
   decoyReply(method, path, clientIp = "", query = "", headers = null, body = null) {
     const npath = normPath(path);
     if (this.openapi.has(npath)) return tripwireOpenapiReply(method, this.tripwireOpenapi(clientIp));
+    if (this.mcp.has(npath)) {
+      const token = this.tripwire && this.identified(clientIp)
+        ? tripwireToken(this.tripwire, "mcp", clientIp, this.clock()) : "";
+      return mcpReply(method, body || Buffer.alloc(0), token, this.cfg.callbackDomain);
+    }
     const surface = this.surface(npath);
     if (surface) {
       if (!this.tripwire || !this.identified(clientIp)) return tripwireOpenapiReply("GET", "");  // no one client

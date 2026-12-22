@@ -34,6 +34,8 @@ module.exports = {
   RACE_METHODS: new Set(P.race_methods),
   RELAY_HEADERS: new Set(P.relay_headers),
   OPENING_PROBE_PATHS: P.opening_probe_paths,
+  AI_PATHS: P.ai_paths,
+  MCP_ANSWERS: new Map(Object.entries(P.mcp_answers)),
   TRACKING_PARAM_PREFIXES: P.tracking_param_prefixes,
   TRACKING_PARAMS: new Set(P.tracking_params),
   CACHE_BUSTER_PARAMS: new Set(P.cache_buster_params),

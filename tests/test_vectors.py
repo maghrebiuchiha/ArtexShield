@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from artex_shield import (Config, Engagement, Shield, callback_domain, client_check, debug_build_html, debug_build_js,
                           lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens, read_tripwire,
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
+from artex_shield.decoys import mcp_reply
 
 SPEC_DIR = os.environ.get("ARTEX_SPEC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spec")
 SPEC = os.path.join(SPEC_DIR, "vectors.json")      # ARTEX_SPEC: another spec/ directory
@@ -221,6 +222,13 @@ class Vectors(unittest.TestCase):
             self.assertEqual(s.tripwire_field(item["ip"]), item["field"], item["ip"])
         for item in sh["replies"]:
             status, headers, body = s.decoy_reply(item["method"], item["path"], item["ip"])
+            self.assertEqual((status, [list(h) for h in headers], body.decode()),
+                             (item["status"], item["headers"], item["body"]), item)
+
+    def test_mcp_replies(self):
+        for item in self.data["mcp_replies"]:
+            status, headers, body = mcp_reply(item["method"], base64.b64decode(item["body_base64"]), item["token"],
+                                              item["callback_domain"])
             self.assertEqual((status, [list(h) for h in headers], body.decode()),
                              (item["status"], item["headers"], item["body"]), item)
 

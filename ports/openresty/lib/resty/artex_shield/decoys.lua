@@ -1,10 +1,12 @@
 -- Canary paths, credential honeytokens, lure credentials, the decoy .git/,
--- tripwire tokens, callback names and the decoy surfaces, derived from a
--- secret exactly as the Python reference does, and the snippets that plant them.
+-- tripwire tokens, the decoy MCP server, callback names and the decoy
+-- surfaces, derived from a secret exactly as the Python reference does, and the snippets that plant them.
 
+local body_ = require "resty.artex_shield.body"
 local crypto = require "resty.artex_shield.crypto"
 local ip = require "resty.artex_shield.ip"
 local py = require "resty.artex_shield.py"
+local signatures = require "resty.artex_shield.signatures"
 local bit = require "bit"
 
 local byte, char, rep, sub, gsub, find, format, concat, floor, min, max = string.byte, string.char, string.rep,
@@ -449,9 +451,9 @@ end
 -- holds where it was planted, the client it was given to (an IPv4 address or
 -- an IPv6 /64) and when, sealed with the secret, so it can be neither read
 -- nor forged.
-_M.TRIPWIRE_PLACES = {"form", "openapi", "admin", "api", "backup"}     -- the byte each is sealed under: 1 to 5
+_M.TRIPWIRE_PLACES = {"form", "openapi", "admin", "api", "backup", "mcp"}  -- the byte each is sealed under: 1 to 6
 _M.TRIPWIRE_CANDIDATES = 32           -- token-shaped strings read per request, at most
-local TRIPWIRE_PLACE = {form = 1, openapi = 2, admin = 3, api = 4, backup = 5}
+local TRIPWIRE_PLACE = {form = 1, openapi = 2, admin = 3, api = 4, backup = 5, mcp = 6}
 -- The fake openapi.json: plain JSON, every path relative to the site it is
 -- served from. Each @TOKEN@ is the requesting client's token. With a callback
 -- domain it also names a staging server on that domain (see callback names).
@@ -723,6 +725,44 @@ local function not_allowed(allow, verb)
     local body = "Method not allowed\n"
     return {status = 405, headers = {{"Content-Type", TEXT}, {"Content-Length", tostring(#body)}, {"Allow", allow},
         {"Cache-Control", "no-store"}}, body = verb == "HEAD" and "" or body}
+end
+
+-- ---- the decoy MCP server --------------------------------------------------------
+-- ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+-- MCP server's tools and resources and to read files through it. The decoy
+-- (tripwire_mcp_paths) speaks just enough of that protocol, JSON-RPC in a POST
+-- answered with plain JSON, to be read: every answer is fixed text
+-- (patterns.json's mcp_answers), no tool does anything, and no file is opened,
+-- whatever is asked for. The one file it shows holds the client's own tripwire
+-- token as a service key.
+local function rpc(id, member)
+    return '{"jsonrpc":"2.0","id":' .. id .. "," .. member .. "}"
+end
+
+-- The answer to method with body on the decoy MCP server, its key made of
+-- token: {status, headers = {{name, value}, ...}, body}. "" (no token to give)
+-- answers 404.
+function _M.mcp_reply(method, body, token, callback_domain)
+    local verb = py.upper(method)
+    if token == "" then
+        return _M.tripwire_openapi_reply(verb == "HEAD" and "HEAD" or "GET", "")
+    end
+    if verb ~= "POST" then
+        return not_allowed("POST", verb)
+    end
+    local id, name = body_.rpc_call(body)
+    if not name or id == "" then
+        return answer(400, JSON, rpc("null", '"error":{"code":-32600,"message":"Invalid Request"}'), verb)
+    end
+    if not id then                                     -- a notification: taken, and there is nothing to say
+        return {status = 202, headers = {{"Content-Length", "0"}, {"Cache-Control", "no-store"}}, body = ""}
+    end
+    local result = signatures.get().mcp_answers[name]
+    if not result then
+        return answer(200, JSON, rpc(id, '"error":{"code":-32601,"message":"Method not found"}'), verb)
+    end
+    result = gsub(_M.callbacks(result, callback_domain), "@TOKEN@", token)
+    return answer(200, JSON, rpc(id, '"result":' .. result), verb)
 end
 
 -- The listing, as nginx's autoindex writes one: the files dated the night

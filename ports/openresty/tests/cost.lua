@@ -5,6 +5,7 @@
 --   resty --shdict 'artex_shield 64m' --shdict 'artex_shield_blocks 8m' -I lib -I tests tests/cost.lua
 
 local t = require "check"
+local body_ = require "resty.artex_shield.body"
 local core = require "resty.artex_shield.core"
 local signatures = require "resty.artex_shield.signatures"
 
@@ -183,6 +184,10 @@ t.check("hostile bodies are read in linear time", function()
         {js, '"', "\\\\", ""}, {js, "", '"b","a",', ""}, {multi, "", "\ncontent-disposition ", ""},
         {multi, "", "\nContent-Disposition:" .. string.rep(" ", 99), ""}, {js .. string.rep("; charset =", 5000), "", "{}", ""},
         {js .. string.rep(" ", 60000) .. "x", "", "{}", ""}, {form .. "; charset=utf-16", "", "a&", ""}}
+    for _, atom in ipairs({'{"a":', "[", '"a",', '"id":', " ", '"\\', '"method":'}) do
+        local text = "{" .. string.rep(atom, math.floor(65535 / #atom))
+        t.truthy(timed(function() body_.rpc_call(text) end) < BUDGET, "rpc_call " .. atom)
+    end
     for _, c in ipairs(cases) do
         local kind, lead, atom, tail = c[1], c[2], c[3], c[4]
         local body = lead .. string.rep(atom, math.floor((65536 - #lead - #tail) / #atom)) .. tail

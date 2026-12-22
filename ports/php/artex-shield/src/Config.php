@@ -110,6 +110,13 @@ final class Config
         // client is always broken the same way. Each other kind within ten minutes of it is hard, 60. Nothing changes
         // in what is refused.
         'framing_probes' => false,
+        // Sweeps of AI endpoints, off unless set: a client told 404 for this many different paths of an AI surface
+        // (patterns.json's ai_paths, from ARTEX's traffic/ai_surface.go) within ten minutes scores 60, a hard signal,
+        // when they are of at least two of its kinds (an LLM API, RAG, an MCP server) and at least two of them mean
+        // nothing else. From 3 to 16; 5 is a reasonable setting. An LLM or MCP client set up with your address by
+        // mistake asks for one kind; dead links to /documents or /collections are of no kind for sure. Paths the site
+        // serves never count, nor those under enum_ignore_prefixes; those of the decoy MCP server do.
+        'ai_recon_threshold' => 0,
         // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
         // each planted value => the place it was planted. They are honeytokens
         // too; a request presenting one also gets `lure:<place>` among its hits.
@@ -146,6 +153,11 @@ final class Config
         // never the site: ones the site does not serve, such as /openapi.json.
         // Needs tripwire_secret.
         'tripwire_openapi_paths' => [],
+        // Paths where the shield answers as a small MCP server, never the site: ones the site does not serve, such as
+        // /mcp. Fixed JSON: it runs no tool and opens no file. The one file it shows holds a service key, the asking
+        // client's own tripwire token, so whoever uses it is blocked (tripwire:mcp). Needs tripwire_secret; given to
+        // and kept from the same clients as the fake openapi.json.
+        'tripwire_mcp_paths' => [],
         // Cloud-credential misuse, off unless true: for a site that is no cloud
         // service. A request whose Authorization holds an AWS signature
         // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
@@ -227,8 +239,8 @@ final class Config
         'strike_memory', 'git_dumper_window', 'campaign_window', 'induced_window', 'sequence_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
-        'param_guess_threshold', 'honeytoken_body_limit', 'inspect_body_limit', 'race_threshold', 'max_strike_memory', 'induced_budget',
-        'script_rate_limit', 'event_budget', 'sequence_length'];
+        'param_guess_threshold', 'honeytoken_body_limit', 'inspect_body_limit', 'race_threshold', 'ai_recon_threshold',
+        'max_strike_memory', 'induced_budget', 'script_rate_limit', 'event_budget', 'sequence_length'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -305,6 +317,10 @@ final class Config
             throw new \InvalidArgumentException('race_threshold must be 0 (off) or from 8 to 32: fewer can be a person '
                 . 'clicking or a client trying again');
         }
+        if ($c['ai_recon_threshold'] !== 0 && ($c['ai_recon_threshold'] < 3 || $c['ai_recon_threshold'] > 16)) {
+            throw new \InvalidArgumentException('ai_recon_threshold must be 0 (off) or from 3 to 16: fewer can be a '
+                . 'client set up with the wrong address');
+        }
         $c['cloud_ignore_hosts'] = Util::hosts($c['cloud_ignore_hosts'], 'cloud_ignore_hosts');
         if (is_string($c['honeytokens'])) {
             throw new \InvalidArgumentException('honeytokens must be a list of values, not one string');
@@ -330,6 +346,10 @@ final class Config
         $c['tripwire_openapi_paths'] = Util::prefixes($c['tripwire_openapi_paths'], 'tripwire_openapi_paths');
         if ($c['tripwire_openapi_paths'] && ($tripwire === null || $tripwire === '')) {
             throw new \InvalidArgumentException('tripwire_openapi_paths needs tripwire_secret');
+        }
+        $c['tripwire_mcp_paths'] = Util::prefixes($c['tripwire_mcp_paths'], 'tripwire_mcp_paths');
+        if ($c['tripwire_mcp_paths'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('tripwire_mcp_paths needs tripwire_secret');
         }
         if (is_string($c['decoy_surfaces'])) {
             throw new \InvalidArgumentException('decoy_surfaces must be a list of names (admin, api, backup), not one string');

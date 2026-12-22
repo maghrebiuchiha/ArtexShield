@@ -3,11 +3,12 @@
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
 test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
 test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py, test_body.py,
-test_encoding.py, test_race.py and test_framing.py) with Shield instrumented,
-and records every decision they make: each test's shield becomes one case (its config, then every
-request, status fed back, client check call, unblock and blocklist check, in
-order, with the outcome, and the answer of a decoy surface or the fake
-openapi.json when the test asked for it with the whole request). The canary and
+test_encoding.py, test_race.py, test_framing.py and test_ai.py) with Shield
+instrumented, and records every decision they make: each test's shield becomes
+one case (its config, then every request, status fed back, client check call,
+unblock and blocklist check, in order, with the outcome, and the answer of a
+decoy surface, the fake openapi.json or the decoy MCP server when the test
+asked for it with the whole request). The canary and
 honeytoken derivations and the client check script are written out too. Long
 runs of near-identical requests are folded into repeat blocks, and the result
 is checked by replaying it through the Python shield (tests/test_vectors.py)
@@ -47,7 +48,7 @@ from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, callbac
 from artex_shield import client_check, signatures  # noqa: E402
 from artex_shield.chain import ZERO, Chain, link  # noqa: E402
 from artex_shield.framing import framing_kind  # noqa: E402
-from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac  # noqa: E402
+from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac, mcp_reply  # noqa: E402
 
 T0 = 1_800_000_000.0
 OUT = os.path.join(ROOT, "spec", "vectors.json")
@@ -56,7 +57,8 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
 MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
-           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding", "test_race", "test_framing")
+           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding", "test_race",
+           "test_framing", "test_ai")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -201,8 +203,8 @@ def _client_check_reply(self, ip, query, headers=None, secure=False):
 
 
 def _decoy_reply(self, method, path, ip="", query="", headers=None, body=None):
-    """The answer of a decoy surface or the fake openapi.json, kept with the
-    request it answers: what they send is part of what every port must
+    """The answer of a decoy surface, the fake openapi.json or the decoy MCP
+    server, kept with the request it answers: what they send is part of what every port must
     match, byte for byte. Only an answer asked for at the same instant,
     about the request just checked, with the whole request, is kept."""
     rec, at = _recording(self), self.clock()
@@ -211,7 +213,7 @@ def _decoy_reply(self, method, path, ip="", query="", headers=None, body=None):
     asked = {"ip": ip, "method": method, "path": path, **({"query": query} if query else {}),
              **({"headers": dict(headers)} if headers else {}), **(_body(body) if body else {})}
     if (last.get("request") == asked and last["at"] == _time(at)
-            and last["expect"].get("decoy") in SURFACES + ("openapi",) and "reply" not in last["expect"]):
+            and last["expect"].get("decoy") in SURFACES + ("openapi", "mcp") and "reply" not in last["expect"]):
         last["expect"]["reply"] = {"status": out[0], "headers": [list(h) for h in out[1]], "body": out[2].decode()}
     return out
 
@@ -460,6 +462,11 @@ def patterns() -> Dict[str, Any]:
         "race_methods": list(sig.RACE_METHODS),
         "relay_headers": sorted(sig.RELAY_HEADERS),
         "opening_probe_paths": list(sig.OPENING_PROBE_PATHS),
+        # Config.ai_recon_threshold: how an AI path ends (one that ends in a slash is looked for anywhere in the
+        # path), its kind, and whether it is a sure sign.
+        "ai_paths": [list(entry) for entry in sig.AI_PATHS],
+        # Config.tripwire_mcp_paths: the text of "result" for each JSON-RPC method.
+        "mcp_answers": dict(sig.MCP_ANSWERS),
         # Parameter names, compared in lower case; and two patterns on names and paths.
         "tracking_param_prefixes": list(sig.TRACKING_PARAM_PREFIXES),
         "tracking_params": sorted(sig.TRACKING_PARAMS),
@@ -620,7 +627,7 @@ def tripwires() -> Dict[str, Any]:
                                  (secret, "form", "203.0.113.70", 2 ** 32 - 1), (secret, "form", "203.0.113.70", 2 ** 40),
                                  ("Grüße-🔑-key", "form", "192.0.2.1", T0), ("k" * 200, "openapi", "192.0.2.1", T0),
                                  (secret, "admin", "203.0.113.70", T0), (secret, "api", "2001:db8:1:2::5", T0 + 1),
-                                 (secret, "backup", "198.51.100.71", T0 + 2)):
+                                 (secret, "backup", "198.51.100.71", T0 + 2), (secret, "mcp", "198.51.100.71", T0 + 2)):
         tokens.append({"secret": key, "place": place, "ip": ip, "when": when,
                        "token": tripwire_token(key, place, ip, when)})
     good = tripwire_token(secret, "form", "203.0.113.70", T0)
@@ -715,6 +722,23 @@ def framing_kinds() -> List[Dict[str, str]]:
             for _, raw in __import__("test_framing").HEADS]
 
 
+def mcp_replies() -> List[Dict[str, Any]]:
+    """What the decoy MCP server answers to each body of tests/test_ai.py, and
+    to each method it knows with a callback domain (decoys.mcp_reply)."""
+    from test_ai import CALLS, TOKEN
+    asks = [(method, body, TOKEN, "") for method, body, *_ in CALLS]
+    asks += [("POST", json.dumps({"id": 1, "method": name}).encode(), TOKEN, "cb.example.net")
+             for name in signatures.MCP_ANSWERS]
+    asks += [("POST", b'{"id":1,"method":"ping"}', "", ""), ("GET", b"", "", ""), ("HEAD", b"", "", "")]
+    out = []
+    for method, body, token, domain in asks:
+        status, headers, data = mcp_reply(method, body, token, domain)
+        out.append({"method": method, "body_base64": base64.b64encode(body).decode(), "token": token,
+                    "callback_domain": domain, "status": status, "headers": [list(h) for h in headers],
+                    "body": data.decode()})
+    return out
+
+
 def record() -> Dict[str, Any]:
     Shield.__init__, Shield.check, Shield.observe = _init, _check, _observe
     Shield.client_ip, Shield.blocklist, Shield.unblock = _client_ip, _blocklist, _unblock
@@ -754,6 +778,7 @@ def record() -> Dict[str, Any]:
         **derivations(),
         "event_chain": event_chain(),
         "framing_kinds": framing_kinds(),
+        "mcp_replies": mcp_replies(),
         "client_ip": state["client_ip"],
         "client_check_routes": state["routes"],
         "config_errors": state["config_errors"],

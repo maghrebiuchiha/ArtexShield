@@ -206,6 +206,14 @@ function Runner:run()
     return self.failures
 end
 
+t.check("what the decoy MCP server answers", function()
+    t.truthy(#data.mcp_replies > 40)
+    for _, c in ipairs(data.mcp_replies) do
+        local r = decoys.mcp_reply(c.method, ngx.decode_base64(c.body_base64), c.token, c.callback_domain)
+        t.same({c.status, c.headers, c.body}, {r.status, r.headers, r.body}, c.body_base64)
+    end
+end)
+
 t.check("the kind of ambiguity in each request head", function()
     t.truthy(#data.framing_kinds > 50)
     for _, c in ipairs(data.framing_kinds) do

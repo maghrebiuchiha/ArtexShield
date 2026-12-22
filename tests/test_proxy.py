@@ -1269,6 +1269,40 @@ class Tripwire(ProxyTest):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
 
 
+class DecoyMCPServer(ProxyTest):
+    SECRET = "tripwire-secret-0123"
+    config = {"mode": "enforce", "tripwire_secret": SECRET, "tripwire_mcp_paths": ["/mcp"], "ai_recon_threshold": 5}
+
+    async def call(self, body):
+        return await self.fetch(get("/mcp", method=b"POST", extra=b"Content-Type: application/json\r\nContent-Length: "
+                                                                  b"%d\r\n" % len(body)) + body)
+
+    async def test_the_proxy_answers_it_and_its_key_blocks(self):
+        r = await self.call(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+        self.assertEqual((r.status, r.one("Content-Type"), r.one("Cache-Control")), (200, "application/json", "no-store"))
+        self.assertEqual(r.json()["result"]["tools"][0]["name"], "search_customers")
+        self.assertEqual((await self.call(b'{"method":"notifications/initialized"}')).status, 202)
+        self.assertEqual((await self.call(b"tools/list")).status, 400)
+        r = await self.fetch(get("/mcp"))
+        self.assertEqual((r.status, r.one("Allow")), (405, "POST"))
+        r = await self.call(b'{"id":2,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}')
+        key = re.search("service_key: svc_([0-9a-f]{44})\n", r.json()["result"]["contents"][0]["text"]).group(1)
+        self.assertEqual(read_tripwire(self.SECRET, key).place, "mcp")
+        r = await self.fetch(get("/api/internal/users", extra=b"Authorization: Bearer svc_%s\r\n" % key.encode()))
+        self.assertEqual((r.status, self.decisions[-1][4].hits), (403, ["decoy:tripwire-header", "tripwire:mcp"]))
+        self.assertEqual((self.origin.seen, self.observed), ([], []))
+
+    def test_the_settings_are_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_TRIPWIRE_SECRET": self.SECRET}
+        s = load_settings(env=env).shield
+        self.assertEqual((s.tripwire_mcp_paths, s.ai_recon_threshold), ([], 0))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_TRIPWIRE_MCP_PATHS="/mcp, /api/mcp",
+                                   ARTEX_SHIELD_AI_RECON_THRESHOLD="5")).shield
+        self.assertEqual((s.tripwire_mcp_paths, s.ai_recon_threshold), (["/mcp", "/api/mcp"], 5))
+        for bad in ({"ARTEX_SHIELD_AI_RECON_THRESHOLD": "2"}, {"ARTEX_SHIELD_TRIPWIRE_MCP_PATHS": "mcp"}):
+            self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
 class DecoySurfaces(ProxyTest):
     SECRET = "tripwire-secret-0123"
     config = {"mode": "enforce", "tripwire_secret": SECRET, "decoy_surfaces": ["admin", "api", "backup"]}
@@ -1781,12 +1815,14 @@ class Configuration(unittest.TestCase):
         try:
             with mock.patch.dict(os.environ, {"ARTEX_SHIELD_BACKEND": "http://a:1",
                                               "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123",
-                                              "ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json"}), redirect_stdout(out):
+                                              "ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json",
+                                              "ARTEX_SHIELD_TRIPWIRE_MCP_PATHS": "/mcp"}), redirect_stdout(out):
                 self.assertEqual(main(["--print-decoys"]), 0)
         finally:
             root.handlers[:], root.level = handlers, level
         self.assertIn("in X-Artex-Tripwire-Field;", out.getvalue())
         self.assertIn("The fake openapi.json is answered by the proxy at /openapi.json", out.getvalue())
+        self.assertIn("The decoy MCP server is answered by the proxy at /mcp: JSON-RPC in a POST.", out.getvalue())
         self.assertNotIn("decoy surfaces", out.getvalue())                     # off unless set
         out = StringIO()
         try:
@@ -1808,8 +1844,8 @@ class Configuration(unittest.TestCase):
                 self.assertEqual(main(["--print-decoys"]), 0)
         finally:
             root.handlers[:], root.level = handlers, level
-        self.assertIn("# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts "
-                      "<token>.cb.example.net,", out.getvalue())
+        self.assertIn("# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name\n"
+                      "# hosts <token>.cb.example.net,", out.getvalue())
         self.assertIn("artex-shield callbacks serve", out.getvalue())
 
     def test_the_git_dumper_window_and_the_decoy_secret(self):

@@ -10,13 +10,14 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   and the site took down), credential honeytokens, lure credentials (one set per place planted,
   `lure:<place>` in the event), a decoy debug build, the inert decoy `.git/` (plain text, stored zlib; its lures are
   git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
-  hidden field and the fake openapi.json that carry them, the decoy surfaces (a fake console at /admin, API at
+  hidden field and the fake openapi.json that carry them, the decoy MCP server (`mcp_reply`: fixed JSON-RPC answers,
+  `MCP_ANSWERS` in signatures.py), the decoy surfaces (a fake console at /admin, API at
   /api/internal and backup listing at /backup, plain data seeded with tripwire tokens, shown only to clients being
   stopped in enforce mode), callback names (with `callback_domain`, the fake openapi.json and the surfaces' configs name
   hosts `<token>.<domain>` of the client's own), and snippets to plant them
 - `src/artex_shield/body.py` - what a request body says, for `inspect_body`: charsets, JSON escapes, multipart, repeated
   fields, exempt fields; and for `encoding_probes`, in which encoding it says it (`spelling`); each port has the same
-  (`body.js`, `Body.php`, `body.lua`)
+  (`body.js`, `Body.php`, `body.lua`); and `rpc_call`, the id and method of a JSON-RPC request, for the decoy MCP server
 - `src/artex_shield/framing.py` - which kind of ambiguous framing a refused request's head has, for `framing_probes`; the
   server that refused it calls `Shield.malformed` (`proxy.py`, `clientError` in `ports/node/lib/middleware.js`, `log()`
   in `ports/openresty/lib/resty/artex_shield.lua`); `framing.js` and `framing.lua` are its ports, PHP has none
@@ -57,6 +58,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `tests/test_framing.py` - smuggling probes (`framing_probes`): the kind of each refused head, one kind soft and several
   hard, and who is never scored; ARTEX's own bytes over real sockets are in `tests/test_proxy.py`,
   `ports/node/test/middleware.test.js` and `ports/openresty/tests/smoke.py`
+- `tests/test_ai.py` - AI endpoint sweeps (`ai_recon_threshold`): which paths, of how many kinds, and the LLM and MCP
+  clients and dead links that never count; the decoy MCP server (`tripwire_mcp_paths`): who gets it, each answer, its key
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts

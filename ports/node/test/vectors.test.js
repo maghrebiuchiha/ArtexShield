@@ -12,6 +12,7 @@ const {
 } = require("../lib");
 const ip = require("../lib/ip");
 const { framingKind } = require("../lib/framing");
+const { mcpReply } = require("../lib/decoys");
 
 const SPEC = process.env.ARTEX_SPEC || path.join(__dirname, "..", "..", "..", "spec");     // ARTEX_SPEC: another spec/ directory
 const data = JSON.parse(fs.readFileSync(path.join(SPEC, "vectors.json"), "utf8"));
@@ -168,6 +169,14 @@ test("client check routes", () => {
 test("configs the reference refuses are refused", () => {
   for (const item of data.config_errors) {
     assert.throws(() => makeConfig(options(item.config, data.t0)), Error, JSON.stringify(item));
+  }
+});
+
+test("what the decoy MCP server answers", () => {
+  assert.ok(data.mcp_replies.length > 40);
+  for (const item of data.mcp_replies) {
+    const got = mcpReply(item.method, Buffer.from(item.body_base64, "base64"), item.token, item.callback_domain);
+    assert.deepStrictEqual([got.status, got.headers, got.body.toString("utf8")], [item.status, item.headers, item.body]);
   }
 });
 

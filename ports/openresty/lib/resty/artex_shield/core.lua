@@ -27,8 +27,8 @@ local track_ = require "resty.artex_shield.track"
 local util = require "resty.artex_shield.util"
 local bit = require "bit"
 
-local sub, find, gsub, format, concat, sort = string.sub, string.find, string.gsub, string.format, table.concat,
-    table.sort
+local sub, find, gsub, byte, format, concat, sort = string.sub, string.find, string.gsub, string.byte, string.format,
+    table.concat, table.sort
 local floor, ceil, max, min, sqrt, log = math.floor, math.ceil, math.max, math.min, math.sqrt, math.log
 local insert, remove = table.insert, table.remove
 local unpack = unpack or table.unpack
@@ -42,6 +42,8 @@ local ENCODING_WINDOW = 600               -- for this long
 local RACE_BODY = 16384                   -- a body this long or longer is not told apart from another (race_threshold)
 local RACE_MEMORY = 8                     -- requests per client whose copies are being counted
 local RACE_WINDOW = 0.2                   -- copies this close together arrive "at once"
+local AI_MEMORY = 16                      -- AI paths remembered per client (ai_recon_threshold),
+local AI_WINDOW = 600                     -- for this long
 local FRAMING_WINDOW = 600                -- how long a kind of refused framing is remembered (framing_probes)
 local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
 local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
@@ -171,11 +173,15 @@ function _M.new(options, opts)
     self.check_path = util.prefixes({cfg.client_check_path}, "client_check_path")[1]
     -- The decoy .git/ is on; its files are made when first asked for (decoy_reply).
     self.git_on = cfg.git_decoy_secret ~= nil and cfg.git_decoy_secret ~= ""
-    -- The hidden-field tripwire's secret, when it is on, and where the fake openapi.json answers.
+    -- The hidden-field tripwire's secret, when it is on, and where the fake openapi.json and MCP server answer.
     self.tripwire = cfg.tripwire_secret ~= nil and cfg.tripwire_secret ~= "" and cfg.tripwire_secret or nil
     self.openapi = {}
     for _, p in ipairs(cfg.tripwire_openapi_paths) do
         self.openapi[p] = true
+    end
+    self.mcp = {}
+    for _, p in ipairs(cfg.tripwire_mcp_paths) do
+        self.mcp[p] = true
     end
     -- The decoy surfaces that are on, in decoys.SURFACES order: {name, path}.
     self.surfaces = {}
@@ -1236,6 +1242,50 @@ local function variant_hits(t, said, how, now)
     return {}
 end
 
+-- npath does not exist here. 60 when it makes ai_recon_threshold different AI
+-- paths within AI_WINDOW, of two kinds or more, two or more of them sure
+-- signs. Then they are forgotten.
+local function ai_hits(self, t, npath, now)
+    local last = #npath
+    while last > 0 and byte(npath, last) == 47 do
+        last = last - 1
+    end
+    local low, found = util.ascii_lower(sub(npath, 1, last)), nil
+    for _, entry in ipairs(self.sig.ai_paths) do
+        local marker = entry[1]
+        if (byte(marker, -1) == 47 and find(low, marker, 1, true)) or sub(low, -#marker) == marker then
+            found = entry
+            break
+        end
+    end
+    if not found then
+        return {}
+    end
+    local key, kept = sub(ngx.md5(low), 1, 16), {}
+    for _, r in ipairs(t.ai) do
+        if now - r[2] <= AI_WINDOW then
+            kept[#kept + 1] = r
+        end
+    end
+    t.ai = kept
+    for _, r in ipairs(kept) do
+        if r[1] == key then
+            return {}
+        end
+    end
+    push(kept, {key, now, found[2], found[3]}, AI_MEMORY)
+    local mixed, sure = false, 0
+    for _, r in ipairs(kept) do
+        mixed = mixed or r[3] ~= kept[1][3]
+        sure = sure + (r[4] and 1 or 0)
+    end
+    if #kept < self.cfg.ai_recon_threshold or not mixed or sure < 2 then
+        return {}
+    end
+    t.ai = {}
+    return {{"recon:ai-endpoints", 60, false}}
+end
+
 -- One request, as a digest its exact copies share; nil for one that changes
 -- nothing, or whose whole body is not at hand.
 local function race_key(self, method, npath, query, h, body)
@@ -1703,7 +1753,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local allowed = ip.in_nets(addr, self.allowed)
     local exempt = not allowed and util.under(path, cfg.exempt_paths)
     local induced = not cfg.score_induced and util.induced(h)
-    local decoy = self.openapi[npath] and "openapi"
+    local decoy = self.openapi[npath] and "openapi" or self.mcp[npath] and "mcp"
         or self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
     -- A decoy surface answers in enforce mode, only a client the shield is
     -- stopping, and never a request some page made a browser send.
@@ -1731,9 +1781,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             self.tdict:set("unidentified", now, ceil(cfg.half_life) + 60)
             emit(self, "unidentified", addr, 0, labels, method, path, ua, ref, enforce)
         end
-        -- The decoy .git/ is the same for everyone; the fake openapi.json holds
-        -- a token for one client, and this is no one client.
-        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy ~= "openapi" and decoy or ""})
+        -- The decoy .git/ is the same for everyone; the fake openapi.json and
+        -- MCP server hold a token for one client, and this is no one client.
+        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy == "git" and decoy or ""})
     end
     if eref then
         if covered(self, eref, addr, now) then
@@ -1872,6 +1922,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     if raced then
         hits = concat_lists(hits, race_hits(self, t, raced, util.own_page(h) and true or false, arrived, now))
     end
+    if decoy == "mcp" and cfg.ai_recon_threshold > 0 then             -- the site has no such path
+        hits = concat_lists(hits, ai_hits(self, t, npath, now))
+    end
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     if not script then
         push(t.times, now, self.history)
@@ -1897,9 +1950,9 @@ end
 -- header_map; body: the start of the body, read only for honeytokens and
 -- tripwire tokens (reads_body()). Returns a decision: {action, enforced,
 -- stop, score, hits, ref, ip, retry_after, friendly, induced, method, decoy};
--- pass induced and method on to observe(). decoy "git", "openapi" or a decoy
--- surface ("admin", "api", "backup"): answer with decoy_reply(), not the site
--- and not 403/429, and do not call observe().
+-- pass induced and method on to observe(). decoy "git", "openapi", "mcp"
+-- or a decoy surface ("admin", "api", "backup"): answer with decoy_reply(),
+-- not the site and not 403/429, and do not call observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
     local verb = self:observe_method(method, headers)
@@ -1914,7 +1967,9 @@ end
 -- its status to observe(). "git": GET or HEAD of a file in the decoy .git/
 -- gets it (200, application/octet-stream), anything else there 404, and other
 -- methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the
--- client at addr (decision.ip), other methods 405. A decoy surface answers as
+-- client at addr (decision.ip), other methods 405. "mcp": a JSON-RPC call in a
+-- POST gets the decoy MCP server's answer (decoys.mcp_reply), other methods
+-- 405. A decoy surface answers as
 -- decoys.surface_reply says, with credentials made for that client; query,
 -- headers and body (as check() was given them) say whether the request
 -- presents one the shield planted, which signs it in.
@@ -1922,6 +1977,12 @@ function Shield:decoy_reply(method, path, addr, query, headers, body)
     local npath = util.norm_path(py.utf8(path or "/"))
     if self.openapi[npath] then
         return decoys.tripwire_openapi_reply(py.utf8(method or "GET"), self:tripwire_openapi(addr))
+    end
+    if self.mcp[npath] then
+        addr = py.utf8(addr or "")
+        local token = self.tripwire and self:identified(addr)
+            and decoys.tripwire_token(self.tripwire, "mcp", addr, self:now()) or ""
+        return decoys.mcp_reply(py.utf8(method or "GET"), body or "", token, self.cfg.callback_domain)
     end
     local surface = surface_of(self, npath)
     if surface ~= "" then
@@ -2138,6 +2199,9 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
                 t.wordlist = {}
             end
         end
+    end
+    if guess and cfg.ai_recon_threshold > 0 then
+        hits = concat_lists(hits, ai_hits(self, t, npath, now))
     end
     -- The method matrix: many methods tried on one path, most turned down. A
     -- method the app answered there at any point is not.

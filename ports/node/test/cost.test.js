@@ -5,6 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const S = require("../lib/signatures");
+const { rpcCall } = require("../lib/body");
 const { Shield } = require("../lib");
 
 const BUDGET = 0.25;
@@ -113,6 +114,10 @@ test("hostile bodies are read in linear time", () => {
     [js, '"', "\\\\", ""], [js, "", '"b","a",', ""], [multi, "", "\ncontent-disposition ", ""],
     [multi, "", "\nContent-Disposition:" + " ".repeat(99), ""], [js + "; charset =".repeat(5000), "", "{}", ""],
     [js + " ".repeat(60000) + "x", "", "{}", ""], [form + "; charset=utf-16", "", "a&", ""]];
+  for (const atom of ['{"a":', "[", '"a",', '"id":', " ", '"\\', '"method":']) {
+    const body = Buffer.from("{" + atom.repeat(Math.floor(65535 / atom.length)));
+    assert.ok(timed(() => rpcCall(body)) < BUDGET, `rpcCall ${atom}`);
+  }
   for (const [kind, lead, atom, tail] of cases) {
     const body = Buffer.from(lead + atom.repeat(Math.floor((65536 - lead.length - tail.length) / atom.length)) + tail);
     const took = timed(() => s.check("192.0.2.99", "POST", "/", "", { ...BROWSER, "Content-Type": kind }, body));

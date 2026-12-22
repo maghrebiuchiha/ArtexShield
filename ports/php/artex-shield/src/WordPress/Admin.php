@@ -66,8 +66,7 @@ final class Admin
         }
         $out['body_exempt_fields'] = self::lines($in['body_exempt_fields'] ?? '');
         foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'inspect_body', 'encodings', 'races',
-                     'cloud', 'tripwire', 'decoy_surfaces',
-                     'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
+                     'ai_recon', 'cloud', 'tripwire', 'decoy_surfaces', 'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -84,7 +83,8 @@ final class Admin
                      'encoding_ignore_prefixes' => 'Paths that take forms in other charsets',
                      'race_ignore_prefixes' => 'Paths where many identical requests are normal',
                      'cloud_ignore_prefixes' => 'Paths that take AWS requests',
-                     'tripwire_openapi_paths' => 'Fake openapi.json'] as $field => $label) {
+                     'tripwire_openapi_paths' => 'Fake openapi.json',
+                     'tripwire_mcp_paths' => 'Fake MCP server'] as $field => $label) {
             try {
                 $out[$field] = Util::prefixes(self::lines($in[$field] ?? ''), $label);
             } catch (\InvalidArgumentException $e) {
@@ -190,6 +190,8 @@ final class Admin
             . esc_html__('Encoding disguises: a form declared as IBM037, IBM500 or UTF-16, which no browser sends, or the same request from one address in three different encodings within ten minutes, is a hard signal', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[races]" value="1"' . $checked((bool) $s['races']) . '> '
             . esc_html__('Race bursts: one and the same POST, PUT, PATCH or DELETE from one address ten times within a fifth of a second is a hard signal, or a soft one when a page of your site sent it. One burst stops no one by itself. This sees a race, it does not prevent one: the plugin that handles the coupon, stock or balance has to', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[ai_recon]" value="1"' . $checked((bool) $s['ai_recon']) . '> '
+            . esc_html__('AI endpoints: five different chat, RAG and MCP paths your site does not have, of two kinds or more, asked for by one address within ten minutes are a hard signal: an agent looking for AI features to attack', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[cloud]" value="1"' . $checked((bool) $s['cloud']) . '> '
             . esc_html__('Cloud credentials: a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header, or addressed to an S3 endpoint (Host s3.<domain> or <bucket>.s3.<domain>) is a hard signal. The headers CloudFront, SNS and Firehose send never count, nor does your site\'s own address. Leave it off if AWS signs requests to your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
@@ -221,9 +223,10 @@ final class Admin
         $area('race_ignore_prefixes', __('Paths where many identical requests are normal', 'artex-shield'), __('With race bursts on: where programs send the same request many times at once, one per line, such as /graphql. They never count there.', 'artex-shield'));
         $area('archive_paths', __('Archive paths', 'artex-shield'), __('Paths a web archive captured and your site no longer has or links to, one per line (artex-shield archive-tripwire makes one and says how to get it archived). Only someone reading the archive\'s list of your URLs knows them, so a request for one blocks the address at once. Add a path only once the archive lists it and the page is gone.', 'artex-shield'));
         $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
+        $area('tripwire_mcp_paths', __('Fake MCP server', 'artex-shield'), __('With the tripwire on: paths where the shield answers as a small MCP server (tools for AI assistants), one per line, such as /mcp. Fixed JSON: it runs nothing and opens no file, and the one file it shows holds a key of the visitor\'s own. Whoever uses the key is blocked. Leave it empty where your site has a real one.', 'artex-shield'));
         echo '<tr><th scope="row"><label for="artex-callback-domain">' . esc_html__('Callback domain', 'artex-shield') . '</label></th><td>'
             . '<input type="text" class="regular-text code" id="artex-callback-domain" name="' . esc_attr($name) . '[callback_domain]" value="' . esc_attr((string) $s['callback_domain']) . '">'
-            . '<p class="description">' . esc_html__('With the tripwire or the decoy surfaces on: a domain of yours where nothing real lives, such as cb.example.com. The fake openapi.json and the decoy configs then name hosts under it, one per visitor. Point the domain at artex-shield callbacks serve, or log its DNS queries and read them with artex-shield callbacks read, to see who reaches one (see the README). Empty: off.', 'artex-shield') . '</p></td></tr>';
+            . '<p class="description">' . esc_html__('With the tripwire or the decoy surfaces on: a domain of yours where nothing real lives, such as cb.example.com. The fake openapi.json, the fake MCP server\'s file and the decoy configs then name hosts under it, one per visitor. Point the domain at artex-shield callbacks serve, or log its DNS queries and read them with artex-shield callbacks read, to see who reaches one (see the README). Empty: off.', 'artex-shield') . '</p></td></tr>';
         echo '<tr><th scope="row">' . esc_html__('State', 'artex-shield') . '</th><td><select name="' . esc_attr($name) . '[store]">';
         foreach (['auto' => __('Automatic: the object cache if it is persistent, else files', 'artex-shield'),
                      'files' => __('Files', 'artex-shield'), 'cache' => __('The object cache', 'artex-shield')] as $value => $label) {

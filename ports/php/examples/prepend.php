@@ -72,6 +72,10 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // in ARTEX_SHIELD_RACE_IGNORE_PREFIXES.
         'race_threshold' => (int) $env('RACE_THRESHOLD'),
         'race_ignore_prefixes' => $list('RACE_IGNORE_PREFIXES'),             // e.g. /graphql
+        // Sweeps of AI endpoints, off unless ARTEX_SHIELD_AI_RECON_THRESHOLD is set, from 3 to 16 (5 is
+        // reasonable): that many different chat, RAG and MCP paths the site does not have, of two kinds
+        // or more, asked for by one client within ten minutes are a hard signal.
+        'ai_recon_threshold' => (int) $env('AI_RECON_THRESHOLD'),
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard
@@ -107,11 +111,14 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // gets a hidden field of its own in $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'], for
         // your forms to print. Browsers never send it back; the token in it, sent back
         // in any request, blocks the client. ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS (e.g.
-        // /openapi.json) answers a fake API description whose key is such a token; the
-        // web server must hand those paths to PHP (to the front controller) for it.
+        // /openapi.json) answers a fake API description whose key is such a token, and
+        // ARTEX_SHIELD_TRIPWIRE_MCP_PATHS (e.g. /mcp) a fake MCP server, fixed JSON whose
+        // one file holds one; the web server must hand those paths to PHP (to the front
+        // controller) for it.
         if ($on('TRIPWIRE')) {
             $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
             $settings['tripwire_openapi_paths'] = $list('TRIPWIRE_OPENAPI_PATHS');
+            $settings['tripwire_mcp_paths'] = $list('TRIPWIRE_MCP_PATHS');
         }
         // Decoy surfaces, off unless ARTEX_SHIELD_DECOY_SURFACES names them (admin, api,
         // backup): in enforce mode, a client the shield is stopping that asks for /admin,
@@ -125,8 +132,8 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         }
         // Callback names, off unless ARTEX_SHIELD_CALLBACK_DOMAIN names a domain of
         // yours where nothing real lives (cb.example.com), with the tripwire or the
-        // decoy surfaces on: the fake openapi.json and the decoy configs then name hosts
-        // under it, one per client. Point the domain at `artex-shield callbacks serve`,
+        // decoy surfaces on: the fake openapi.json, the fake MCP server's file and the
+        // decoy configs then name hosts under it, one per client. Point the domain at `artex-shield callbacks serve`,
         // or log its DNS queries, to see who reaches one (see the README).
         if (isset($settings['tripwire_secret']) && $env('CALLBACK_DOMAIN') !== '') {
             $settings['callback_domain'] = $env('CALLBACK_DOMAIN');

@@ -139,6 +139,54 @@ function jsonString(text, i) {
   }
 }
 
+const RPC_INT = /-?(?:0|[1-9][0-9]{0,14})(?=[ \t\r\n,}])/y;
+const RPC_TEXT = /^[ !#-[\]-~]{1,64}$/;
+const DEPTH = { "{": 1, "[": 1, "}": -1, "]": -1, ",": 0 };
+
+/** {id, method} of a JSON-RPC request, for the decoy MCP server
+ * (decoys.js, mcpReply); null for anything else. The id is as it goes back in
+ * the answer: a whole number of up to 15 digits, or a string of up to 64
+ * printable ASCII characters without " and \, in its quotes; "" for one that is
+ * none of these, null when there is none (a notification). Only the object's
+ * own members are read, the first of each name. */
+function rpcCall(data) {
+  const text = strip(data.toString("utf8"));
+  if (text[0] !== "{") return null;
+  let id = null;
+  let method = null;
+  const structure = /["{}[\],]/g;
+  structure.lastIndex = 1;
+  for (let depth = 1, m; depth && (m = structure.exec(text)) !== null;) {
+    if (m[0] !== '"') {
+      depth += DEPTH[m[0]];
+      continue;
+    }
+    const [name, end] = jsonString(text, structure.lastIndex);
+    structure.lastIndex = end;
+    if (depth !== 1) continue;
+    let j = end;
+    while (j < text.length && blank(text[j])) j += 1;
+    if (text[j] !== ":") continue;                  // a value
+    j += 1;
+    while (j < text.length && blank(text[j])) j += 1;
+    structure.lastIndex = j;
+    if (name === "method" && method === null) {
+      method = "";
+      if (text[j] === '"') [method, structure.lastIndex] = jsonString(text, j + 1);
+    } else if (name === "id" && id === null) {
+      id = "";
+      RPC_INT.lastIndex = j;
+      const number = RPC_INT.exec(text);
+      if (text[j] === '"') {
+        const [value, after] = jsonString(text, j + 1);
+        structure.lastIndex = after;
+        if (RPC_TEXT.test(value)) id = `"${value}"`;
+      } else if (number) [id] = number;
+    }
+  }
+  return method ? { id, method } : null;
+}
+
 /** Every key and string of a JSON text, each with the key it is under; what is under an exempt key left out. */
 function json(text, exempt) {
   const out = [];
@@ -369,4 +417,4 @@ function spelling(contentType, data) {
   return said.length ? [how, [kind, ...said].join("\x01")] : null;
 }
 
-module.exports = { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, spelling };
+module.exports = { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, rpcCall, spelling };

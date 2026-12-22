@@ -1,7 +1,7 @@
 <?php
 /**
- * Canary paths, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens and the decoy surfaces,
- * derived from a secret exactly as the Python reference does.
+ * Canary paths, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the decoy MCP server
+ * and the decoy surfaces, derived from a secret exactly as the Python reference does.
  */
 declare(strict_types=1);
 
@@ -362,7 +362,7 @@ final class Decoys
     // honeypots/stateful-form, whose agents copy a form's hidden fields into
     // requests of their own. See tripwire_token in the Python reference.
     // The decoy surfaces (below) hand out tokens of the same kind, under places of their own.
-    public const TRIPWIRE_PLACES = ['form', 'openapi', 'admin', 'api', 'backup'];
+    public const TRIPWIRE_PLACES = ['form', 'openapi', 'admin', 'api', 'backup', 'mcp'];
     public const TRIPWIRE_CANDIDATES = 32;         // token-shaped strings read per request, at most
     public const TRIPWIRE_FIELD_NAME = '/\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\z/';
     // The fake openapi.json: plain JSON, every path relative to the site it is
@@ -471,6 +471,41 @@ final class Decoys
         }
         return ['status' => 200, 'headers' => [['Content-Type', 'application/json'], ['Content-Length', (string) strlen($text)],
             ['Cache-Control', 'no-store'], ['X-Content-Type-Options', 'nosniff']], 'body' => $verb === 'GET' ? $text : ''];
+    }
+
+    // ---- the decoy MCP server ----------------------------------------------------
+    // ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+    // MCP server's tools and resources and to read files through it. The decoy
+    // (tripwire_mcp_paths) speaks just enough of that protocol, JSON-RPC in a POST
+    // answered with plain JSON, to be read: every answer is fixed text
+    // (patterns.json's mcp_answers), no tool does anything, and no file is opened,
+    // whatever is asked for. The one file it shows holds the client's own tripwire
+    // token as a service key.
+    /** ['status', 'headers', 'body'] for $method with $body on the decoy MCP server, its key made of $token; '' (no
+     * token to give) answers 404. */
+    public static function mcpReply(string $method, string $body, string $token, string $callbackDomain = ''): array
+    {
+        $verb = strtoupper($method);
+        if ($token === '') {
+            return self::tripwireOpenapiReply($verb === 'HEAD' ? 'HEAD' : 'GET', '');
+        }
+        if ($verb !== 'POST') {
+            return self::notAllowed('POST', $verb);
+        }
+        $rpc = static fn (string $id, string $member): string => '{"jsonrpc":"2.0","id":' . $id . ',' . $member . '}';
+        [$id, $name] = Body::rpcCall($body) ?? ['', ''];
+        if ($id === '') {
+            return self::answer(400, self::JSON, $rpc('null', '"error":{"code":-32600,"message":"Invalid Request"}'), $verb);
+        }
+        if ($id === null) {                             // a notification: taken, and there is nothing to say
+            return ['status' => 202, 'headers' => [['Content-Length', '0'], ['Cache-Control', 'no-store']], 'body' => ''];
+        }
+        $result = Signatures::get()['mcp_answers'][$name] ?? null;
+        if ($result === null) {
+            return self::answer(200, self::JSON, $rpc($id, '"error":{"code":-32601,"message":"Method not found"}'), $verb);
+        }
+        $result = str_replace('@TOKEN@', $token, self::callbacks($result, $callbackDomain));
+        return self::answer(200, self::JSON, $rpc($id, '"result":' . $result), $verb);
     }
 
     // ---- decoy surfaces -----------------------------------------------------------------

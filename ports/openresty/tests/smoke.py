@@ -388,6 +388,38 @@ seen = [e for e in events() if e.get("ip") in ("203.0.113.93", "203.0.113.94")]
 expect("the event says it came from the openapi.json given to another client", [e["hits"] for e in seen] == [
     ["decoy:tripwire-header", "tripwire:openapi", "tripwire:issued-to=203.0.113.93", "surface:api"]], seen)
 
+# ---- the decoy MCP server, and a sweep of AI paths counted by all workers together ---------------------------
+def rpc(body, ip="203.0.113.240"):
+    return fetch("/mcp", ip, {**BROWSER, "Content-Type": "application/json"}, "POST", body)
+
+
+status, headers, body = rpc(b'{"jsonrpc":"2.0","id":"a","method":"initialize"}')
+expect(f"the decoy MCP server answers a call with its id ({status})", status == 200 and json.loads(body)["id"] == "a"
+       and headers.get("content-type") == "application/json" and headers.get("cache-control") == "no-store", body[:200])
+status, headers, body = rpc(b'{"method":"notifications/initialized"}')
+expect(f"takes a notification with an empty 202 ({status})", status == 202 and body == b"", [headers, body])
+status, headers, body = rpc(b"not json")
+expect(f"and refuses what is no call as JSON-RPC does ({status})", status == 400 and b'"code":-32600' in body, body[:200])
+status, headers, _ = fetch("/mcp", "203.0.113.240")
+expect(f"a GET is told to POST ({status})", status == 405 and headers.get("allow") == "POST", headers)
+_, _, body = rpc(b'{"id":1,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}')
+key = re.search(rb"service_key: svc_([0-9a-f]{44})", body)
+status = fetch("/", "203.0.113.241", {**BROWSER, "X-API-Key": "svc_" + (key.group(1).decode() if key else "")})[0]
+expect(f"the key in its file blocks whoever uses it ({status})", key is not None and status == 403, body[:300])
+expect("none of it reached the origin", origin_saw("203.0.113.240") + origin_saw("203.0.113.241") == 0)
+seen = [e["hits"] for e in events() if e.get("ip") in ("203.0.113.240", "203.0.113.241")]
+expect("reading it is no event; using the key names the reader", seen == [
+    ["decoy:tripwire-header", "tripwire:mcp", "tripwire:issued-to=203.0.113.240"]], seen)
+codes = []
+for path in ("/v1/chat/completions", "/api/chat", "/api/mcp", "/rag", "/embeddings"):
+    codes.append(fetch("/missing" + path, "203.0.113.242")[0])
+    settle()
+status = fetch("/", "203.0.113.242")[0]
+seen = [e["hits"] for e in events() if e.get("ip") == "203.0.113.242"]
+expect(f"five missing AI paths of three kinds are a sweep, whichever worker answered ({codes}, then {status})",
+       codes == [404] * 5 and status == 403             # 60, and 40 for five missing paths: enum_404_threshold is 5 here
+       and seen[:1] == [["behavior:path-enumeration", "recon:ai-endpoints"]], seen)
+
 # ---- the decoy surfaces, for a client every worker is stopping -----------------------------------------------
 status = fetch("/admin/", "198.51.100.100")[0]
 expect(f"a visitor the edge is not stopping gets the site's /admin/ ({status})",
