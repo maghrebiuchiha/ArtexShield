@@ -4,7 +4,7 @@ What every implementation (Python, the proxy, Node, PHP, OpenResty) must do with
 
 ## Test vectors
 
-`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`, `test_decoy_surfaces.py`, `test_callbacks.py`, `test_campaigns.py`), recorded as it happened, with a decoy surface's or the fake openapi.json's answer when the test asked for one. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
+`vectors.json` is exported from the Python test suite by `spec/export_vectors.py`: every decision the detection tests make (`test_shield.py`, `test_client_check.py`, `test_honeytokens.py`, `test_git_decoy.py`, `test_tripwire.py`, `test_cloud.py`, `test_decoy_surfaces.py`, `test_callbacks.py`, `test_campaigns.py`, `test_body.py`), recorded as it happened, with a decoy surface's or the fake openapi.json's answer when the test asked for one. Only the tests of Python-specific plumbing are left out (adapters, block file, locking, timing). `tests/test_vectors.py` replays them against the Python shield, `tests/test_proxy.py` sends every request in them through `artex-shield-proxy` over HTTP, `ports/node/test/vectors.test.js` replays them against the Node port, `ports/php/tests/vectors.php` against the PHP port (with its state kept in memory, in files, or in the object cache), `ports/openresty/tests/vectors.lua` against the OpenResty port (with its state in shared dicts), and `ports/openresty/tests/edge.py` sends every request in them through OpenResty over HTTP.
 
 Each of these reads `vectors.json` (and `patterns.json`) from another directory when `ARTEX_SPEC` names one, so a set of cases made elsewhere, such as random ones with the reference's decisions as their expectations, can be run through every port. The HTTP runners skip cases with their own `trusted_proxies`, since they need to be the proxy the shield trusts.
 
@@ -69,7 +69,8 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `param_guess_threshold` / `param_guess_window` | 12 (0: off; 1 and over 64 refused) / 600 s | `opening_probe_window` | 10 s (0: off) |
 | `retry_after` | 120 s | `rate_limit` / `rate_window` | 240 / 60 s |
 | `script_rate_limit` | 960 (0: counted with the rest) | `induced_budget` / `induced_window` | 60 (0: off) / 600 s |
-| `event_budget` | 100 (0: no limit) | | |
+| `event_budget` | 100 (0: no limit) | `inspect_body` | false (see "Body inspection") |
+| `inspect_body_limit` | 16384 bytes (at least 1) | `body_exempt_paths`, `body_exempt_fields` | `[]` (paths, refused as `exempt_paths` entries are; names, refused when blank) |
 | `ignored_throttle_points` | 5 | `cadence_samples` | 30 |
 | `soft_cap` | 0.8 × `throttle_score` | `cadence_min_mean` / `cadence_max_mean` / `cadence_max_cv` | 0.15 s / 2.0 s / 0.35 |
 | `trusted_proxies`, `allow_cidrs` | `[]` (CIDRs) | `tls_header`, `tls_denylist` | none |
@@ -108,7 +109,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Matching an engagement's reference, source CIDR and time window: pass, `friendly`, hit `iff:engagement=<REF>`.
    - Otherwise: hit `artex:unverified-assessment-label` (100), and go on.
 4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`. With `sequence_window` on, a request that is not induced (step 7's test) and whose path counts as a guess goes on in the client's sequence first (its track is made, or touched), as blocked (see "Sequences").
-5. **Read the request's signals** (table below), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
+5. **Read the request's signals** (table below), the body's (see "Body inspection"), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
 6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
    - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site` and with a `Host`, an `Origin` that is `null` (stripped, any case), or an `Origin` or else a `Referer` whose host (after any `@`, lower case) is not `Host` (stripped, lower case). Each of the two is read in that order, and one that will not parse ends it: not induced.
@@ -209,6 +210,8 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `recon:serialized-artifact` (with `artifact_probes`: a pickle, a joblib bundle, or a compiled module under `__pycache__/`) | 60 | hard, from 404s |
 | `payload:sqli` `payload:xss` `payload:traversal` `payload:cmdi` `payload:ssti` `payload:ssrf-metadata` | 50 each | hard, URL only |
 | `payload:jndi` `payload:oob-callback` | 50 each | hard, URL and every header value |
+| `body:sqli` `body:xss` `body:traversal` `body:cmdi` `body:ssti` `body:ssrf-metadata` `body:jndi` `body:oob-callback` (with `inspect_body`: see "Body inspection") | 50 for the first, 0 for the rest | hard |
+| `body:field=<name>` (after them, the field the first was found in) | 0 | hard |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
 | `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
 | `decoy:tripwire-header` `-cookie` `-query` `-path` `-body` (a tripwire token, after any honeytoken hit: see "Tripwire") | `max(100, block_score)` | hard |
@@ -236,6 +239,32 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 
 Payload patterns read the decoded path and each query name and value, URL-decoded up to twice, joined by NUL. They are matched a second time with SQL comments turned into spaces. If a User-Agent signature fires, the soft User-Agent signals are not read.
 
+## Body inspection
+
+Off unless `inspect_body` is on, and never for a path under `body_exempt_paths` (whole segments, as for `exempt_paths`). It looks at the first `inspect_body_limit` bytes of the body. `src/artex_shield/body.py` is the reference; the `Content-Type` header decides how the body is read.
+
+**Header parameters.** The value is cut at its first `;`: before it the *base*, stripped of spaces, tabs, CR and LF and in lower case; after it, parameters. Each is a name (up to the next `=`; anything before an earlier `;` is skipped), stripped and in lower case, then a value: after blanks, in quotes, up to the closing one, where a backslash before `"` or `\` stands for that character and any other backslash for itself, with what follows up to the next `;` ignored; or, not quoted, up to the next `;`, stripped. The first of a repeated name is kept.
+
+**Readings.** Bytes are read as UTF-8 (each maximal invalid subpart U+FFFD). Then, with the `charset` parameter in lower case and only its letters and digits kept, looked up in `body_charsets` of `patterns.json`:
+- `ibm037`, `ibm500`: a second reading, each byte the character at its place in `ebcdic`.
+- Otherwise, when the bytes start with FF FE or FE FF: a second reading of the rest as UTF-16, little or big endian.
+- Otherwise `utf-16`: two more, big endian then little; `utf-16le`, `utf-16be`: one more.
+- Otherwise, when exactly one of the first two bytes is zero: one more, big endian if it is the first.
+
+UTF-16 is read with a lone surrogate, and an odd last byte, as U+FFFD.
+
+**Kind.** Base `multipart/form-data`: multipart. A base containing `json`: JSON, each reading. `application/x-www-form-urlencoded`: a form, each reading. An empty base or `text/plain`: for each reading, stripped of blanks and U+FEFF, JSON when it starts with `{` or `[`, else a form when it holds a `=` and no blank, else nothing. Any other: nothing.
+
+**Entries**, in order, each a field's name and a text. A field is *exempt* when `body_exempt_fields` holds, in any case, its whole name or a part of it between `[`, `]` and `.`.
+- *Form:* split at `&`, empty pairs skipped, each at its first `=`, both sides URL-decoded as the query's are. The name is a text; so is the value, unless the field is exempt.
+- *JSON:* read by its `"`, `{`, `}`, `[`, `]` and `,` alone, so a broken or cut-off text is read as far as it goes. A string runs to its closing quote or the end, with `\b \f \n \r \t`, `\uXXXX` (a surrogate pair is one character, a lone one U+FFFD; not four hex digits: the letter `u`), and any other escaped character as itself. A string directly in an object and followed by `:` is a key: a text of its own field, unless all of the object is exempt. Any other string is a text of the key it is under (for an array's items, the key the array is under; at the top, the empty name), unless that key, or one above it, is exempt.
+- *Multipart:* the boundary's bytes (the header is Latin-1) after `--`, at the start of the body or of a line; an empty one, or none found: nothing. A delimiter followed by `--` ends it. Of each part, the rest of the delimiter's line is dropped, then header lines (ending at LF, trailing CRs dropped, one starting with a blank joined to the one before) up to an empty one; without that, the part is dropped. The value runs to the CR LF or LF before the next delimiter. The first `Content-Disposition` gives the `name` (a text) and, if there is one, the `filename`: then that is a text and the value is not. Otherwise each reading of the value (with the charset of the part's own `Content-Type`) is a text, unless the field is exempt.
+- *Repeated fields:* after a form reading or a multipart body, for each field with more than one value that is not exempt, in order of first appearance, its values (in multipart, the last reading of each) joined with `,`.
+
+Empty texts are dropped. In each other text, line breaks (CR and LF) become spaces, except that when no space or tab comes before the first one, the breaks at that place stay.
+
+**Matching.** Each of the payload and out-of-band patterns, in the order of `payloads` then `oob`, fires when it matches some text, or that text with its own SQL comments turned into spaces, *and* matches all the texts joined with NUL, or all so stripped (a port may look at the joined texts first; almost every body ends there). The labels are the patterns' with `body:` for `payload:`. If any fired, and the field of the first text the first one matched has a name, `body:field=<name>` follows: each character outside `!` to `~` a `.`, then the first 64.
+
 ## Honeytokens
 
 A request carries a honeytoken when one of the configured values is a substring of one of these, looked at in this order; the first place found names the signal:
@@ -243,7 +272,7 @@ A request carries a honeytoken when one of the configured values is a substring 
 1. **Each header value** but `Referer`, in the order the headers came, its first 16384 characters: `cookie` for the `Cookie` header, `header` for any other. For `Authorization` and `Proxy-Authorization` of the form `Basic <base64>` (any case, base64 of 4 to 8192 characters, standard or URL-safe alphabet, padding optional), the decoded credentials too, read as Latin-1: `header`.
 2. **The query string**, its first 65536 characters: `query`.
 3. **The path**, percent-decoded with `//` runs collapsed: `path`.
-4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read at most that much before deciding, and only when honeytokens are set.
+4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read before deciding at most the larger of that, when honeytokens or the tripwire are set, and `inspect_body_limit`, when `inspect_body` is on; nothing when neither is.
 
 Each text is searched as it is and, if different, after undoing up to two layers of URL encoding (`+` as a space). A hit is a hard signal worth `max(100, block_score)`, so it blocks on its own however `block_score` is set. Like any hard signal, on an induced request it refuses the request and blocks no one.
 

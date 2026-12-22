@@ -379,6 +379,26 @@ check('campaigns: off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is set; on, a token fr
     truthy(str_contains((string) @file_get_contents($errors), 'campaign_window must be 0 (off) or positive'), 'and says why');
 });
 
+check('request bodies: off unless ARTEX_SHIELD_INSPECT_BODY is on; on, a payload is stopped, except in an exempt field', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $ask = static function (int $port, string $ip, string $name, string $value): array {
+        $form = ['Content-Type' => 'application/x-www-form-urlencoded'];
+        $multi = ['Content-Type' => 'multipart/form-data; boundary=b'];
+        $part = "--b\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n--b--\r\n";
+        return [http($port, 'POST', '/login', from("$ip.1", BROWSER + $form), http_build_query([$name => $value]))[0],
+            http($port, 'POST', '/login', from("$ip.2", BROWSER + $multi), $part)[0]];
+    };
+    [$port] = server('body-off', $env, true);
+    same([200, 200], $ask($port, '198.51.101', 'id', "1' OR '1'='1"), 'off');
+    [$port, , $errors] = server('body-on', $env + ['INSPECT_BODY' => '1', 'BODY_EXEMPT_FIELDS' => 'content, code',
+        'INSPECT_BODY_LIMIT' => '2000'], true);
+    same([429, 429], $ask($port, '198.51.102', 'id', "1' OR '1'='1"), 'on');
+    same([200, 200], $ask($port, '198.51.103', 'post[code]', "1' OR '1'='1"), 'an exempt field');
+    same([200, 200], $ask($port, '198.51.104', 'id', str_repeat('x', 2000) . "1' OR '1'='1"), 'past the limit');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"body:field=id"'), 'the field is named in the log');
+});
+
 check('archive paths: off unless ARTEX_SHIELD_ARCHIVE_PATHS lists them; listed, a request for one blocks', function () {
     $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     [$port] = server('archive-off', $env, true);

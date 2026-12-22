@@ -68,7 +68,7 @@ function hasBody(headers) {
   return (length !== "" && length !== "0") || headers.has("transfer-encoding");
 }
 
-/** Read the start of the body (up to `limit` bytes) for the honeytoken check
+/** Read the start of the body (up to `limit` bytes) for the shield
  * and leave the stream as it was, so the app and its body parsers read the
  * whole body as sent. Resolves with what was read.
  *
@@ -161,7 +161,7 @@ function artexShield(shield) {
   return function artexShieldMiddleware(req, res, next) {
     const facts = requestFacts(shield, req);
     const { headers, path, query, ip, peer } = facts;
-    const reading = shield.readsBody && hasBody(headers) ? readAhead(req, shield.cfg.honeytokenBodyLimit) : null;
+    const reading = shield.readsBody && hasBody(headers) ? readAhead(req, shield.bodyLimit) : null;
     const decide = (body) => {
       const d = shield.check(ip, req.method, path, query, headers, body);
       if (d.decoy) {                            // a decoy answers, whatever the decision

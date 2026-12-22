@@ -81,6 +81,21 @@ const DEFAULTS = {
   clientCheckPoints: 20,
   honeytokens: [],
   honeytokenBodyLimit: 65536,
+  // Body inspection, off by default: attack payloads in form, multipart and
+  // JSON bodies, matched as those in the URL are, in the first inspectBodyLimit
+  // bytes. The body is read as the app would read it first: IBM037, IBM500 and
+  // UTF-16 decoded, JSON escapes undone, repeated fields joined; the contents
+  // of uploaded files are not looked at. The first kind of payload in a body
+  // scores 50 (body:sqli, body:xss, ...) and any other 0, so one body never
+  // blocks on its own; body:field=<name> says where it was. Where people write
+  // code or HTML on purpose, list the path in bodyExemptPaths or the field in
+  // bodyExemptFields: the whole name, or any part between dots and brackets,
+  // and any key above it in JSON. Every byte is matched on Node's one thread:
+  // keep the limit small.
+  inspectBody: false,
+  inspectBodyLimit: 16384,
+  bodyExemptPaths: [],
+  bodyExemptFields: [],
   // Lure credentials with provenance (makeLures, lureTokens): each planted
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
@@ -282,6 +297,12 @@ function makeConfig(options = {}) {
     }
   }
   if (!(c.honeytokenBodyLimit >= 0)) throw new Error("honeytokenBodyLimit must not be negative");
+  if (!(c.inspectBodyLimit >= 1)) throw new Error("inspectBodyLimit must be at least 1");
+  c.bodyExemptPaths = prefixes(c.bodyExemptPaths, "bodyExemptPaths");
+  c.bodyExemptFields = list(c.bodyExemptFields, "bodyExemptFields");
+  for (const name of c.bodyExemptFields) {
+    if (typeof name !== "string" || !name.trim()) throw new Error("bodyExemptFields: each must be a field's name");
+  }
   c.clientCheckApiPrefixes = prefixes(c.clientCheckApiPrefixes, "clientCheckApiPrefixes");
   prefixes([c.clientCheckPath], "clientCheckPath");
   if (typeof c.clientCheckCookie !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(c.clientCheckCookie)) {

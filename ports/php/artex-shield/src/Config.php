@@ -73,6 +73,17 @@ final class Config
         'client_check_points' => 20.0,
         'honeytokens' => [],
         'honeytoken_body_limit' => 65536,
+        // Body inspection, off by default: attack payloads in form, multipart and JSON bodies, matched as those in the
+        // URL are, in the first inspect_body_limit bytes. The body is read as the app would read it first: IBM037,
+        // IBM500 and UTF-16 decoded, JSON escapes undone, repeated fields joined; the contents of uploaded files are
+        // not looked at. The first kind of payload in a body scores 50 (body:sqli, body:xss, ...) and any other 0, so
+        // one body never blocks on its own; body:field=<name> says where it was. Where people write code or HTML on
+        // purpose, list the path in body_exempt_paths or the field in body_exempt_fields: the whole name, or any part
+        // between dots and brackets, and any key above it in JSON.
+        'inspect_body' => false,
+        'inspect_body_limit' => 16384,
+        'body_exempt_paths' => [],
+        'body_exempt_fields' => [],
         // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
         // each planted value => the place it was planted. They are honeytokens
         // too; a request presenting one also gets `lure:<place>` among its hits.
@@ -190,7 +201,7 @@ final class Config
         'strike_memory', 'git_dumper_window', 'campaign_window', 'induced_window', 'sequence_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
-        'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory', 'induced_budget',
+        'param_guess_threshold', 'honeytoken_body_limit', 'inspect_body_limit', 'max_strike_memory', 'induced_budget',
         'script_rate_limit', 'event_budget', 'sequence_length'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
@@ -327,6 +338,19 @@ final class Config
         }
         if ($c['honeytoken_body_limit'] < 0) {
             throw new \InvalidArgumentException('honeytoken_body_limit must not be negative');
+        }
+        if ($c['inspect_body_limit'] < 1) {
+            throw new \InvalidArgumentException('inspect_body_limit must be at least 1');
+        }
+        $c['body_exempt_paths'] = Util::prefixes($c['body_exempt_paths'], 'body_exempt_paths');
+        if (is_string($c['body_exempt_fields'])) {
+            throw new \InvalidArgumentException('body_exempt_fields must be a list, not one string');
+        }
+        $c['body_exempt_fields'] = array_values((array) $c['body_exempt_fields']);
+        foreach ($c['body_exempt_fields'] as $name) {
+            if (!is_string($name) || trim($name) === '') {
+                throw new \InvalidArgumentException("body_exempt_fields: each must be a field's name");
+            }
         }
         $c['client_check_api_prefixes'] = Util::prefixes($c['client_check_api_prefixes'], 'client_check_api_prefixes');
         Util::prefixes([$c['client_check_path']], 'client_check_path');

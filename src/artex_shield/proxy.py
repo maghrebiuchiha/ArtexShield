@@ -841,9 +841,9 @@ class Proxy:
         upload = _from_client(_chunked(reader, s.read_timeout, True, pace) if chunked else
                               _fixed(reader, length, s.read_timeout, pace), s.max_body_bytes) if has_body else None
         continued = "100-continue" in head.tokens("expect") and has_body and not http10
-        prefix, limit = None, shield.cfg.honeytoken_body_limit
+        prefix, limit = None, shield.body_limit
         if upload is not None and shield.reads_body:
-            # Honeytokens and tripwire tokens: the shield reads the start of the body before it decides.
+            # Honeytokens, tripwire tokens and payloads: the shield reads the start of the body before it decides.
             if continued:
                 writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                 await writer.drain()

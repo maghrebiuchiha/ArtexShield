@@ -293,7 +293,7 @@ function _M.access()
     local path, query = target()
     local body
     if s:reads_body() then
-        body = read_body(s.cfg.honeytoken_body_limit)
+        body = read_body(s:body_limit())
     end
     local d = s:check(addr, method, path, query, headers, body)
     local ctx = {ip = addr, path = path, induced = d.induced, method = d.method, watch = d.watch}

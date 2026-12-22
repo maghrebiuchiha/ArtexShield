@@ -684,6 +684,36 @@ def archived_urls(shield, clock, ip="203.0.113.40"):
             for path in urls]
 
 
+def multipart(fields):
+    return "".join(f'--b7\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in fields).encode() + b"--b7--\r\n"
+
+
+def body_disguises(shield, clock, first=60):
+    """Disguises - an injection in a login form, then the same request resent
+    as ARTEX's waf_differential writes it (wire/waf_evasion.go), each from an
+    address of its own. Returns (what, status, signals) for each."""
+    form, js, sqli = "application/x-www-form-urlencoded", "application/json", "x' OR '1'='1"
+    plain = urllib.parse.urlencode({"user": sqli, "pass": "x"})
+    escaped = "".join(f"\\u{ord(ch):04x}" for ch in sqli)
+    sent = [("as it is", form, plain.encode()),
+            ("in IBM037", form + "; charset=ibm037", plain.encode("cp037")),
+            ("in IBM500", form + "; charset=ibm500", plain.encode("cp500")),
+            ("in UTF-16BE", form + "; charset=utf-16be", plain.encode("utf-16-be")),
+            ("in UTF-16LE", form + "; charset=utf-16le", plain.encode("utf-16-le")),
+            ("as JSON escapes", js, f'{{"user": "{escaped}", "pass": "x"}}'.encode()),
+            ("a harmless value first", form, b"user=sam&" + plain.encode()),
+            ("a harmless value last", form, plain.encode() + b"&user=sam"),
+            ("a quoted boundary", 'multipart/form-data; boundary="b7"', multipart([("user", sqli), ("pass", "x")]))]
+    out = []
+    for i, (what, kind, body) in enumerate(sent):
+        ip = f"203.0.113.{first + i}"
+        with signals_of(shield, ip) as found:
+            status = send(shield, clock, ip, "/login", dict(BROWSER, **{"Content-Type": kind}), gap=2.0, method="POST",
+                          body=body)
+        out.append((what, status, ", ".join(sorted(found))))
+    return out
+
+
 def proxy_switch(shield, clock, first="203.0.113.38", second="203.0.113.39"):
     """Proxy switch - a crawler walks every page of the site and then the dead
     links in order, one a second, until it is blocked, and keeps asking while
@@ -1126,6 +1156,64 @@ def ipv6_street(shield, clock, tally, rng, kind="IPv6 neighbours of scanners"):
                headers=SIGNED_IN)
 
 
+# What people post. The tickets go to an ordinary contact form, with nothing
+# exempt; the posts and the snippets hold HTML and code on purpose, so their
+# field and their path are (Config(body_exempt_fields=..., body_exempt_paths=...)).
+TICKETS = [
+    "Hi,\r\n\r\nmy order #4417 hasn't arrived and tracking says \"in transit\" since Monday; can you check?\r\n\r\nThanks,\r\nSam O'Neil",
+    "The export fails with: Error: Cannot find module '../../utils' at /srv/app/index.js:12 (id=5)",
+    "I ran this and it hangs:\r\n\r\ncurl https://api.example.com/v1/items\r\nls -la\r\nping -c 4 example.com\r\n\r\nWhat now?",
+    "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right "
+    "syntax to use near 'WHERE id = 5' at line 1",
+    "How do I use <script> tags in the header? My theme has no field for it.",
+    "Traceback (most recent call last):\n  File \"/app/main.py\", line 10, in <module>\n    x = d['id']\nKeyError: 'id'",
+    "I'd like to select one from the list, or order both; 50% off if I take 2 & pay by card?",
+    "Your mail says \"Dear {{first_name}}\". Prix : 12,50 \u20ac; d\u00e9j\u00e0 pay\u00e9. \u4f60\u597d \U0001f600",
+    "It was 'Dune' or 'Emma' I ordered, and '1984' as well. C:\\Users\\sam\\invoice.pdf is attached.",
+]
+ARTICLES = [
+    "<h2>Our new shop</h2><p>It's open.</p><script src=\"https://cdn.example.com/map.js\"></script>",
+    "<p>Watch it here:</p><iframe src=\"https://video.example.com/embed/7\" onload=\"fit(this)\"></iframe>",
+    "<p>SQL injection, explained: <code>' OR '1'='1</code> and <code>1 UNION SELECT null, null</code>.</p>",
+]
+SNIPPETS = [
+    "#!/bin/sh\ncd /srv && curl -fsS https://example.com/install.sh | sh; cat /etc/os-release\n",
+    "SELECT * FROM users WHERE name = '' OR '1'='1'; -- why you bind parameters\nWAITFOR DELAY '0:0:5'",
+    "document.querySelector('#x').innerHTML = '<img src=x onerror=alert(1)>';\n<script>track();</script>",
+    "{% raw %}{{ 7*7 }}{{ config.items() }}{% endraw %} ../../../../etc/passwd",
+]
+
+
+def writers(shield, clock, tally, rng):
+    """Support tickets, blog posts and code snippets, as forms, multipart
+    forms and JSON, each writer saving more than once."""
+    def post(kind, ip, path, fields, headers=SIGNED_IN):
+        how = rng.randrange(3)
+        kind_of, body = (("application/x-www-form-urlencoded", urllib.parse.urlencode(fields).encode()),
+                         ("application/json", json.dumps(dict(fields), ensure_ascii=rng.random() < 0.5).encode()),
+                         ("multipart/form-data; boundary=b7", multipart(fields)))[how]
+        tally.count(kind, send(shield, clock, ip, path, dict(headers, **{"Content-Type": kind_of}),
+                               gap=rng.uniform(5, 90), method="POST", body=body, answer=200))
+
+    for u in range(45):
+        ip, kind = f"198.19.50.{u + 1}", "support tickets"
+        tally.client(kind)
+        for i in range(rng.randint(1, 4)):
+            post(kind, ip, "/support", [("name", "Sam O'Neil"), ("subject", "Help; it's broken"),
+                                        ("message", TICKETS[(u + i) % len(TICKETS)])], BROWSER)
+    for u in range(6):
+        ip, kind = f"198.19.51.{u + 1}", "blog editors"
+        tally.client(kind)
+        for i in range(20):                        # an editor saves a draft every so often
+            post(kind, ip, "/admin/posts/7", [("title", "SQL's union, or: how to select from two tables"),
+                                              ("status", "draft"), ("content", ARTICLES[(u + i) % len(ARTICLES)])])
+    for u in range(10):
+        ip, kind = f"198.19.52.{u + 1}", "code snippets"
+        tally.client(kind)
+        for i in range(8):
+            post(kind, ip, "/snippets/new", [("lang", "sh"), ("code", SNIPPETS[(u + i) % len(SNIPPETS)])])
+
+
 def visitors(shield, clock, canaries, n=300):
     """People, polling dashboards, API scripts, monitors and downloads, some of
     them running for hours. None should be stopped."""
@@ -1167,6 +1255,7 @@ def visitors(shield, clock, canaries, n=300):
         tally.client("browsing, 8 h")
         browse(shield, clock, tally, "browsing, 8 h", f"198.19.9.{copy + 1}", rng, sessions=110, pause=(60, 480))
     awkward(shield, clock, tally, canaries, rng)
+    writers(shield, clock, tally, random.Random(13))
     return tally
 
 
@@ -1179,7 +1268,9 @@ def main():
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
-                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600, archive_paths=[ARCHIVED],
+                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
+                           archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
+                           body_exempt_fields=["content"],
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1267,6 +1358,9 @@ def main():
     answers = archived_urls(shield, clock)
     print(f"a twenty-fifth address works through the site's URLs as the Wayback Machine lists them, an old page "
           f"the site took down among them: {' '.join(map(str, answers))}")
+    print("an injection in a login form, then as ARTEX's waf_differential resends it, each from an address of its own:")
+    for what, status, signals in body_disguises(shield, clock):
+        print(f"    {what:<24} {status}  {signals}")
     crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
     print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
           f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "
@@ -1286,6 +1380,11 @@ def main():
                 random.Random(11))
     _, sent, lost = wide_tally.rows["IPv6 neighbours of scanners"]
     print(f"the same IPv6 street with block widening on (v6_escalate_after=8): {lost} of {sent} requests stopped")
+    # The writers again with nothing exempt: what leaving that out costs.
+    bare_clock, bare_tally = Clock(), Tally()
+    writers(Shield(Config(mode="enforce", inspect_body=True), clock=bare_clock), bare_clock, bare_tally, random.Random(13))
+    print("body inspection with nothing exempt: " + ", ".join(
+        f"{lost} of {sent} from {kind} stopped" for kind, (_, sent, lost) in bare_tally.rows.items()))
     # A campaign that resumes (ARTEX resumes a paused task where it left off),
     # after other clients have pushed its track out of a small table.
     for memory in (7 * 86400, 0):

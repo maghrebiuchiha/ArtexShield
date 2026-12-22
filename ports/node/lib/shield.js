@@ -6,6 +6,7 @@ const cc = require("./clientCheck");
 const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
+const { entries, exempts, fieldLabel } = require("./body");
 const { Chain } = require("./chain");
 const { makeConfig, nets } = require("./config");
 const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, surfaceReply,
@@ -196,6 +197,7 @@ class Shield {
     this.cloudHosts = this.cfg.cloudIgnoreHosts;
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
     this.archive = new Set(this.cfg.archivePaths.map(normPath));
+    this.bodyExempt = exempts(this.cfg.bodyExemptFields);
     // Honeytokens in the order they are looked for: lure values first, by code
     // point (UTF-8 byte order), so a request with two names the same place in
     // every port; then the rest as given.
@@ -325,6 +327,7 @@ class Shield {
     }
 
     const seen = this.scan(method, npath, query, h, ua);
+    if (body && body.length && cfg.inspectBody) seen.push(...this.bodyHits(path, h.get("content-type") || "", body));
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
     const [lured, foundWire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
@@ -825,10 +828,17 @@ class Shield {
     return tripwireOpenapi(tripwireToken(this.tripwire, "openapi", clientIp, this.clock()), this.cfg.callbackDomain);
   }
 
-  /** Whether check() looks at the body: for honeytokens and tripwire tokens.
-   * The middleware reads the first honeytokenBodyLimit bytes then. */
+  /** Whether check() looks at the body: for honeytokens, tripwire tokens or
+   * payloads. The middleware reads its first bodyLimit bytes then. */
   get readsBody() {
-    return Boolean(this.cfg.honeytokens.length || this.tripwire) && this.cfg.honeytokenBodyLimit > 0;
+    return this.bodyLimit > 0;
+  }
+
+  /** How much of the start of a body check() looks at. */
+  get bodyLimit() {
+    const cfg = this.cfg;
+    return Math.max(cfg.honeytokens.length || this.tripwire ? cfg.honeytokenBodyLimit : 0,
+      cfg.inspectBody ? cfg.inspectBodyLimit : 0);
   }
 
   // ---- client check (optional) -------------------------------------------------------
@@ -963,6 +973,29 @@ class Shield {
       const fp = (h.get(cfg.tlsHeader.toLowerCase()) || "").toLowerCase();
       if (fp && this.tlsDeny.has(fp)) hits.push(["tls:denylisted-fingerprint", 40, true]);
     }
+    return hits;
+  }
+
+  /** Payloads in the body (inspectBody): 50 for the first kind, 0 for the
+   * rest, then the field the first was found in. */
+  bodyHits(path, contentType, body) {
+    if (under(path, this.cfg.bodyExemptPaths)) return [];
+    const found = entries(contentType, Buffer.from(body).subarray(0, this.cfg.inspectBodyLimit), this.bodyExempt);
+    // Each text as it is and with SQL comments as spaces, one at a time: a "/*" in one field must not hide the
+    // next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
+    const plain = found.map(([, text]) => stripSqlComments(text));
+    const whole = [found.map(([, text]) => text).join("\0")];
+    if (plain.some((text) => text !== null)) whole.push(plain.map((text, i) => (text === null ? found[i][1] : text)).join("\0"));
+    const hits = [];
+    let where = "";
+    for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) {
+      if (!whole.some((text) => rx.test(text))) continue;
+      const at = found.findIndex(([, text], i) => rx.test(text) || (plain[i] !== null && rx.test(plain[i])));
+      if (at < 0) continue;
+      if (!hits.length) where = found[at][0];
+      hits.push([label.replace("payload:", "body:"), hits.length ? 0 : 50, false]);
+    }
+    if (where) hits.push([`body:field=${fieldLabel(where)}`, 0, false]);
     return hits;
   }
 

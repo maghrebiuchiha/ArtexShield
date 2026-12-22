@@ -14,6 +14,7 @@
 -- their working state in a local context, never on the shield: a call can
 -- wait for a lock, and another request in the same worker runs meanwhile.
 
+local body_ = require "resty.artex_shield.body"
 local chain_ = require "resty.artex_shield.chain"
 local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
@@ -121,6 +122,7 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.canary_paths) do
         self.canaries[util.norm_path(tostring(p))] = true
     end
+    self.body_exempt = body_.exempts(cfg.body_exempt_fields)
     self.archive = {}
     for _, p in ipairs(cfg.archive_paths) do
         self.archive[util.norm_path(tostring(p))] = true
@@ -1161,6 +1163,45 @@ local function scan(self, method, npath, query, h, order, ua)
     return hits
 end
 
+-- Payloads in the body (inspect_body): 50 for the first kind, 0 for the rest,
+-- then the field the first was found in; added to hits.
+local function body_hits(self, path, content_type, body, hits)
+    local cfg, sig = self.cfg, self.sig
+    if util.under(path, cfg.body_exempt_paths) then
+        return
+    end
+    local found = body_.entries(content_type, sub(body, 1, cfg.inspect_body_limit), self.body_exempt)
+    -- Each text as it is and with SQL comments as spaces, one at a time: a
+    -- "/*" in one field must not hide the next. All of them joined say quickly
+    -- that there is nothing; what they say there is has to be in one text.
+    local texts, bare, plain, stripped = {}, {}, {}, false
+    for k, e in ipairs(found) do
+        texts[k] = e[2]
+        plain[k] = util.strip_sql_comments(e[2]) or false
+        bare[k] = plain[k] or e[2]
+        stripped = stripped or plain[k] ~= false
+    end
+    local whole, whole_bare = concat(texts, "\0"), stripped and concat(bare, "\0")
+    local first, where = true, ""
+    for _, list in ipairs({sig.payloads, sig.oob}) do
+        for _, r in ipairs(list) do
+            if search(r[1], whole) or (whole_bare and search(r[1], whole_bare)) then
+                for k, text in ipairs(texts) do
+                    if search(r[1], text) or (plain[k] and search(r[1], plain[k])) then
+                        hits[#hits + 1] = {"body:" .. sub(r[2], #"payload:" + 1), first and 50 or 0, false}
+                        where = first and found[k][1] or where
+                        first = false
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if where ~= "" then
+        hits[#hits + 1] = {"body:field=" .. body_.field_label(where), 0, false}
+    end
+end
+
 local function radar(self, t, now, seen, script)
     local cfg = self.cfg
     local hits = {}
@@ -1631,6 +1672,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
+    if cfg.inspect_body and body and body ~= "" then
+        body_hits(self, path, h["content-type"] or "", body, seen)
+    end
     if cfg.cloud_probes then
         for _, hit in ipairs(cloud_hits(self, path, h, order)) do
             seen[#seen + 1] = hit
@@ -1812,10 +1856,17 @@ function Shield:tripwire_openapi(addr)
         self.cfg.callback_domain)
 end
 
--- Whether check() looks at the body: for honeytokens and tripwire tokens.
--- access() reads the first honeytoken_body_limit bytes then.
+-- How much of the start of a body check() looks at: for honeytokens,
+-- tripwire tokens and payloads.
+function Shield:body_limit()
+    local cfg = self.cfg
+    return max((cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and cfg.honeytoken_body_limit or 0,
+        cfg.inspect_body and cfg.inspect_body_limit or 0)
+end
+
+-- Whether check() looks at the body; access() reads its first body_limit() bytes then.
 function Shield:reads_body()
-    return (self.cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and self.cfg.honeytoken_body_limit > 0
+    return self:body_limit() > 0
 end
 
 -- ---- after the site answered ------------------------------------------------------------------

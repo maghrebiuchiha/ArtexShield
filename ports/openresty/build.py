@@ -28,15 +28,16 @@ UNICODE = os.path.join(LIB, "unicode.lua")
 
 def lua_str(s: str) -> str:
     """A Lua 5.1 string literal holding s as UTF-8."""
-    out = []
-    for b in s.encode("utf-8"):
+    out, data = [], s.encode("utf-8")
+    for i, b in enumerate(data):
         c = chr(b)
         if c in '"\\':
             out.append("\\" + c)
         elif 0x20 <= b < 0x7f:
             out.append(c)
         else:
-            out.append("\\%d" % b)
+            # Three digits when a digit follows, or Lua would read it as part of the escape.
+            out.append(("\\%03d" if data[i + 1:i + 2].isdigit() else "\\%d") % b)
     return '"' + "".join(out) + '"'
 
 

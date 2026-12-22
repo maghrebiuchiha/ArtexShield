@@ -362,6 +362,27 @@ class Forwarding(ProxyTest):
         self.assertEqual([d[2] for d in self.decisions], ["/a", "/b", "/c"])
 
 
+class InspectedBodies(ProxyTest):
+    config = {"mode": "enforce", "inspect_body": True, "inspect_body_limit": 300}
+
+    async def test_a_payload_is_stopped_however_the_body_is_chunked(self):
+        """wire/waf_evasion.go's chunked_split and chunked_extensions: a byte
+        or two a chunk, with extensions."""
+        def chunked(body, size, extension):
+            return b"".join(b"%x%s\r\n%s\r\n" % (len(body[i:i + size]), extension, body[i:i + size])
+                            for i in range(0, len(body), size)) + b"0\r\n\r\n"
+        head = b"Content-Type: application/x-www-form-urlencoded\r\nTransfer-Encoding: chunked\r\n"
+        plain = b"id=5&note=" + b"x" * 1000
+        r = await self.fetch(get("/login", head, b"POST") + chunked(plain, 7, b""))
+        self.assertEqual((r.status, r.json()["length"], r.json()["body"]),
+                         (200, len(plain), hashlib.sha256(plain).hexdigest()))
+        for size, extension in ((1, b""), (2, b";x=1")):
+            self.shield.unblock("127.0.0.1")
+            r = await self.fetch(get("/login", head, b"POST") + chunked(b"id=1%27+OR+%271%27=%271", size, extension))
+            self.assertEqual((r.status, self.decisions[-1][4].hits), (429, ["body:sqli", "body:field=id"]))
+        self.assertEqual(len(self.origin.seen), 1)
+
+
 class TrustedPeer(ProxyTest):
     config = {"trusted_proxies": ["127.0.0.0/8"]}
 
@@ -1964,10 +1985,10 @@ class ProxyRunner(Runner):
             return self.fail(where, f"the proxy answered {code} without asking the shield")
         headers_sent = {k.lower(): v for k, v in r.get("headers", {}).items()}
         headers_sent["x-forwarded-for"] = r["ip"]
-        payload, cfg = vector_body(r), self.shield.cfg
+        payload = vector_body(r)
         if payload is not None:
             headers_sent["content-length"] = str(len(payload))
-        read_ahead = payload[:cfg.honeytoken_body_limit] if payload and self.shield.reads_body else None
+        read_ahead = payload[:self.shield.body_limit] if payload and self.shield.reads_body else None
         if self.asked != (r["ip"], r.get("method", "GET"), r["path"], self.h.query, headers_sent, read_ahead):
             self.fail(where, f"the shield was asked about {str(self.asked)[:300]}")
         if expect is not None:

@@ -24,6 +24,8 @@ module.exports = {
   AMZ_HEADER_SKIP: P.amz_header_skip,
   PAYLOADS: P.payloads.map(([src, label]) => [compile(src), label]),
   OOB: P.oob.map(([src, label]) => [compile(src), label]),
+  BODY_CHARSETS: P.body_charsets,
+  EBCDIC: P.ebcdic,
   ODD_METHODS: new Set(P.odd_methods),
   SOFT_METHODS: new Set(P.soft_methods),
   WORDLIST_PATHS: P.wordlist_paths,

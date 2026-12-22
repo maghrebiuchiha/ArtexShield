@@ -18,6 +18,11 @@
 --   ARTEX_SHIELD_ARCHIVE_PATHS      paths a web archive captured and the site no longer has or links to,
 --                                   separated by commas or spaces (artex-shield archive-tripwire makes one
 --                                   and says how): a request for one is a hard signal. Unset: off
+--   ARTEX_SHIELD_INSPECT_BODY       1 to look for attack payloads in form, multipart and JSON bodies: hard
+--   ARTEX_SHIELD_INSPECT_BODY_LIMIT how many bytes of the start of a body (16384)
+--   ARTEX_SHIELD_BODY_EXEMPT_PATHS  where people write code or HTML on purpose, paths separated by commas or
+--                                   spaces
+--   ARTEX_SHIELD_BODY_EXEMPT_FIELDS and fields: the whole name, or any part between dots and brackets
 --   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
 --                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
 --                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
@@ -84,6 +89,9 @@ function _M.from_env()
         artifact_probes = on("ARTEX_SHIELD_ARTIFACT_PROBES"),
         artifact_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES")),
         archive_paths = list(os.getenv("ARTEX_SHIELD_ARCHIVE_PATHS")),
+        inspect_body = on("ARTEX_SHIELD_INSPECT_BODY"),
+        body_exempt_paths = list(os.getenv("ARTEX_SHIELD_BODY_EXEMPT_PATHS")),
+        body_exempt_fields = list(os.getenv("ARTEX_SHIELD_BODY_EXEMPT_FIELDS")),
         cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
         cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),
@@ -96,6 +104,11 @@ function _M.from_env()
     local window = set("ARTEX_SHIELD_GIT_DUMPER_WINDOW")
     if window then
         settings.git_dumper_window = tonumber(window) or error("ARTEX_SHIELD_GIT_DUMPER_WINDOW: seconds, not " .. window, 0)
+    end
+    local body_limit = set("ARTEX_SHIELD_INSPECT_BODY_LIMIT")
+    if body_limit then
+        settings.inspect_body_limit = tonumber(body_limit)
+            or error("ARTEX_SHIELD_INSPECT_BODY_LIMIT: bytes, not " .. body_limit, 0)
     end
     local campaigns = set("ARTEX_SHIELD_CAMPAIGN_WINDOW")
     if campaigns then

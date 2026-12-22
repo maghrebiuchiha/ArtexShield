@@ -277,3 +277,15 @@ OOB = [(re.compile(p, re.I), label) for p, label in [
     (r"(?<=[a-z0-9-])\.(?:oast\.(?:fun|pro|live|site|online|me)|interact\.sh|oastify\.com|burpcollaborator\.net)",
      "payload:oob-callback"),
 ]]
+
+# Charsets a body can be disguised in (Config.inspect_body): what a client may
+# call each, letters and digits only and in lower case, and the two EBCDIC
+# code pages as 256 characters, one a byte. They are the ones ARTEX's
+# waf_differential writes form bodies in (wire/waf_evasion.go).
+BODY_CHARSETS = {
+    **{name: "ibm037" for name in ("ibm037", "cp037", "037", "37", "csibm037", "ebcdiccpus", "ebcdiccpca",
+                                   "ebcdiccpwt", "ebcdiccpnl")},
+    **{name: "ibm500" for name in ("ibm500", "cp500", "500", "csibm500", "ebcdiccpbe", "ebcdiccpch")},
+    **{name: "utf-16" for name in ("utf16", "csutf16", "ucs2", "csunicode", "iso10646ucs2", "unicode")},
+    "utf16le": "utf-16le", "csutf16le": "utf-16le", "utf16be": "utf-16be", "csutf16be": "utf-16be"}
+EBCDIC = {name: bytes(range(256)).decode(codec) for name, codec in (("ibm037", "cp037"), ("ibm500", "cp500"))}

@@ -85,6 +85,20 @@ local DEFAULTS = {
     client_check_points = 20,
     honeytokens = list(),
     honeytoken_body_limit = 65536,
+    -- Body inspection, off by default: attack payloads in form, multipart and
+    -- JSON bodies, matched as those in the URL are, in the first
+    -- inspect_body_limit bytes. The body is read as the app would read it
+    -- first: IBM037, IBM500 and UTF-16 decoded, JSON escapes undone, repeated
+    -- fields joined; the contents of uploaded files are not looked at. The
+    -- first kind of payload in a body scores 50 (body:sqli, body:xss, ...) and
+    -- any other 0, so one body never blocks on its own; body:field=<name> says
+    -- where it was. Where people write code or HTML on purpose, list the path
+    -- in body_exempt_paths or the field in body_exempt_fields: the whole name,
+    -- or any part between dots and brackets, and any key above it in JSON.
+    inspect_body = false,
+    inspect_body_limit = 16384,
+    body_exempt_paths = list(),
+    body_exempt_fields = list(),
     -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
@@ -196,7 +210,7 @@ local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max
     "strike_memory", "git_dumper_window", "campaign_window", "induced_window", "sequence_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
     "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
-    "honeytoken_body_limit", "max_strike_memory", "induced_budget", "script_rate_limit", "event_budget",
+    "honeytoken_body_limit", "inspect_body_limit", "max_strike_memory", "induced_budget", "script_rate_limit", "event_budget",
     "sequence_length"}
 local LEAST = {rate_limit = 1, cadence_samples = 2, enum_404_threshold = 1, max_tracks = 1, max_blocks = 1,
     max_strike_memory = 1,
@@ -469,6 +483,16 @@ function _M.make(options)
     c.honeytokens = unique
     if c.honeytoken_body_limit < 0 then
         fail("honeytoken_body_limit must not be negative")
+    end
+    if c.inspect_body_limit < 1 then
+        fail("inspect_body_limit must be at least 1")
+    end
+    c.body_exempt_paths = prefixes(c.body_exempt_paths, "body_exempt_paths")
+    check_list(c, "body_exempt_fields")
+    for _, name in ipairs(c.body_exempt_fields) do
+        if type(name) ~= "string" or not find(name, "%S") then
+            fail("body_exempt_fields: each must be a field's name")
+        end
     end
     c.client_check_api_prefixes = prefixes(c.client_check_api_prefixes, "client_check_api_prefixes")
     prefixes({c.client_check_path}, "client_check_path")

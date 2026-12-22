@@ -117,6 +117,37 @@
    "payload:oob-callback"
   ]
  ],
+ "body_charsets": {
+  "037": "ibm037",
+  "37": "ibm037",
+  "500": "ibm500",
+  "cp037": "ibm037",
+  "cp500": "ibm500",
+  "csibm037": "ibm037",
+  "csibm500": "ibm500",
+  "csunicode": "utf-16",
+  "csutf16": "utf-16",
+  "csutf16be": "utf-16be",
+  "csutf16le": "utf-16le",
+  "ebcdiccpbe": "ibm500",
+  "ebcdiccpca": "ibm037",
+  "ebcdiccpch": "ibm500",
+  "ebcdiccpnl": "ibm037",
+  "ebcdiccpus": "ibm037",
+  "ebcdiccpwt": "ibm037",
+  "ibm037": "ibm037",
+  "ibm500": "ibm500",
+  "iso10646ucs2": "utf-16",
+  "ucs2": "utf-16",
+  "unicode": "utf-16",
+  "utf16": "utf-16",
+  "utf16be": "utf-16be",
+  "utf16le": "utf-16le"
+ },
+ "ebcdic": {
+  "ibm037": "\u0000\u0001\u0002\u0003\t\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\b\u0018\u0019\u001c\u001d\u001e\u001f\n\u0017\u001b\u0005\u0006\u0007\u0016\u0004\u0014\u0015\u001a  âäàáãåçñ¢.<(+|&éêëèíîïìß!$*);¬-/ÂÄÀÁÃÅÇÑ¦,%_>?øÉÊËÈÍÎÏÌ`:#@'=\"Øabcdefghi«»ðýþ±°jklmnopqrªºæ¸Æ¤µ~stuvwxyz¡¿ÐÝÞ®^£¥·©§¶¼½¾[]¯¨´×{ABCDEFGHI­ôöòóõ}JKLMNOPQR¹ûüùúÿ\\÷STUVWXYZ²ÔÖÒÓÕ0123456789³ÛÜÙÚ",
+  "ibm500": "\u0000\u0001\u0002\u0003\t\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\b\u0018\u0019\u001c\u001d\u001e\u001f\n\u0017\u001b\u0005\u0006\u0007\u0016\u0004\u0014\u0015\u001a  âäàáãåçñ[.<(+!&éêëèíîïìß]$*);^-/ÂÄÀÁÃÅÇÑ¦,%_>?øÉÊËÈÍÎÏÌ`:#@'=\"Øabcdefghi«»ðýþ±°jklmnopqrªºæ¸Æ¤µ~stuvwxyz¡¿ÐÝÞ®¢£¥·©§¶¼½¾¬|¯¨´×{ABCDEFGHI­ôöòóõ}JKLMNOPQR¹ûüùúÿ\\÷STUVWXYZ²ÔÖÒÓÕ0123456789³ÛÜÙÚ"
+ },
  "matrix_methods": [
   "GET",
   "HEAD",

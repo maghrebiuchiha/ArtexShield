@@ -52,6 +52,14 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // web archive captured and the site no longer has or links to (artex-shield
         // archive-tripwire makes one and says how): a request for one is a hard signal.
         'archive_paths' => $list('ARCHIVE_PATHS'),
+        // Body inspection, off unless ARTEX_SHIELD_INSPECT_BODY is on: attack payloads in form,
+        // multipart and JSON bodies, in their first ARTEX_SHIELD_INSPECT_BODY_LIMIT bytes (16384).
+        // Where people write code or HTML on purpose, list the paths in
+        // ARTEX_SHIELD_BODY_EXEMPT_PATHS or the fields in ARTEX_SHIELD_BODY_EXEMPT_FIELDS.
+        'inspect_body' => $on('INSPECT_BODY'),
+        'inspect_body_limit' => $env('INSPECT_BODY_LIMIT') === '' ? 16384 : (int) $env('INSPECT_BODY_LIMIT'),
+        'body_exempt_paths' => $list('BODY_EXEMPT_PATHS'),         // e.g. /editor
+        'body_exempt_fields' => $list('BODY_EXEMPT_FIELDS'),       // e.g. content
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard

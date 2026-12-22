@@ -41,6 +41,11 @@ final class Signatures
         }
         $c['amz_header_prefix'] = $p['amz_header_prefix'];         // header names, and AWS's own that never count
         $c['amz_header_skip'] = $p['amz_header_skip'];
+        $c['body_charsets'] = $p['body_charsets'];                  // what a client may call each -> the charset
+        foreach ($p['ebcdic'] as $name => $table) {                 // byte -> character, for strtr
+            $chars = preg_split('//u', $table, -1, PREG_SPLIT_NO_EMPTY);
+            $c['ebcdic'][$name] = array_combine(array_map('chr', range(0, 255)), $chars);
+        }
         $c['odd_methods'] = array_flip($p['odd_methods']);
         $c['soft_methods'] = array_flip($p['soft_methods']);
         $c['wordlist_paths'] = array_flip($p['wordlist_paths']);     // path -> place

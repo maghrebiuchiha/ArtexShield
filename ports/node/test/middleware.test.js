@@ -157,6 +157,19 @@ test("honeytokens: a planted key in a body is blocked before the app", async () 
   await s.close();
 });
 
+test("request bodies: a payload is stopped before the app, and the app still reads an ordinary body whole", async () => {
+  const s = await site({ mode: "enforce", inspectBody: true, inspectBodyLimit: 200 });
+  const post = (body, type) => request(s.port, { method: "POST", path: "/api/report", body,
+    headers: { ...BROWSER, "Content-Type": type, "Transfer-Encoding": "chunked" } });
+  const plain = `id=5&note=${"x".repeat(3000)}`;
+  assert.strictEqual((await post([plain.slice(0, 50), plain.slice(50)], "application/x-www-form-urlencoded")).status, 200);
+  assert.strictEqual(s.reached.length, 1);
+  const bad = JSON.stringify({ id: "1' OR '1'='1" }).replaceAll("'", "\\u0027");
+  assert.strictEqual((await post([bad.slice(0, 9), bad.slice(9)], "application/json")).status, 429);
+  assert.strictEqual(s.reached.length, 1);
+  await s.close();
+});
+
 test("honeytokens: in a chunked form, and in a header", async () => {
   const s = await site({ mode: "enforce", honeytokens: TOKENS });
   const form = `log=admin-legacy&pwd=${encodeURIComponent(TOKENS.passwords[1])}`;

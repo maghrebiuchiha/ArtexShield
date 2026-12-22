@@ -327,6 +327,29 @@ check('a planted key in a chunked JSON body, and in a multipart form, is blocked
     same(403, http('POST', '/echo', BROWSER + ['Content-Type' => 'multipart/form-data; boundary=b'], $form)[0]);
 });
 
+check('request bodies: off unless turned on; on, a payload is stopped in a form, JSON and multipart, but not in the editor', function () {
+    $sqli = "1' OR '1'='1";
+    $code = "<script>track();</script>";
+    $multi = static fn (string $name, string $value): array => [['Content-Type' => 'multipart/form-data; boundary="b"'],
+        "--b\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n--b--\r\n"];
+    $form = ['Content-Type' => 'application/x-www-form-urlencoded'];
+    $json = ['Content-Type' => 'application/json'];
+    $ask = static fn (array $kind, string $body): int => http('POST', '/echo', BROWSER + $kind, $body)[0];
+    site(['mode' => 'enforce']);
+    same(200, $ask($form, http_build_query(['id' => $sqli])), 'off');
+    foreach ([[$form, http_build_query(['id' => $sqli])], [$json, json_encode(['a' => [['id' => $sqli]]])], $multi('meta[id]', $sqli),
+                 [['Content-Type' => 'application/x-www-form-urlencoded; charset=utf-16le'],
+                     implode("\0", str_split(http_build_query(['id' => $sqli]))) . "\0"]] as [$kind, $body]) {
+        site(['mode' => 'enforce', 'inspect_body' => true]);
+        same(429, $ask($kind, $body), $body);
+    }
+    site(['mode' => 'enforce', 'inspect_body' => true]);
+    same(200, $ask($form, http_build_query(['post_title' => "It's here", 'content' => $code])), 'the editor');
+    same(200, $ask(...$multi('content', $code)));
+    same(200, $ask($json, json_encode(['content' => ['raw' => $code]])));
+    same(429, $ask($form, http_build_query(['author' => $code])), 'any other field');
+});
+
 check('the site still reads every body whole', function () {
     site(['mode' => 'enforce']);
     foreach ([1, 70000, 300000] as $size) {
@@ -480,7 +503,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
-        'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/"]);
+        'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/",
+        'inspect_body' => '1', 'body_exempt_fields' => "content\n my_code # ours", 'body_exempt_paths' => "/editor/"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -492,6 +516,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);
     same(['/legacy/admin-0123456789/login', '/old/staff/'], $out['archive_paths']);     // kept as given
+    same([true, ['content', 'my_code'], ['/editor']], [$out['inspect_body'], $out['body_exempt_fields'], $out['body_exempt_paths']]);
     same([true, false, false, false, false, false, true, true, true, true, true, true], [$out['decoys'],
         $out['honeytokens'], $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'],
         $out['tripwire'], $out['cloud'], $out['decoy_surfaces'], $out['campaigns'], $out['sequences'],

@@ -23,7 +23,7 @@ final class Guard
         $request = Request::fromGlobals($server ?? $_SERVER);
         $ip = $shield->clientIp($request->peer, $request->headers['x-forwarded-for'] ?? null);
         $body = $shield->readsBody() && $request->hasBody()
-            ? $request->body($shield->cfg['honeytoken_body_limit'], $post ?? $_POST) : null;
+            ? $request->body($shield->bodyLimit(), $post ?? $_POST) : null;
         $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers, $body);
         if ($d->decoy !== '') {                 // a decoy answers, whatever the decision; it is not observed
             self::answer($shield->decoyReply($request->method, $request->path, $ip, $request->query, $request->headers,

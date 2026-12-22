@@ -125,4 +125,22 @@ check('oversized requests are checked quickly', function () {
     }
 });
 
+check('hostile bodies are read in linear time', function () {
+    $s = new Shield(['inspect_body' => true, 'inspect_body_limit' => 65536, 'on_event' => static function (): void {
+    }]);
+    [$form, $js, $multi] = ['application/x-www-form-urlencoded', 'application/json', 'multipart/form-data; boundary=B'];
+    $every = "x=1'+or+'1'%3d'1&y=<script>a()</script>&z=../../../etc&w=;cat+/x&v={{7*7}}&u=\${jndi:a}";
+    $cases = [[$form, '', 'a&', ''], [$form, '', '%27&', ''], [$form, '', 'a=1&', $every], [$form, 'm=', "' or ", ''],
+        [$js, '', '{"a":', ''], [$js, '', '[', ''], [$js, '', '"a",', ''], [$js, '"', '\\u0027', ''], [$js, '"', '\\', ''],
+        [$multi, "--B\nA: b", "\n c", "\n\n1"], [$multi, '', "\n--B\n\n", ''],
+        [$multi, '', "\n--B\nContent-Disposition: form-data; name=a\n\n1", ''],
+        [$js . str_repeat(';', 60000) . 'a=b', '', '{}', ''], [$js . ';a="' . str_repeat('\\', 60000), '', '{}', ''],
+        [$js . str_repeat(' ', 60000) . 'x', '', '{}', ''], ["$form; charset=utf-16", '', 'a&', '']];
+    foreach ($cases as [$kind, $lead, $atom, $tail]) {
+        $body = $lead . str_repeat($atom, intdiv(65536 - strlen($lead . $tail), strlen($atom))) . $tail;
+        $took = timed(fn () => $s->check('192.0.2.99', 'POST', '/', '', BROWSER + ['Content-Type' => $kind], $body));
+        truthy($took < 2 * BUDGET, sprintf('%s %s: %.2f s', substr($kind, 0, 60), json_encode($lead . $atom), $took));
+    }
+});
+
 exit(report());

@@ -101,7 +101,7 @@ class _Replay:
 
 
 def _wsgi_body(environ, limit: int) -> bytes:
-    """Read the start of the request body for the honeytoken check and leave
+    """Read the start of the request body for the shield and leave
     the whole body in place for the app. Never reads a body of unknown length
     from a server that does not mark its end: that read could block."""
     stream = environ.get("wsgi.input")
@@ -133,8 +133,10 @@ class ShieldWSGI:
         s = self.shield
         ip = s.client_ip(environ.get("REMOTE_ADDR", ""), environ.get("HTTP_X_FORWARDED_FOR"))
         headers = {k[5:].replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")}
+        if environ.get("CONTENT_TYPE"):             # WSGI keeps this one apart from the rest
+            headers["CONTENT-TYPE"] = environ["CONTENT_TYPE"]
         path = environ.get("PATH_INFO", "/")
-        body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.reads_body else None
+        body = _wsgi_body(environ, s.body_limit) if s.reads_body else None
         method, query = environ.get("REQUEST_METHOD", "GET"), environ.get("QUERY_STRING", "")
         d = s.check(ip, method, path, query, headers, body)
         if d.decoy:                                 # a decoy answers, whatever the decision
@@ -168,7 +170,7 @@ class ShieldWSGI:
 
 
 async def _asgi_body(receive, limit: int):
-    """Read the start of the request body for the honeytoken check; return it
+    """Read the start of the request body for the shield; return it
     and a receive that hands the app every message again, then the rest."""
     held, size = [], 0
     while size < limit:
@@ -209,7 +211,7 @@ class ShieldASGI:
         body = None
         if kind == "http" and s.reads_body and (
                 headers.get("content-length", "0").strip() not in ("", "0") or "transfer-encoding" in headers):
-            body, receive = await _asgi_body(receive, s.cfg.honeytoken_body_limit)
+            body, receive = await _asgi_body(receive, s.body_limit)
         method, query = scope.get("method", "GET"), (scope.get("query_string") or b"").decode("latin-1")
         d = s.check(ip, method, path, query, headers, body)
         if kind == "websocket":

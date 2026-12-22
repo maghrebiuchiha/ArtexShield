@@ -40,6 +40,7 @@ final class Shield
     private array $allowed;
     private array $canaries = [];
     private array $archive = [];             // archive_paths (normalised paths)
+    private \Closure $bodyExempt;            // whether a field is one of body_exempt_fields
     private array $builds = [];              // decoy debug builds (normalised paths)
     private array $tokens = [];              // honeytokens in the order they are looked for
     private bool $gitOn;                     // the decoy .git/ is on (git_decoy_secret),
@@ -81,6 +82,7 @@ final class Shield
         foreach ($this->cfg['archive_paths'] as $p) {
             $this->archive[Util::normPath((string) $p)] = true;
         }
+        $this->bodyExempt = Body::exempts($this->cfg['body_exempt_fields']);
         foreach ($this->cfg['debug_build_paths'] as $p) {
             $this->builds[Util::normPath((string) $p)] = true;
         }
@@ -284,6 +286,9 @@ final class Shield
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
+        if ($cfg['inspect_body'] && $body !== null && $body !== '') {
+            array_push($seen, ...$this->bodyHits($path, $h['content-type'] ?? '', $body));
+        }
         if ($cfg['cloud_probes']) {
             array_push($seen, ...$this->cloudHits($path, $h));
         }
@@ -1072,11 +1077,18 @@ final class Shield
             $this->cfg['callback_domain']);
     }
 
-    /** Whether check() looks at the body: for honeytokens and tripwire tokens. Guard reads the first
-     * honeytoken_body_limit bytes then. */
+    /** Whether check() looks at the body: for honeytokens, tripwire tokens or payloads. Guard reads its first
+     * bodyLimit() bytes then. */
     public function readsBody(): bool
     {
-        return ($this->cfg['honeytokens'] || $this->tripwire !== null) && $this->cfg['honeytoken_body_limit'] > 0;
+        return $this->bodyLimit() > 0;
+    }
+
+    /** How much of the start of a body check() looks at. */
+    public function bodyLimit(): int
+    {
+        return max($this->cfg['honeytokens'] || $this->tripwire !== null ? $this->cfg['honeytoken_body_limit'] : 0,
+            $this->cfg['inspect_body'] ? $this->cfg['inspect_body_limit'] : 0);
     }
 
     // ---- client check (optional) ---------------------------------------------------------
@@ -1246,6 +1258,42 @@ final class Shield
             if ($fp !== '' && isset($this->tlsDeny[$fp])) {
                 $hits[] = ['tls:denylisted-fingerprint', 40.0, true];
             }
+        }
+        return $hits;
+    }
+
+    /** Payloads in the body (inspect_body): 50 for the first kind, 0 for the rest, then the field the first was in. */
+    private function bodyHits(string $path, string $contentType, string $body): array
+    {
+        if (Util::under($path, $this->cfg['body_exempt_paths'])) {
+            return [];
+        }
+        $found = Body::entries($contentType, substr($body, 0, $this->cfg['inspect_body_limit']), $this->bodyExempt);
+        // Each text as it is and with SQL comments as spaces, one at a time: a "/*" in one field must not hide the
+        // next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
+        $texts = array_column($found, 1);
+        $plain = array_map([Util::class, 'stripSqlComments'], $texts);
+        $whole = [implode("\0", $texts)];
+        if (array_filter($plain, 'is_string')) {
+            $whole[] = implode("\0", array_map(static fn (?string $p, string $t): string => $p ?? $t, $plain, $texts));
+        }
+        $sig = Signatures::get();
+        $hits = [];
+        $where = '';
+        foreach (array_merge($sig['payloads'], $sig['oob']) as [$rx, $label]) {
+            if (!Signatures::search($rx, $whole[0]) && !(isset($whole[1]) && Signatures::search($rx, $whole[1]))) {
+                continue;
+            }
+            foreach ($texts as $i => $text) {
+                if (Signatures::search($rx, $text) || ($plain[$i] !== null && Signatures::search($rx, $plain[$i]))) {
+                    $where = $hits ? $where : $found[$i][0];
+                    $hits[] = [str_replace('payload:', 'body:', $label), $hits ? 0.0 : 50.0, false];
+                    break;
+                }
+            }
+        }
+        if ($where !== '') {
+            $hits[] = ['body:field=' . Body::fieldLabel($where), 0.0, false];
         }
         return $hits;
     }

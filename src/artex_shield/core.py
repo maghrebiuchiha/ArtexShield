@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
+from .body import entries, exempts, field_label
 from .chain import Chain
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
                      callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
@@ -120,6 +121,23 @@ class Config:
     # Only someone reading the archive's list of your URLs knows them, so a
     # request for one is a hard signal (decoy:archive-url, 100).
     archive_paths: List[str] = field(default_factory=list)
+    # Body inspection, off by default: attack payloads in form, multipart and
+    # JSON bodies, matched as those in the URL are, in the first
+    # inspect_body_limit bytes. The body is read as the app would read it
+    # first (see body.py): IBM037, IBM500 and UTF-16 decoded, JSON escapes
+    # undone, repeated fields joined; the contents of uploaded files are not
+    # looked at. The first kind of payload in a body scores 50 (body:sqli,
+    # body:xss, ...) and any other 0, so one body never blocks on its own.
+    # body:field=<name> says where it was. Where people write code or HTML
+    # on purpose (an editor, a snippet, a developer's ticket), list the path
+    # in body_exempt_paths or the field in body_exempt_fields: the whole name,
+    # or any part between dots and brackets, and any key above it in JSON.
+    # Every byte is matched, at up to 1.5 ms a KB: a larger limit lets one
+    # client's bodies take more of everyone's time.
+    inspect_body: bool = False
+    inspect_body_limit: int = 16384
+    body_exempt_paths: List[str] = field(default_factory=list)
+    body_exempt_fields: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -412,6 +430,14 @@ class Config:
         if isinstance(self.archive_paths, str):
             raise ValueError("archive_paths must be a list, not one string")
         _prefixes(self.archive_paths, "archive_paths")
+        _prefixes(self.body_exempt_paths, "body_exempt_paths")
+        if isinstance(self.body_exempt_fields, str):
+            raise ValueError("body_exempt_fields must be a list, not one string")
+        for name in self.body_exempt_fields:
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("body_exempt_fields: each must be a field's name")
+        if self.inspect_body_limit < 1:
+            raise ValueError("inspect_body_limit must be at least 1")
         if isinstance(self.lure_tokens, (str, bytes)) or not isinstance(self.lure_tokens, Mapping):
             raise ValueError("lure_tokens must map each planted value to its place (lure_tokens(make_lures(...)))")
         self.lure_tokens = {str(token): str(place) for token, place in self.lure_tokens.items()}
@@ -618,6 +644,8 @@ class Shield:
         self._canaries = {_norm_path(p) for p in self.cfg.canary_paths}
         self._builds = {_norm_path(p) for p in self.cfg.debug_build_paths}
         self._archive = {_norm_path(p) for p in self.cfg.archive_paths}
+        self._body_skip = _prefixes(self.cfg.body_exempt_paths, "body_exempt_paths")
+        self._body_exempt = exempts(self.cfg.body_exempt_fields)
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
@@ -715,8 +743,8 @@ class Shield:
     def check(self, ip: str, method: str, path: str, query: str = "",
               headers: Optional[Dict[str, str]] = None, body: Optional[bytes] = None) -> Decision:
         """Decide on one request before the app sees it. `body` is only looked
-        at for honeytokens: pass its first Config.honeytoken_body_limit bytes
-        (the adapters do)."""
+        at for honeytokens and, with Config.inspect_body, for payloads: pass
+        its first Shield.body_limit bytes (the adapters do)."""
         h = {k.lower(): v for k, v in (headers or {}).items()}
         verb = method.upper()
         # A CORS preflight is the browser asking, not the client trying a method.
@@ -805,6 +833,8 @@ class Shield:
         # Reading the request needs no shared state, so it is done without the
         # lock: a large request must not make every other one wait.
         seen = self._scan(method, npath, query, h, ua)
+        if body and cfg.inspect_body:
+            seen += self._body_hits(path, h.get("content-type", ""), body)
         if cfg.cloud_probes:
             seen += self._cloud_hits(path, h)
         lured, wire = self._lure_hits(npath, query, h, body, key)
@@ -1374,9 +1404,16 @@ class Shield:
 
     @property
     def reads_body(self) -> bool:
-        """Whether check() looks at the body: for honeytokens and tripwire
-        tokens. The adapters read the first honeytoken_body_limit bytes then."""
-        return bool(self.cfg.honeytokens or self._tripwire) and self.cfg.honeytoken_body_limit > 0
+        """Whether check() looks at the body: for honeytokens, tripwire tokens
+        or payloads. The adapters read its first body_limit bytes then."""
+        return self.body_limit > 0
+
+    @property
+    def body_limit(self) -> int:
+        """How much of the start of a body check() looks at."""
+        cfg = self.cfg
+        return max(cfg.honeytoken_body_limit if cfg.honeytokens or self._tripwire else 0,
+                   cfg.inspect_body_limit if cfg.inspect_body else 0)
 
     # ---- client check (optional) --------------------------------------------
     def client_check_reply(self, ip: str, query: str, headers: Optional[Dict[str, str]] = None,
@@ -1496,6 +1533,34 @@ class Shield:
             fp = h.get(cfg.tls_header.lower(), "").lower()
             if fp and fp in self._tls_deny:
                 hits.append(("tls:denylisted-fingerprint", 40.0, True))
+        return hits
+
+    def _body_hits(self, path: str, content_type: str, body: bytes) -> List[_Hit]:
+        """Payloads in the body (Config.inspect_body): 50 for the first kind,
+        0 for the rest, then the field the first was found in. Called without
+        the lock."""
+        if _under(path, self._body_skip):
+            return []
+        found = entries(content_type, body[:self.cfg.inspect_body_limit], self._body_exempt)
+        if not found:
+            return []
+
+        # Each text as it is and with SQL comments as spaces, one text at a time: a `/*` in one field must not
+        # hide the next. All of them joined say quickly that there is nothing; what they say there is has to be
+        # in one text to count.
+        plain = [_strip_sql_comments(text) for _, text in found]
+        whole = {"\x00".join(text for _, text in found), "\x00".join(plain)}
+        hits: List[_Hit] = []
+        where = ""
+        for rx, label in PAYLOADS + OOB:
+            if not any(rx.search(text) for text in whole):
+                continue
+            name = next((name for (name, text), bare in zip(found, plain) if rx.search(text) or rx.search(bare)), None)
+            if name is not None:
+                where = where if hits else name
+                hits.append((label.replace("payload:", "body:", 1), 0.0 if hits else 50.0, False))
+        if where:
+            hits.append((f"body:field={field_label(where)}", 0.0, False))
         return hits
 
     def _radar(self, t: _Track, now: float, seen: List[_Hit], script: bool = False) -> List[_Hit]:

@@ -52,6 +52,10 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 #                                   # many seconds links them, and every address linked is blocked; needs tripwire_secret
 # archive_paths = ["/legacy/admin-f9547be237/login"]   # pages a web archive captured and the site took down;
 #                                   # a request for one blocks (`artex-shield archive-tripwire` makes one)
+# inspect_body = true               # attack payloads in form, multipart and JSON bodies: hard
+# inspect_body_limit = 16384        # how much of the start of each; every byte takes time from every other visitor
+# body_exempt_paths = ["/editor"]   # where people write code or HTML on purpose
+# body_exempt_fields = ["content"]  # and in which fields: the whole name, or any part between dots and brackets
 # sequence_window = 3600            # an address told sequence_length (6) missing paths in a row, in the order one
 # sequence_length = 6               # blocked within this many seconds asked for them, is blocked and linked to it
 # event_chain = true               # each event line carries the hash of the one before it: `artex-shield verify-log`

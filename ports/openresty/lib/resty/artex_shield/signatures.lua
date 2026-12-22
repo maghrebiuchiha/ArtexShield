@@ -264,6 +264,16 @@ function _M.get()
     end
     c.amz_header_prefix = p.amz_header_prefix       -- header names, and AWS's own that never count
     c.amz_header_skip = p.amz_header_skip
+    c.body_charsets = p.body_charsets               -- what a client may call each -> the charset
+    c.ebcdic = {}                                   -- code page -> {byte -> character}, for gsub
+    for name, chars in pairs(p.ebcdic) do
+        local map, b = {}, 0
+        for ch in chars:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            map[string.char(b)] = ch
+            b = b + 1
+        end
+        c.ebcdic[name] = map
+    end
     for _, name in ipairs({"odd_methods", "soft_methods"}) do
         c[name] = {}
         for _, m in ipairs(p[name]) do
