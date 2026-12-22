@@ -28,7 +28,7 @@ local util = require "resty.artex_shield.util"
 local find, sub, lower, gsub, concat, sort = string.find, string.sub, string.lower, string.gsub, table.concat,
     table.sort
 
-local _M = {_VERSION = "1.0.0"}
+local _M = {_VERSION = "1.2.0"}
 
 local shield, honeytoken_set, lure_set, admin_token
 

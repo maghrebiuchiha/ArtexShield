@@ -85,8 +85,13 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   app's own settings; `tests/test_docs.py` checks it cites the baseline's ARTEX commit and shows the proxy's list
 - `tools/artex_watch.py`, `tools/artex_baseline.json` - weekly check that ARTEX still does what the shield relies on
   (`.github/workflows/artex-watch.yml` files one `artex-drift` issue when it does not)
+- `CHANGELOG.md` - what each release changed, and what an update changes with nothing turned on
 
 ## Commands
+- Release: one number for everything. Change it in `src/artex_shield/__init__.py`, `pyproject.toml`,
+  `ports/node/package.json`, `ports/openresty/lib/resty/artex_shield.lua` and `ports/php/artex-shield/` (the header of
+  `artex-shield.php`, and in `readme.txt` the stable tag and a changelog entry), and give it a section in
+  `CHANGELOG.md`; tests/test_docs.py checks they agree. Tag `v<number>` on `main` once CI is green there
 - Tests: `python -W error -m unittest discover -s tests`
 - Simulation: `python examples/simulate.py`
 - ARTEX drift: `python tools/artex_watch.py check --artex <clone of BaaRai/ARTEX>`; after adapting the shield,
