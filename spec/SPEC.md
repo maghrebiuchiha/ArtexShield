@@ -253,7 +253,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `behavior:slow-enumeration` | 10 | hard, from 404s |
 | `behavior:ignored-retry-after` | 5 | hard |
 
-Payload patterns read the decoded path and each query name and value, URL-decoded up to twice, joined by NUL. They are matched a second time with SQL comments turned into spaces. If a User-Agent signature fires, the soft User-Agent signals are not read.
+Payload patterns read the decoded path and each query name and value, URL-decoded up to twice, joined by NUL. With a `/*` in that text they are matched twice more with SQL comments turned into spaces: comments taken over the whole text, since one can run from one value into the next (`a=1 union/*&b=*/select`), and in the path, each name and each value alone, since a `/*` in one hides nothing of the next (`a=/*&id=1 union/**/select`). If a User-Agent signature fires, the soft User-Agent signals are not read.
 
 ## Body inspection
 

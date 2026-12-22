@@ -33,7 +33,7 @@ from .signatures import (AI_PATHS, AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_
                          TRIPWIRE_TOKEN, WORDLIST_PATHS)
 from .util import (_ASCII_LOWER, _decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced,
                    _is_network, _key_in_nets, _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state,
-                   _strip_sql_comments, _track_key, _ts, _under, _url_text, _usable_ip, _wider, _write_atomic)
+                   _strip_sql_comments, _track_key, _ts, _under, _url_texts, _usable_ip, _wider, _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
 _UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
@@ -1750,10 +1750,8 @@ class Shield:
             hits.append((f"method:{verb}", 30.0, verb in SOFT_METHODS))
 
         # Payloads in the URL; out-of-band markers in headers as well.
-        target = _url_text(npath, query)
-        plain = _strip_sql_comments(target)         # UNION/**/SELECT reads as UNION SELECT
-        found = [label for rx, label in PAYLOADS + OOB
-                 if rx.search(target) or (plain is not target and rx.search(plain))]
+        texts = _url_texts(npath, query)            # as it came, and UNION/**/SELECT as UNION SELECT
+        found = [label for rx, label in PAYLOADS + OOB if any(rx.search(text) for text in texts)]
         head_blob = _decode(" ".join(h.values()))   # every header, whole, cookies included
         found += [label for rx, label in OOB if label not in found and rx.search(head_blob)]
         hits += [(label, 50.0, False) for label in found]

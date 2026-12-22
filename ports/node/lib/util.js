@@ -171,18 +171,24 @@ function stripSqlComments(text) {
   return out.join("");
 }
 
-/** The decoded path, then each decoded query name and value, joined by NUL. */
-function urlText(path, query) {
+/** The decoded path, then each decoded query name and value, joined by NUL. With SQL comments in it, the same twice
+ * more, the comments as spaces: taken over the whole (a comment can run from one value into the next), and in each
+ * part alone (a slash-star in one value hides nothing of the next). */
+function urlTexts(path, query) {
   const parts = [decode(path)];
   for (const pair of query.split("&")) {
     if (!pair) continue;
     const eq = pair.indexOf("=");
     parts.push(decode(eq < 0 ? pair : pair.slice(0, eq)), decode(eq < 0 ? "" : pair.slice(eq + 1)));
   }
-  return parts.join("\x00");
+  const text = parts.join("\x00");
+  const whole = stripSqlComments(text);
+  if (whole === null) return [text];
+  const each = parts.map((part) => stripSqlComments(part) ?? part).join("\x00");
+  return whole === each ? [text, whole] : [text, whole, each];
 }
 
 module.exports = {
   decode, normPath, prefixes, hosts, hostUnder, under, extension, induced, ownPage, paramNames, stripSqlComments,
-  urlText,
+  urlTexts,
 };

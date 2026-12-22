@@ -264,7 +264,10 @@ function _M.strip_sql_comments(text)
 end
 
 -- The decoded path, then each decoded query name and value, joined by NUL.
-function _M.url_text(path, query)
+-- With SQL comments in it, the same twice more, the comments as spaces: taken
+-- over the whole (a comment can run from one value into the next), and in each
+-- part alone (a "/*" in one value hides nothing of the next).
+function _M.url_texts(path, query)
     local parts, n = {_M.decode(path)}, 1
     for pair in (query .. "&"):gmatch("([^&]*)&") do
         if pair ~= "" then
@@ -274,7 +277,16 @@ function _M.url_text(path, query)
             n = n + 2
         end
     end
-    return concat(parts, "\0")
+    local text = concat(parts, "\0")
+    local whole = _M.strip_sql_comments(text)
+    if not whole then
+        return {text}
+    end
+    for k, part in ipairs(parts) do
+        parts[k] = _M.strip_sql_comments(part) or part
+    end
+    local each = concat(parts, "\0")
+    return whole == each and {text, whole} or {text, whole, each}
 end
 
 -- Split a query string into name -> value (the last one wins), undecoded.

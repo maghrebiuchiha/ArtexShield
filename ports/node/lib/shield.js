@@ -13,7 +13,7 @@ const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, dress, makeGitDecoy, gitDe
   readTripwire, siteHeaders, surfaceReply, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
   tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
-  stripSqlComments, urlText } = require("./util");
+  stripSqlComments, urlTexts } = require("./util");
 
 const MISSING_MEMORY = 128;
 const MATRIX_MEMORY = 64;          // paths per client whose methods are being watched
@@ -1099,11 +1099,10 @@ class Shield {
     const verb = method.toUpperCase();
     if (S.ODD_METHODS.has(verb) || S.SOFT_METHODS.has(verb)) hits.push([`method:${verb}`, 30, S.SOFT_METHODS.has(verb)]);
 
-    const target = urlText(npath, query);
-    const plain = stripSqlComments(target);
+    const texts = urlTexts(npath, query);
     const found = [];
     for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) {
-      if (rx.test(target) || (plain !== null && rx.test(plain))) found.push(label);
+      if (texts.some((text) => rx.test(text))) found.push(label);
     }
     const headBlob = decode(Array.from(h.values()).join(" "));
     for (const [rx, label] of S.OOB) if (!found.includes(label) && rx.test(headBlob)) found.push(label);

@@ -240,8 +240,10 @@ final class Util
         return $out;
     }
 
-    /** The decoded path, then each decoded query name and value, joined by NUL. */
-    public static function urlText(string $path, string $query): string
+    /** The decoded path, then each decoded query name and value, joined by NUL. With SQL comments in it, the same
+     * twice more, the comments as spaces: taken over the whole (a comment can run from one value into the next), and
+     * in each part alone (a slash-star in one value hides nothing of the next). */
+    public static function urlTexts(string $path, string $query): array
     {
         $parts = [self::decode($path)];
         foreach (explode('&', $query) as $pair) {
@@ -252,6 +254,12 @@ final class Util
             $parts[] = self::decode($eq === false ? $pair : substr($pair, 0, $eq));
             $parts[] = self::decode($eq === false ? '' : substr($pair, $eq + 1));
         }
-        return implode("\0", $parts);
+        $text = implode("\0", $parts);
+        $whole = self::stripSqlComments($text);
+        if ($whole === null) {
+            return [$text];
+        }
+        $each = implode("\0", array_map(static fn (string $part): string => self::stripSqlComments($part) ?? $part, $parts));
+        return $whole === $each ? [$text, $whole] : [$text, $whole, $each];
     }
 }

@@ -1149,14 +1149,16 @@ local function scan(self, method, npath, query, h, order, ua)
     if sig.odd_methods[verb] or sig.soft_methods[verb] then
         hits[#hits + 1] = {"method:" .. verb, 30, sig.soft_methods[verb] == true}
     end
-    local target = util.url_text(npath, query)
-    local plain = util.strip_sql_comments(target)
+    local texts = util.url_texts(npath, query)
     local found, seen = {}, {}
     for _, list in ipairs({sig.payloads, sig.oob}) do
         for _, r in ipairs(list) do
-            if search(r[1], target) or (plain and search(r[1], plain)) then
-                found[#found + 1] = r[2]
-                seen[r[2]] = true
+            for _, text in ipairs(texts) do
+                if search(r[1], text) then
+                    found[#found + 1] = r[2]
+                    seen[r[2]] = true
+                    break
+                end
             end
         end
     end

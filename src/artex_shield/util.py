@@ -293,18 +293,28 @@ def _strip_sql_comments(text: str) -> str:
     return "".join(out)
 
 
-def _url_text(path: str, query: str) -> str:
+def _url_texts(path: str, query: str) -> List[str]:
     """What the client sent in the URL, for payload matching: the decoded path,
     then each decoded query name and value, separated by NUL. The `?`, `&` and
     `=` that hold a query string together are left out, so `page=2&id=5` is
     read as four words and not as text containing `&id`. A `&` or `=` the
-    client encoded is data and stays in."""
+    client encoded is data and stays in.
+
+    With SQL comments in it, the same twice more, the comments as spaces: once
+    taken over the whole, since an app may put two values into one query and a
+    comment between them (`a=1 union/*&b=*/select`), and once in each part
+    alone, since a `/*` in one value hides nothing of the next
+    (`a=/*&id=1 union/**/select`)."""
     parts = [_decode(path)]
     for pair in query.split("&"):
         if pair:
             name, _, value = pair.partition("=")
             parts += (_decode(name), _decode(value))
-    return "\x00".join(parts)
+    text = "\x00".join(parts)
+    if "/*" not in text:
+        return [text]
+    whole, each = _strip_sql_comments(text), "\x00".join(map(_strip_sql_comments, parts))
+    return [text, whole] if whole == each else [text, whole, each]
 
 
 # ---- the exported block file, shared by every worker process ---------------

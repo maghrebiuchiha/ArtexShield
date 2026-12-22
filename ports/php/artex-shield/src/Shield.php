@@ -1431,12 +1431,14 @@ final class Shield
         if (isset($sig['odd_methods'][$verb]) || isset($sig['soft_methods'][$verb])) {
             $hits[] = ["method:$verb", 30.0, isset($sig['soft_methods'][$verb])];
         }
-        $target = Util::urlText($npath, $query);
-        $plain = Util::stripSqlComments($target);
+        $texts = Util::urlTexts($npath, $query);
         $found = [];
         foreach (array_merge($sig['payloads'], $sig['oob']) as [$rx, $label]) {
-            if (Signatures::search($rx, $target) || ($plain !== null && Signatures::search($rx, $plain))) {
-                $found[] = $label;
+            foreach ($texts as $text) {
+                if (Signatures::search($rx, $text)) {
+                    $found[] = $label;
+                    break;
+                }
             }
         }
         $headBlob = Util::decode(implode(' ', array_values($h)));
