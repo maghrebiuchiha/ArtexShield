@@ -31,9 +31,10 @@ from .signatures import (AI_PATHS, AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_
                          RACE_METHODS, RECON_PATHS, RELAY_HEADERS, S3_HOST, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS,
                          SERIALIZED_ARTIFACT, SOFT_METHODS, SOFT_UA, TRACKING_PARAMS, TRACKING_PARAM_PREFIXES,
                          TRIPWIRE_TOKEN, WORDLIST_PATHS)
-from .util import (_ASCII_LOWER, _decode, _extension, _file_lock, _host_under, _hosts, _hop_ip, _in_nets, _induced,
-                   _is_network, _key_in_nets, _nets, _norm_path, _own_page, _param_names, _prefixes, _read_state,
-                   _strip_sql_comments, _track_key, _ts, _under, _url_texts, _usable_ip, _wider, _write_atomic)
+from .util import (_ASCII_LOWER, _decode, _extension, _file_lock, _halfwidth, _host_under, _hosts, _hop_ip, _in_nets,
+                   _induced, _is_network, _key_in_nets, _nets, _norm_path, _own_page, _param_names, _prefixes,
+                   _read_state, _strip_sql_comments, _track_key, _ts, _under, _url_texts, _usable_ip, _wider,
+                   _write_atomic)
 
 _Hit = Tuple[str, float, bool]       # label, points, soft?
 _UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
@@ -1769,12 +1770,17 @@ class Shield:
         the lock."""
         if _under(path, self._body_skip):
             return []
-        found = entries(content_type, body[:self.cfg.inspect_body_limit], self._body_exempt)
+        found = []
+        for name, text in entries(content_type, body[:self.cfg.inspect_body_limit], self._body_exempt):
+            found.append((name, text))
+            half = _halfwidth(text)
+            if half != text:
+                found.append((name, half))
         if not found:
             return []
 
-        # Each text as it is and with SQL comments as spaces, one text at a time: a `/*` in one field must not
-        # hide the next. All of them joined say quickly that there is nothing; what they say there is has to be
+        # Each text as it is and with SQL comments as spaces, and both again with fullwidth characters as the ASCII
+        # they stand for, one text at a time: a `/*` in one field must not hide the next. All of them joined say quickly that there is nothing; what they say there is has to be
         # in one text to count.
         plain = [_strip_sql_comments(text) for _, text in found]
         whole = {"\x00".join(text for _, text in found), "\x00".join(plain)}

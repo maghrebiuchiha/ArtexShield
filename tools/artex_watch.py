@@ -57,6 +57,7 @@ REWRITE_DOC = "docs/traffic-rewrite-rules.md"
 BBOT = "skills/bbot-recon/SKILL.md"
 PATCH_DIFF = "skills/patch-diff/SKILL.md"
 WAF = "wire/waf_evasion.go"
+HOMOGLYPH = "skills/homoglyph/scripts/homoglyph.py"
 RACE = "wire/race.go"
 DESYNC = "wire/attack_v2.go"
 AI_SURFACE = "traffic/ai_surface.go"
@@ -494,7 +495,8 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     put("paths.api_wordlist", WORDLIST, _wordlist(_read(root, WORDLIST)), "paths")
 
     fp = _fingerprint_facts(_read(root, FINGERPRINT) or "")
-    put("probe.fingerprint_paths", FINGERPRINT, fp.get("paths"), "the loop over a list of paths that calls probeHeadThenGet in FingerprintTarget")
+    put("probe.fingerprint_paths", FINGERPRINT, fp.get("paths"),
+        "the loop over a list of paths that calls probeHeadThenGet in FingerprintTarget")
     put("probe.fingerprint_sequence", FINGERPRINT, fp.get("sequence"),
         "the root request and the requests in probeHeadThenGet")
     put("probe.fingerprint_gate", FINGERPRINT, fp.get("gate"),
@@ -521,6 +523,18 @@ def extract(root: str) -> Dict[str, Dict[str, Any]]:
     put("waf.variants", WAF, _go_list(waf, "DefaultWAFVariants"), "var DefaultWAFVariants = []string{...}")
     charsets = re.findall(r'^\s*case "([^"]+)":', _go_func(waf, "func encodeWAFCharset(") or "", re.M)
     put("waf.charsets", WAF, sorted(charsets) or None, "the cases of func encodeWAFCharset")
+
+    # The look-alikes its homoglyph skill writes a payload in: the alphabets, and the fullwidth characters, which the
+    # payload scan reads as ASCII (util._halfwidth).
+    glyphs = _read(root, HOMOGLYPH) or ""
+    policies = _py_assign(_py_module(glyphs), "POLICIES")
+    names = [_py_string(e) for e in getattr(policies, "elts", [])]
+    put("homoglyph.policies", HOMOGLYPH, names if names and None not in names else None, 'POLICIES = ("...", ...)')
+    m = re.search(r'chr\(c\):\s*\(chr\(c \+ (0x[0-9A-Fa-f]+)\), "Fullwidth"\)\s*for c in range\((0x[0-9A-Fa-f]+), '
+                  r'(0x[0-9A-Fa-f]+)\)', glyphs)
+    put("homoglyph.fullwidth", HOMOGLYPH, m and {"shift": int(m.group(1), 16), "first": int(m.group(2), 16),
+                                                 "last": int(m.group(3), 16) - 1},
+        'chr(c): (chr(c + ...), "Fullwidth") for c in range(..., ...)')
 
     # How many copies of a request it lets go at once (race_threshold), and by which means.
     race = _read(root, RACE) or ""
@@ -578,6 +592,7 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     from artex_shield.signatures import (AI_PATHS, ARTEX_API_WORDLIST, ARTEX_API_WORDLIST_SOURCE, ASSESSMENT_UA,
                                          HARD_UA, MATRIX_METHODS, MCP_ANSWERS, OPENING_PROBE_PATHS, SITE_HEADERS,
                                          SOFT_UA)
+    from artex_shield.util import _halfwidth
 
     gaps = []
 
@@ -721,6 +736,14 @@ def coverage(facts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
             f"signatures.BODY_CHARSETS does not know {quoted(unknown)}: a form declared so is not decoded "
             f"(inspect_body) and does not count (encoding_probes)")
 
+    wide = value("homoglyph.fullwidth")
+    if wide is not None:
+        text = "".join(map(chr, range(wide["first"], wide["last"] + 1)))
+        if _halfwidth("".join(chr(ord(c) + wide["shift"]) for c in text)) != text:
+            gap("WAF disguises", "homoglyph.fullwidth", HOMOGLYPH,
+                "util._halfwidth does not read every fullwidth character the homoglyph skill writes as the one it "
+                "stands for")
+
     limits = value("race.limits")
     if limits is not None:
         least = min(n for n in range(1, 1000) if _accepts(Config, race_threshold=n))
@@ -790,8 +813,9 @@ def _desync_head(variant: str, names: Dict[str, str]) -> Optional[bytes]:
 # ---- comparing ------------------------------------------------------------------
 CATEGORY = {"ua": "User-Agents", "pacing": "Pacing", "harvest": "Harvest", "paths": "Path lists",
             "probe": "Probe sequences", "gate": "Discovery gate", "tools": "Tools ARTEX installs",
-            "waf": "WAF disguises", "race": "Race bursts", "desync": "Smuggling probes", "ai": "AI endpoints",
-            "deception": "Decoy detection", "browser": "Browser automation"}
+            "waf": "WAF disguises", "homoglyph": "WAF disguises", "race": "Race bursts",
+            "desync": "Smuggling probes", "ai": "AI endpoints", "deception": "Decoy detection",
+            "browser": "Browser automation"}
 
 
 def compare(baseline: Dict[str, Dict[str, Any]], current: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:

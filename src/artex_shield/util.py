@@ -293,6 +293,25 @@ def _strip_sql_comments(text: str) -> str:
     return "".join(out)
 
 
+# The fullwidth forms of the printable ASCII characters, and the space that
+# goes with them; and those that Chinese and Japanese prose is typed with.
+_FULLWIDTH = re.compile("[\u3000\uff01-\uff5e]+")
+_FULLWIDTH_PROSE = "\u3000\uff01\uff08\uff09\uff0c\uff1a\uff1b\uff1f\uff5e"      # space ! ( ) , : ; ? ~
+_FROM_FULLWIDTH = {0x3000: 0x20, **{code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}}
+
+
+def _halfwidth(text: str) -> str:
+    """`text` with fullwidth characters as the ASCII ones they stand for, as
+    an app or a database reads them that brings text to one form (NFKC, or a
+    best-fit conversion to an older charset). A run of nothing but the marks
+    prose is typed with stays: `\uff1bcurl https://...` is a sentence going on, not
+    a second command. Returns `text` itself when there is nothing to change."""
+    if text.isascii():
+        return text
+    return _FULLWIDTH.sub(lambda m: m.group().translate(_FROM_FULLWIDTH) if m.group().strip(_FULLWIDTH_PROSE)
+                          else m.group(), text)
+
+
 def _url_texts(path: str, query: str) -> List[str]:
     """What the client sent in the URL, for payload matching: the decoded path,
     then each decoded query name and value, separated by NUL. The `?`, `&` and
@@ -304,17 +323,22 @@ def _url_texts(path: str, query: str) -> List[str]:
     taken over the whole, since an app may put two values into one query and a
     comment between them (`a=1 union/*&b=*/select`), and once in each part
     alone, since a `/*` in one value hides nothing of the next
-    (`a=/*&id=1 union/**/select`)."""
+    (`a=/*&id=1 union/**/select`). And with fullwidth characters in it, all
+    of these again with the ASCII they stand for."""
     parts = [_decode(path)]
     for pair in query.split("&"):
         if pair:
             name, _, value = pair.partition("=")
             parts += (_decode(name), _decode(value))
-    text = "\x00".join(parts)
-    if "/*" not in text:
-        return [text]
-    whole, each = _strip_sql_comments(text), "\x00".join(map(_strip_sql_comments, parts))
-    return [text, whole] if whole == each else [text, whole, each]
+    texts: List[str] = []
+    for some in (parts, list(map(_halfwidth, parts))):
+        text = "\x00".join(some)
+        if text in texts:                           # nothing fullwidth in it
+            break
+        texts.append(text)
+        if "/*" in text:
+            texts += dict.fromkeys((_strip_sql_comments(text), "\x00".join(map(_strip_sql_comments, some))))
+    return texts
 
 
 # ---- the exported block file, shared by every worker process ---------------

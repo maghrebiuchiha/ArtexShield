@@ -197,6 +197,15 @@ class Disguises(Bodies):
         self.caught(form(a="/*", id="1 union/**/select/**/null,null", z="*/"))
         self.passes(form(a="use <script tags", b='src="logo.png"'))              # nor do two fields make a payload
 
+    def test_a_payload_in_fullwidth_characters(self):
+        """ARTEX's homoglyph skill. In the field it came in, once."""
+        wide = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in SQLI)
+        self.caught(form(name="Kim", id=wide))
+        self.caught(json.dumps({"id": wide}).encode(), "application/json")
+        self.caught(multipart(('name="a"', "\uff08hello\uff09"), ('name="id"', wide)), MULTI)
+        self.caught(form(id="1' or 'a\uff02'='a\uff02"))                          # as it came, it is one already
+        self.passes(form(message="\u5148\u767b\u5f55\uff1bcurl https://example.com \u8fd4\u56de\uff08502\uff09\uff01"))
+
     def test_a_body_that_does_not_say_what_it_is(self):
         self.caught(json.dumps({"id": SQLI}).encode(), "")
         self.caught(json.dumps({"id": SQLI}).encode(), "text/plain;charset=UTF-8")

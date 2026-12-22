@@ -182,6 +182,15 @@ func encodeWAFCharset(body []byte, charset string) ([]byte, bool) {
 	}
 }
 ''',
+    "skills/homoglyph/scripts/homoglyph.py": '''import sys
+CONFUSABLES = {
+    "greek": {"o": ("\\u03bf", "Greek")},
+    "fullwidth": {
+        chr(c): (chr(c + 0xFEE0), "Fullwidth") for c in range(0x21, 0x7F)
+    },
+}
+POLICIES = ("greek", "fullwidth", "mixed")
+''',
     "wire/race.go": '''package wire
 
 const (
@@ -340,6 +349,8 @@ class Watch(unittest.TestCase):
         self.assertEqual(facts["waf.variants"]["value"], ["charset_ibm037", "charset_utf16be", "json_unicode_escape",
                                                           "hpp_body_benign_first"])        # names, not the constants
         self.assertEqual(facts["waf.charsets"]["value"], ["ibm037", "utf-16be"])
+        self.assertEqual(facts["homoglyph.policies"]["value"], ["greek", "fullwidth", "mixed"])
+        self.assertEqual(facts["homoglyph.fullwidth"]["value"], {"shift": 0xFEE0, "first": 0x21, "last": 0x7E})
         self.assertEqual(facts["race.limits"]["value"], {"least": 2, "most": 32, "rounds": 25, "in_all": 256})
         self.assertEqual(facts["race.modes"]["value"], ["h2_single_packet", "last_byte_h1"])
         self.assertEqual(facts["desync.variants"]["value"], ["cl_te", "te_cl", "te_obf_vtab", "te_obf_space_colon",
@@ -550,6 +561,14 @@ class Watch(unittest.TestCase):
                          ("gzip_body", "json_unicode_escape"))
         self.assertIn("`gzip_body`", got[("gap", "waf.variants")]["now"])
         self.assertIn("BODY_CHARSETS does not know `ibm1047`", got[("gap", "waf.charsets")]["now"])
+
+    def test_other_look_alikes_are_listed_and_a_gap(self):
+        glyphs = "skills/homoglyph/scripts/homoglyph.py"
+        got = self.by_fact(self.check({glyphs: [("0x21, 0x7F", "0x20, 0x7F"), ('"mixed")', '"mixed", "math")')]}))
+        self.assertEqual(set(got), {("changed", "homoglyph.fullwidth"), ("gap", "homoglyph.fullwidth"),
+                                    ("added", "homoglyph.policies")})
+        self.assertEqual(got[("added", "homoglyph.policies")]["now"], "math")
+        self.assertIn("util._halfwidth does not read", got[("gap", "homoglyph.fullwidth")]["now"])
 
     def test_races_too_small_to_count_are_a_gap(self):
         race = "wire/race.go"

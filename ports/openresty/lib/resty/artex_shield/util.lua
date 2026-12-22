@@ -3,6 +3,7 @@
 local py = require "resty.artex_shield.py"
 
 local find, sub, gsub, concat = string.find, string.sub, string.gsub, table.concat
+local byte, char = string.byte, string.char
 
 local _M = {}
 
@@ -263,10 +264,62 @@ function _M.strip_sql_comments(text)
     return concat(out)
 end
 
+-- The ASCII code of the fullwidth character at byte i of text, or nil: U+3000
+-- (E3 80 80) is a space, and U+FF01 to U+FF5E (EF BC 81 to EF BD 9E) are "!" to "~".
+local function fullwidth(text, i)
+    local a, b, c = byte(text, i, i + 2)
+    if a == 239 and b == 188 and c and c >= 129 and c <= 191 then
+        return c - 96
+    elseif a == 239 and b == 189 and c and c >= 128 and c <= 158 then
+        return c - 32
+    elseif a == 227 and b == 128 and c == 128 then
+        return 32
+    end
+end
+
+local PROSE = {}
+for c in (" !(),:;?~"):gmatch(".") do
+    PROSE[byte(c)] = true
+end
+
+-- text with fullwidth characters as the ASCII ones they stand for, as an app
+-- reads them that brings text to one form; but a run of nothing but the marks
+-- Chinese and Japanese prose is typed with (PROSE) stays.
+function _M.halfwidth(text)
+    local out, n, copied, at = {}, 0, 1, 1
+    while true do
+        local start = find(text, "[\227\239]", at)
+        if not start then
+            break
+        end
+        local run, k, stop, more = {}, 0, start, false
+        local code = fullwidth(text, stop)
+        while code do
+            k = k + 1
+            run[k] = char(code)
+            more = more or not PROSE[code]
+            stop = stop + 3
+            code = fullwidth(text, stop)
+        end
+        if more then
+            out[n + 1] = sub(text, copied, start - 1)
+            out[n + 2] = concat(run)
+            n, copied = n + 2, stop
+        end
+        at = k > 0 and stop or start + 1
+    end
+    if n == 0 then
+        return text
+    end
+    out[n + 1] = sub(text, copied)
+    return concat(out)
+end
+
 -- The decoded path, then each decoded query name and value, joined by NUL.
 -- With SQL comments in it, the same twice more, the comments as spaces: taken
 -- over the whole (a comment can run from one value into the next), and in each
--- part alone (a "/*" in one value hides nothing of the next).
+-- part alone (a "/*" in one value hides nothing of the next). With fullwidth
+-- characters in it, all of these again with the ASCII they stand for.
 function _M.url_texts(path, query)
     local parts, n = {_M.decode(path)}, 1
     for pair in (query .. "&"):gmatch("([^&]*)&") do
@@ -277,16 +330,33 @@ function _M.url_texts(path, query)
             n = n + 2
         end
     end
-    local text = concat(parts, "\0")
-    local whole = _M.strip_sql_comments(text)
-    if not whole then
-        return {text}
+    local texts, came = {}, concat(parts, "\0")
+    for round = 1, 2 do
+        local text = came
+        if round == 2 then
+            for k, part in ipairs(parts) do
+                parts[k] = _M.halfwidth(part)
+            end
+            text = concat(parts, "\0")
+            if text == came then
+                break
+            end
+        end
+        texts[#texts + 1] = text
+        local whole = _M.strip_sql_comments(text)
+        if whole then
+            local bare = {}
+            for k, part in ipairs(parts) do
+                bare[k] = _M.strip_sql_comments(part) or part
+            end
+            local each = concat(bare, "\0")
+            texts[#texts + 1] = whole
+            if each ~= whole then
+                texts[#texts + 1] = each
+            end
+        end
     end
-    for k, part in ipairs(parts) do
-        parts[k] = _M.strip_sql_comments(part) or part
-    end
-    local each = concat(parts, "\0")
-    return whole == each and {text, whole} or {text, whole, each}
+    return texts
 end
 
 -- Split a query string into name -> value (the last one wins), undecoded.

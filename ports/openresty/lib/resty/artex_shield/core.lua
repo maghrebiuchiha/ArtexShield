@@ -1192,9 +1192,17 @@ local function body_hits(self, path, content_type, body, hits)
     if util.under(path, cfg.body_exempt_paths) then
         return
     end
-    local found = body_.entries(content_type, sub(body, 1, cfg.inspect_body_limit), self.body_exempt)
-    -- Each text as it is and with SQL comments as spaces, one at a time: a
-    -- "/*" in one field must not hide the next. All of them joined say quickly
+    local found = {}
+    for _, e in ipairs(body_.entries(content_type, sub(body, 1, cfg.inspect_body_limit), self.body_exempt)) do
+        found[#found + 1] = e
+        local text = util.halfwidth(e[2])
+        if text ~= e[2] then
+            found[#found + 1] = {e[1], text}
+        end
+    end
+    -- Each text as it is and with SQL comments as spaces, and both again with
+    -- fullwidth characters as the ASCII they stand for, one at a time: a "/*"
+    -- in one field must not hide the next. All of them joined say quickly
     -- that there is nothing; what they say there is has to be in one text.
     local texts, bare, plain, stripped = {}, {}, {}, false
     for k, e in ipairs(found) do

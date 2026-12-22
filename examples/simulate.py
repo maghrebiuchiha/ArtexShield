@@ -152,6 +152,10 @@ SEARCHES = [
     "kubectl get pods -o wide | grep Running", "node fetch('/api').then(res => res.json())", "css :not(.active) selector",
     "powershell Get-ChildItem | Select-Object Name", "typescript Record<string, number>", "cron */5 * * * * every 5 minutes",
     "geekbench cpu benchmark(single core)", "<button onclick= not working", "sleep sort algorithm (joke)",
+    # typed with a Chinese, Japanese or Korean keyboard: fullwidth punctuation, digits and letters are ordinary there
+    "java Thread.sleep\uff081000\uff09\u548c wait\uff08\uff09\u7684\u533a\u522b\uff1f", "sql union\uff1aselect \u600e\u4e48\u7528\uff1f",
+    "\u6771\u4eac\u90fd\u5343\u4ee3\u7530\u533a\uff11\uff0d\uff12\uff0d\uff13\u3000\uff21\uff22\uff23\u30d3\u30eb\uff15\uff26", "\u4fa1\u683c\uff1d\uff11\uff10\uff10\uff10\u5186\uff08\u7a0e\u8fbc\uff09",
+    "\uff33\uff31\uff2c\u5165\u9580\u3000\uff31\uff06\uff21\u96c6", "\u540d\u524d\uff5cid\uff5c\u5024\u6bb5", "\uc11c\uc6b8\uff0f\ubd80\uc0b0 \uc219\uc18c\uff082\uc778\uff09",
 ]
 # Query strings real sites see every day: paging, ids, categories, tracking
 # tags, pipe- and semicolon-separated lists, an encoded return URL.
@@ -1282,6 +1286,8 @@ TICKETS = [
     "Traceback (most recent call last):\n  File \"/app/main.py\", line 10, in <module>\n    x = d['id']\nKeyError: 'id'",
     "I'd like to select one from the list, or order both; 50% off if I take 2 & pay by card?",
     "Your mail says \"Dear {{first_name}}\". Prix : 12,50 \u20ac; d\u00e9j\u00e0 pay\u00e9. \u4f60\u597d \U0001f600",
+    "\u4f60\u597d\uff0c\u5148\u505c\u6b62\u670d\u52a1\uff1bcurl http://localhost/health \u8fd4\u56de\uff08502\uff09\u3002\r\n\uff11\uff0e\u91cd\u542f\uff1bls -la\uff08\u770b\u65e5\u5fd7\uff09\uff1f",
+    "\u3054\u6ce8\u6587\u756a\u53f7\uff1a\uff14\uff14\uff11\uff17\u3000\u5408\u8a08\uff1d\uff12\uff0c\uff10\uff10\uff10\u5186\uff08\u9001\u6599\uff0b\u7a0e\uff09\uff1bid \u306f\uff08Sam\uff09\u3067\u3059\u3002",
     "It was 'Dune' or 'Emma' I ordered, and '1984' as well. C:\\Users\\sam\\invoice.pdf is attached.",
 ]
 ARTICLES = [

@@ -253,7 +253,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `behavior:slow-enumeration` | 10 | hard, from 404s |
 | `behavior:ignored-retry-after` | 5 | hard |
 
-Payload patterns read the decoded path and each query name and value, URL-decoded up to twice, joined by NUL. With a `/*` in that text they are matched twice more with SQL comments turned into spaces: comments taken over the whole text, since one can run from one value into the next (`a=1 union/*&b=*/select`), and in the path, each name and each value alone, since a `/*` in one hides nothing of the next (`a=/*&id=1 union/**/select`). If a User-Agent signature fires, the soft User-Agent signals are not read.
+Payload patterns read the decoded path and each query name and value, URL-decoded up to twice, joined by NUL. With a `/*` in that text they are matched twice more with SQL comments turned into spaces: comments taken over the whole text, since one can run from one value into the next (`a=1 union/*&b=*/select`), and in the path, each name and each value alone, since a `/*` in one hides nothing of the next (`a=/*&id=1 union/**/select`). If *halfwidth* (below) changes the path, a name or a value, all of these are matched again with it. *Halfwidth* of a text: U+FF01 to U+FF5E become U+0021 to U+007E and U+3000 a space, except in a run of these characters (one or more, next to each other) that holds only U+3000, `！`, `（`, `）`, `，`, `：`, `；`, `？` and `～`, which stays as it is. If a User-Agent signature fires, the soft User-Agent signals are not read.
 
 ## Body inspection
 
@@ -279,7 +279,7 @@ UTF-16 is read with a lone surrogate, and an odd last byte, as U+FFFD.
 
 Empty texts are dropped. In each other text, line breaks (CR and LF) become spaces, except that when no space or tab comes before the first one, the breaks at that place stay.
 
-**Matching.** Each of the payload and out-of-band patterns, in the order of `payloads` then `oob`, fires when it matches some text, or that text with its own SQL comments turned into spaces, *and* matches all the texts joined with NUL, or all so stripped (a port may look at the joined texts first; almost every body ends there). The labels are the patterns' with `body:` for `payload:`. If any fired, and the field of the first text the first one matched has a name, `body:field=<name>` follows: each character outside `!` to `~` a `.`, then the first 64.
+**Matching.** Each of the payload and out-of-band patterns, in the order of `payloads` then `oob`, fires when it matches some text, or that text with its own SQL comments turned into spaces, where a text that *halfwidth* (see the payloads of the URL) changes is followed by another of the same field, the halfwidth one, *and* matches all the texts joined with NUL, or all so stripped (a port may look at the joined texts first; almost every body ends there). The labels are the patterns' with `body:` for `payload:`. If any fired, and the field of the first text the first one matched has a name, `body:field=<name>` follows: each character outside `!` to `~` a `.`, then the first 64.
 
 ## Encodings
 

@@ -13,7 +13,7 @@ const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, dress, makeGitDecoy, gitDe
   readTripwire, siteHeaders, surfaceReply, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
   tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
-  stripSqlComments, urlTexts } = require("./util");
+  stripSqlComments, urlTexts, halfwidth } = require("./util");
 
 const MISSING_MEMORY = 128;
 const MATRIX_MEMORY = 64;          // paths per client whose methods are being watched
@@ -1119,9 +1119,14 @@ class Shield {
    * rest, then the field the first was found in. */
   bodyHits(path, contentType, body) {
     if (under(path, this.cfg.bodyExemptPaths)) return [];
-    const found = entries(contentType, Buffer.from(body).subarray(0, this.cfg.inspectBodyLimit), this.bodyExempt);
-    // Each text as it is and with SQL comments as spaces, one at a time: a "/*" in one field must not hide the
-    // next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
+    const found = [];
+    for (const [name, came] of entries(contentType, Buffer.from(body).subarray(0, this.cfg.inspectBodyLimit), this.bodyExempt)) {
+      found.push([name, came]);
+      const text = halfwidth(came);
+      if (text !== came) found.push([name, text]);
+    }
+    // Each text as it is and with SQL comments as spaces, and both again with fullwidth characters as the ASCII they
+    // stand for, one at a time: a "/*" in one field must not hide the next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
     const plain = found.map(([, text]) => stripSqlComments(text));
     const whole = [found.map(([, text]) => text).join("\0")];
     if (plain.some((text) => text !== null)) whole.push(plain.map((text, i) => (text === null ? found[i][1] : text)).join("\0"));

@@ -36828,6 +36828,2105 @@
    ]
   },
   {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%20union%20select%20null%2Cnull",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%20%EF%BD%95%EF%BD%8E%EF%BD%89%EF%BD%8F%EF%BD%8E%20%EF%BD%93%EF%BD%85%EF%BD%8C%EF%BD%85%EF%BD%83%EF%BD%94%20%EF%BD%8E%EF%BD%95%EF%BD%8C%EF%BD%8C%EF%BC%8C%EF%BD%8E%EF%BD%95%EF%BD%8C%EF%BD%8C",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#3",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%E3%80%80%EF%BD%95%EF%BD%8E%EF%BD%89%EF%BD%8F%EF%BD%8E%E3%80%80%EF%BD%93%EF%BD%85%EF%BD%8C%EF%BD%85%EF%BD%83%EF%BD%94%E3%80%80%EF%BD%8E%EF%BD%95%EF%BD%8C%EF%BD%8C%EF%BC%8C%EF%BD%8E%EF%BD%95%EF%BD%8C%EF%BD%8C",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#4",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%271%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#5",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%EF%BC%87%20%EF%BD%8F%EF%BD%92%20%EF%BC%87%EF%BC%91%EF%BC%87%EF%BC%9D%EF%BC%87%EF%BC%91",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#6",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%EF%BC%87%E3%80%80%EF%BD%8F%EF%BD%92%E3%80%80%EF%BC%87%EF%BC%91%EF%BC%87%EF%BC%9D%EF%BC%87%EF%BC%91",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#7",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1/%2A%2A/union/%2A%2A/select/%2A%2A/1%2C2",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#8",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BD%95%EF%BD%8E%EF%BD%89%EF%BD%8F%EF%BD%8E%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BD%93%EF%BD%85%EF%BD%8C%EF%BD%85%EF%BD%83%EF%BD%94%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BC%91%EF%BC%8C%EF%BC%92",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#9",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BD%95%EF%BD%8E%EF%BD%89%EF%BD%8F%EF%BD%8E%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BD%93%EF%BD%85%EF%BD%8C%EF%BD%85%EF%BD%83%EF%BD%94%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BC%91%EF%BC%8C%EF%BC%92",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#10",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%20and%20sleep%285%29",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#11",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%20%EF%BD%81%EF%BD%8E%EF%BD%84%20%EF%BD%93%EF%BD%8C%EF%BD%85%EF%BD%85%EF%BD%90%EF%BC%88%EF%BC%95%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#12",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%E3%80%80%EF%BD%81%EF%BD%8E%EF%BD%84%E3%80%80%EF%BD%93%EF%BD%8C%EF%BD%85%EF%BD%85%EF%BD%90%EF%BC%88%EF%BC%95%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#13",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#14",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%9C%EF%BD%93%EF%BD%83%EF%BD%92%EF%BD%89%EF%BD%90%EF%BD%94%EF%BC%9E%EF%BD%81%EF%BD%8C%EF%BD%85%EF%BD%92%EF%BD%94%EF%BC%88%EF%BC%91%EF%BC%89%EF%BC%9C%EF%BC%8F%EF%BD%93%EF%BD%83%EF%BD%92%EF%BD%89%EF%BD%90%EF%BD%94%EF%BC%9E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#15",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%9C%EF%BD%93%EF%BD%83%EF%BD%92%EF%BD%89%EF%BD%90%EF%BD%94%EF%BC%9E%EF%BD%81%EF%BD%8C%EF%BD%85%EF%BD%92%EF%BD%94%EF%BC%88%EF%BC%91%EF%BC%89%EF%BC%9C%EF%BC%8F%EF%BD%93%EF%BD%83%EF%BD%92%EF%BD%89%EF%BD%90%EF%BD%94%EF%BC%9E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#16",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cimg%20src%3Dx%20onerror%3Dalert%281%29%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#17",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%9C%EF%BD%89%EF%BD%8D%EF%BD%87%20%EF%BD%93%EF%BD%92%EF%BD%83%EF%BC%9D%EF%BD%98%20%EF%BD%8F%EF%BD%8E%EF%BD%85%EF%BD%92%EF%BD%92%EF%BD%8F%EF%BD%92%EF%BC%9D%EF%BD%81%EF%BD%8C%EF%BD%85%EF%BD%92%EF%BD%94%EF%BC%88%EF%BC%91%EF%BC%89%EF%BC%9E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#18",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%9C%EF%BD%89%EF%BD%8D%EF%BD%87%E3%80%80%EF%BD%93%EF%BD%92%EF%BD%83%EF%BC%9D%EF%BD%98%E3%80%80%EF%BD%8F%EF%BD%8E%EF%BD%85%EF%BD%92%EF%BD%92%EF%BD%8F%EF%BD%92%EF%BC%9D%EF%BD%81%EF%BD%8C%EF%BD%85%EF%BD%92%EF%BD%94%EF%BC%88%EF%BC%91%EF%BC%89%EF%BC%9E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#19",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=../../../etc/passwd",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#20",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%8E%EF%BC%8E%EF%BC%8F%EF%BC%8E%EF%BC%8E%EF%BC%8F%EF%BC%8E%EF%BC%8E%EF%BC%8F%EF%BD%85%EF%BD%94%EF%BD%83%EF%BC%8F%EF%BD%90%EF%BD%81%EF%BD%93%EF%BD%93%EF%BD%97%EF%BD%84",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#21",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%8E%EF%BC%8E%EF%BC%8F%EF%BC%8E%EF%BC%8E%EF%BC%8F%EF%BC%8E%EF%BC%8E%EF%BC%8F%EF%BD%85%EF%BD%94%EF%BD%83%EF%BC%8F%EF%BD%90%EF%BD%81%EF%BD%93%EF%BD%93%EF%BD%97%EF%BD%84",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#22",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=x%3B%20cat%20/etc/hosts",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:cmdi"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#23",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BD%98%EF%BC%9B%20%EF%BD%83%EF%BD%81%EF%BD%94%20%EF%BC%8F%EF%BD%85%EF%BD%94%EF%BD%83%EF%BC%8F%EF%BD%88%EF%BD%8F%EF%BD%93%EF%BD%94%EF%BD%93",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:cmdi"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#24",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BD%98%EF%BC%9B%E3%80%80%EF%BD%83%EF%BD%81%EF%BD%94%E3%80%80%EF%BC%8F%EF%BD%85%EF%BD%94%EF%BD%83%EF%BC%8F%EF%BD%88%EF%BD%8F%EF%BD%93%EF%BD%94%EF%BD%93",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:cmdi"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#25",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%24%28id%29",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:cmdi"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#26",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%84%EF%BC%88%EF%BD%89%EF%BD%84%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:cmdi"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#27",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%84%EF%BC%88%EF%BD%89%EF%BD%84%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:cmdi"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#28",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%7B%7B7%2A7%7D%7D",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:ssti"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#29",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BD%9B%EF%BD%9B%EF%BC%97%EF%BC%8A%EF%BC%97%EF%BD%9D%EF%BD%9D",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:ssti"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#30",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BD%9B%EF%BD%9B%EF%BC%97%EF%BC%8A%EF%BC%97%EF%BD%9D%EF%BD%9D",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:ssti"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#31",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=http%3A//169.254.169.254/latest",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:ssrf-metadata"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#32",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BD%88%EF%BD%94%EF%BD%94%EF%BD%90%EF%BC%9A%EF%BC%8F%EF%BC%8F%EF%BC%91%EF%BC%96%EF%BC%99%EF%BC%8E%EF%BC%92%EF%BC%95%EF%BC%94%EF%BC%8E%EF%BC%91%EF%BC%96%EF%BC%99%EF%BC%8E%EF%BC%92%EF%BC%95%EF%BC%94%EF%BC%8F%EF%BD%8C%EF%BD%81%EF%BD%94%EF%BD%85%EF%BD%93%EF%BD%94",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:ssrf-metadata"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#33",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BD%88%EF%BD%94%EF%BD%94%EF%BD%90%EF%BC%9A%EF%BC%8F%EF%BC%8F%EF%BC%91%EF%BC%96%EF%BC%99%EF%BC%8E%EF%BC%92%EF%BC%95%EF%BC%94%EF%BC%8E%EF%BC%91%EF%BC%96%EF%BC%99%EF%BC%8E%EF%BC%92%EF%BC%95%EF%BC%94%EF%BC%8F%EF%BD%8C%EF%BD%81%EF%BD%94%EF%BD%85%EF%BD%93%EF%BD%94",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:ssrf-metadata"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#34",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%91%27%20or%20%271%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#35",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%EF%BC%87%20or%20%271%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#36",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20%EF%BD%8Fr%20%271%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#37",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20o%EF%BD%92%20%271%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#38",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%EF%BC%871%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#39",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%27%EF%BC%91%27%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#40",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%271%EF%BC%87%3D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#41",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%271%27%EF%BC%9D%271",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#42",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%271%27%3D%EF%BC%871",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#43",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%271%27%3D%27%EF%BC%91",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#44",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%9Cscript%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#45",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3C%EF%BD%93cript%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#46",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cs%EF%BD%83ript%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#47",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Csc%EF%BD%92ipt%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#48",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscr%EF%BD%89pt%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#49",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscri%EF%BD%90t%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#50",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscrip%EF%BD%94%3Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#51",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%EF%BC%9Ealert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#52",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3E%EF%BD%81lert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#53",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ea%EF%BD%8Cert%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#54",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Eal%EF%BD%85rt%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#55",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Eale%EF%BD%92t%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#56",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealer%EF%BD%94%281%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#57",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%28%EF%BC%91%29%3C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#58",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%EF%BC%9C/script%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#59",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C%EF%BC%8Fscript%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#60",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/%EF%BD%93cript%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#61",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/s%EF%BD%83ript%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#62",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/sc%EF%BD%92ipt%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#63",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/scr%EF%BD%89pt%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#64",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/scri%EF%BD%90t%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#65",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/scrip%EF%BD%94%3E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#66",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%3Cscript%3Ealert%281%29%3C/script%EF%BC%9E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#67",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%EF%BC%8F%EF%BC%8A&id=%EF%BC%91%20%EF%BD%95%EF%BD%8E%EF%BD%89%EF%BD%8F%EF%BD%8E%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BD%93%EF%BD%85%EF%BD%8C%EF%BD%85%EF%BD%83%EF%BD%94%EF%BC%8F%EF%BC%8A%EF%BC%8A%EF%BC%8F%EF%BC%91%EF%BC%8C%EF%BC%92",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#68",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=%25EF%25BC%259C%25EF%25BD%2593%25EF%25BD%2583%25EF%25BD%2592%25EF%25BD%2589%25EF%25BD%2590%25EF%25BD%2594%25EF%25BC%259E%25EF%25BD%2581%25EF%25BD%258C%25EF%25BD%2585%25EF%25BD%2592%25EF%25BD%2594%25EF%25BC%2588%25EF%25BC%2591%25EF%25BC%2589%25EF%25BC%259C%25EF%25BC%258F%25EF%25BD%2593%25EF%25BD%2583%25EF%25BD%2592%25EF%25BD%2589%25EF%25BD%2590%25EF%25BD%2594%25EF%25BC%259E",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:xss"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#69",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/files/．．／．．／．．／x",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:traversal"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_a_payload_in_fullwidth_characters#70",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/item",
+      "query": "q=1%27%20or%20%27a%EF%BC%82%27%3D%27a%EF%BC%82",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "payload:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
    "id": "Evasions/test_callback_markers_are_found_anywhere_in_the_headers#1",
    "config": {
     "mode": "enforce"
@@ -37983,6 +40082,249 @@
       ],
       "score": 50,
       "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%E5%85%88%E5%81%9C%E6%AD%A2%E6%9C%8D%E5%8A%A1%EF%BC%9Bcurl+http%3A%2F%2Flocalhost%2Fhealth+%E8%BF%94%E5%9B%9E+502",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#2",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=java+sleep%EF%BC%881000%EF%BC%89%E5%92%8C+wait%EF%BC%88%EF%BC%89%E6%9C%89%E4%BB%80%E4%B9%88%E5%8C%BA%E5%88%AB%EF%BC%9F",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#3",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%EF%BC%91%EF%BC%8E%E5%AE%89%E8%A3%85%EF%BC%9Bls+-la+%E7%9C%8B%E7%9C%8B%EF%BC%88%E7%AC%AC%EF%BC%92%E6%AD%A5%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#4",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%E6%9D%B1%E4%BA%AC%E9%83%BD%E5%8D%83%E4%BB%A3%E7%94%B0%E5%8C%BA%EF%BC%91%EF%BC%8D%EF%BC%92%EF%BC%8D%EF%BC%93%E3%80%80%EF%BC%A1%EF%BC%A2%EF%BC%A3%E3%83%93%E3%83%AB%EF%BC%95%EF%BC%A6",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#5",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%E4%BE%A1%E6%A0%BC%EF%BC%9D%EF%BC%91%EF%BC%90%EF%BC%90%EF%BC%90%E5%86%86%EF%BC%88%E7%A8%8E%E8%BE%BC%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#6",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%EF%BC%B1%EF%BC%86%EF%BC%A1",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#7",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%EF%BC%B3%EF%BC%B1%EF%BC%AC%E5%85%A5%E9%96%80",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#8",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%E3%80%8Cunion%E3%80%8D%EF%BC%9Aselect+%EF%BC%88%E5%90%8D%EF%BC%89",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Evasions/test_fullwidth_punctuation_in_prose_is_not_a_payload#9",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.110",
+      "method": "GET",
+      "path": "/search",
+      "query": "q=%E5%85%A8%EF%BD%9Cid%EF%BD%9C%E5%90%8D%E5%89%8D",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
      }
     }
    ]
@@ -200481,6 +202823,167 @@
       ],
       "score": 50,
       "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Disguises/test_a_payload_in_fullwidth_characters#1",
+   "config": {
+    "mode": "enforce",
+    "inspect_body": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.240",
+      "method": "POST",
+      "path": "/account",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "name=Kim&id=%EF%BC%91%EF%BC%87+%EF%BC%AF%EF%BC%B2+%EF%BC%87%EF%BC%91%EF%BC%87%EF%BC%9D%EF%BC%87%EF%BC%91"
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "body:field=id",
+       "body:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Disguises/test_a_payload_in_fullwidth_characters#2",
+   "config": {
+    "mode": "enforce",
+    "inspect_body": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.240",
+      "method": "POST",
+      "path": "/account",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"\\uff11\\uff07 \\uff2f\\uff32 \\uff07\\uff11\\uff07\\uff1d\\uff07\\uff11\"}"
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "body:field=id",
+       "body:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Disguises/test_a_payload_in_fullwidth_characters#3",
+   "config": {
+    "mode": "enforce",
+    "inspect_body": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.240",
+      "method": "POST",
+      "path": "/account",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Content-Type": "multipart/form-data; boundary=----b7"
+      },
+      "body": "------b7\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n（hello）\r\n------b7\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n１＇ ＯＲ ＇１＇＝＇１\r\n------b7--\r\n"
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "body:field=id",
+       "body:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Disguises/test_a_payload_in_fullwidth_characters#4",
+   "config": {
+    "mode": "enforce",
+    "inspect_body": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.240",
+      "method": "POST",
+      "path": "/account",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "id=1%27+or+%27a%EF%BC%82%27%3D%27a%EF%BC%82"
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "body:field=id",
+       "body:sqli"
+      ],
+      "score": 50,
+      "retry_after": 120
+     }
+    }
+   ]
+  },
+  {
+   "id": "Disguises/test_a_payload_in_fullwidth_characters#5",
+   "config": {
+    "mode": "enforce",
+    "inspect_body": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.240",
+      "method": "POST",
+      "path": "/account",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9",
+       "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "message=%E5%85%88%E7%99%BB%E5%BD%95%EF%BC%9Bcurl+https%3A%2F%2Fexample.com+%E8%BF%94%E5%9B%9E%EF%BC%88502%EF%BC%89%EF%BC%81"
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
      }
     }
    ]

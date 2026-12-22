@@ -1465,9 +1465,16 @@ final class Shield
         if (Util::under($path, $this->cfg['body_exempt_paths'])) {
             return [];
         }
-        $found = Body::entries($contentType, substr($body, 0, $this->cfg['inspect_body_limit']), $this->bodyExempt);
-        // Each text as it is and with SQL comments as spaces, one at a time: a "/*" in one field must not hide the
-        // next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
+        $found = [];
+        foreach (Body::entries($contentType, substr($body, 0, $this->cfg['inspect_body_limit']), $this->bodyExempt) as [$name, $text]) {
+            $found[] = [$name, $text];
+            $plainText = Util::halfwidth($text);
+            if ($plainText !== $text) {
+                $found[] = [$name, $plainText];
+            }
+        }
+        // Each text as it is and with SQL comments as spaces, and both again with fullwidth characters as the ASCII they
+        // stand for, one at a time: a "/*" in one field must not hide the next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
         $texts = array_column($found, 1);
         $plain = array_map([Util::class, 'stripSqlComments'], $texts);
         $whole = [implode("\0", $texts)];

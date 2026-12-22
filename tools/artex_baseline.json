@@ -211,6 +211,23 @@
       "file": "skills/api-recon/scripts/harvest_static.py",
       "value": "sha256:57ec92f32ae5d40e"
     },
+    "homoglyph.fullwidth": {
+      "file": "skills/homoglyph/scripts/homoglyph.py",
+      "value": {
+        "first": 33,
+        "last": 126,
+        "shift": 65248
+      }
+    },
+    "homoglyph.policies": {
+      "file": "skills/homoglyph/scripts/homoglyph.py",
+      "value": [
+        "cyrillic",
+        "greek",
+        "fullwidth",
+        "mixed"
+      ]
+    },
     "pacing.backoff_source": {
       "file": "egress/egress.go",
       "value": "sha256:fafb17bdd52aa396"
