@@ -66,7 +66,7 @@ final class Admin
         }
         $out['body_exempt_fields'] = self::lines($in['body_exempt_fields'] ?? '');
         foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'inspect_body', 'encodings', 'races',
-                     'ai_recon', 'cloud', 'tripwire', 'decoy_surfaces', 'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
+                     'ai_recon', 'cloud', 'tripwire', 'decoy_surfaces', 'decoy_headers', 'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -198,6 +198,8 @@ final class Admin
             . esc_html__('Hidden-field tripwire: put a hidden field of each visitor\'s own in the login, registration and lost-password forms. Browsers never send it; whoever sends it back is blocked', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[decoy_surfaces]" value="1"' . $checked((bool) $s['decoy_surfaces']) . '> '
             . esc_html__('Decoy surfaces: in enforce mode, a client the shield is stopping that asks for /admin, /api/internal or /backup gets a fake staff console, internal API or backup listing instead of the 403: plain pages and data, seeded with fake credentials of its own. Using one blocks whoever does, and what it does in the fake console is logged. Visitors who are not stopped always get your site', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[decoy_headers]" value="1"' . $checked((bool) $s['decoy_headers']) . '> '
+            . esc_html__('Decoys that look like your site: the fake files, API and server above are sent with the same headers as your own pages, so they do not stand out. Request ids, nonces and cookies in them are made up, never a visitor\'s, and the cookies stay on the decoy\'s own address', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[campaigns]" value="1"' . $checked((bool) $s['campaigns']) . '> '
             . esc_html__('Campaigns: with the tripwire or the decoy surfaces on, a token given to one address and sent back from another within a day links the two, and every address linked is blocked, as long as the one that sent it. The log names the campaign (campaign:c-<address>); artex-shield timeline shows each address\'s history', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[sequences]" value="1"' . $checked((bool) $s['sequences']) . '> '

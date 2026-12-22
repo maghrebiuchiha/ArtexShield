@@ -1058,6 +1058,89 @@ return array (
       2 => true,
     ),
   ),
+  'site_headers' => 
+  array (
+    0 => 
+    array (
+      0 => 'Server',
+      1 => 'copy',
+    ),
+    1 => 
+    array (
+      0 => 'X-Powered-By',
+      1 => 'copy',
+    ),
+    2 => 
+    array (
+      0 => 'X-Request-Id',
+      1 => 'fresh',
+    ),
+    3 => 
+    array (
+      0 => 'X-Correlation-Id',
+      1 => 'fresh',
+    ),
+    4 => 
+    array (
+      0 => 'X-Trace-Id',
+      1 => 'fresh',
+    ),
+    5 => 
+    array (
+      0 => 'Content-Security-Policy',
+      1 => 'copy',
+    ),
+    6 => 
+    array (
+      0 => 'Strict-Transport-Security',
+      1 => 'copy',
+    ),
+    7 => 
+    array (
+      0 => 'X-Frame-Options',
+      1 => 'copy',
+    ),
+    8 => 
+    array (
+      0 => 'X-XSS-Protection',
+      1 => 'copy',
+    ),
+    9 => 
+    array (
+      0 => 'Referrer-Policy',
+      1 => 'copy',
+    ),
+    10 => 
+    array (
+      0 => 'Permissions-Policy',
+      1 => 'copy',
+    ),
+    11 => 
+    array (
+      0 => 'Cross-Origin-Opener-Policy',
+      1 => 'copy',
+    ),
+    12 => 
+    array (
+      0 => 'Cross-Origin-Resource-Policy',
+      1 => 'copy',
+    ),
+    13 => 
+    array (
+      0 => 'X-Generator',
+      1 => 'copy',
+    ),
+    14 => 
+    array (
+      0 => 'X-AspNet-Version',
+      1 => 'copy',
+    ),
+    15 => 
+    array (
+      0 => 'X-AspNetMvc-Version',
+      1 => 'copy',
+    ),
+  ),
   'mcp_answers' => 
   array (
     'initialize' => '{"protocolVersion":"2025-06-18","capabilities":{"resources":{},"tools":{}},"serverInfo":{"name":"ops-tools","title":"Operations tools","version":"1.4.2"}}',

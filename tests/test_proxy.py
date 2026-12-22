@@ -1303,6 +1303,37 @@ class DecoyMCPServer(ProxyTest):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
 
 
+class DecoyHeaders(ProxyTest):
+    """The decoys carry what the visitor gets of the site's headers, with hide_headers and server_header applied."""
+    config = {"mode": "enforce", "tripwire_secret": "tripwire-secret-0123", "tripwire_openapi_paths": ["/openapi.json"],
+              "decoy_headers": True}
+    server, powered = ["Apache/2.4.62"], ["PHP/8.3.1"]
+
+    async def test_as_the_visitor_gets_them(self):
+        self.origin.extra = (b"Server: Apache/2.4.62\r\nX-Powered-By: PHP/8.3.1\r\nX-Request-Id: 0f1e2d3c\r\n"
+                             b"Set-Cookie: PHPSESSID=8dk2j4n5b6m7; path=/; HttpOnly\r\n")
+        site = await self.fetch(get("/"))
+        r = await self.fetch(get("/openapi.json"))
+        for answer in (site, r):
+            self.assertEqual((answer.status, answer.get("Server"), answer.get("X-Powered-By")), (200, self.server, self.powered))
+        self.assertRegex(r.one("X-Request-Id"), "^[0-9a-f]{8}$")
+        self.assertRegex(r.one("Set-Cookie"), "^PHPSESSID=[a-z0-9]{12}; Path=/openapi.json; HttpOnly$")
+        self.assertRegex(r.one("Date"), r"^\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT$")
+        self.assertEqual(int(r.one("Content-Length")), len(r.body))
+
+
+class DecoyHeadersHidden(DecoyHeaders):
+    settings = {"hide_headers": ["X-Powered-By"], "server_header": "web"}
+    server, powered = ["web"], []
+
+
+class DecoyHeadersSetting(unittest.TestCase):
+    def test_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertFalse(load_settings(env=env).shield.decoy_headers)
+        self.assertTrue(load_settings(env=dict(env, ARTEX_SHIELD_DECOY_HEADERS="1")).shield.decoy_headers)
+
+
 class DecoySurfaces(ProxyTest):
     SECRET = "tripwire-secret-0123"
     config = {"mode": "enforce", "tripwire_secret": SECRET, "decoy_surfaces": ["admin", "api", "backup"]}
@@ -1823,6 +1854,8 @@ class Configuration(unittest.TestCase):
         self.assertIn("in X-Artex-Tripwire-Field;", out.getvalue())
         self.assertIn("The fake openapi.json is answered by the proxy at /openapi.json", out.getvalue())
         self.assertIn("The decoy MCP server is answered by the proxy at /mcp: JSON-RPC in a POST.", out.getvalue())
+        self.assertIn('\nvar __apiDocs = "/openapi.json";\n', out.getvalue())
+        self.assertIn('\nvar __mcpEndpoint = "/mcp";\n', out.getvalue())
         self.assertNotIn("decoy surfaces", out.getvalue())                     # off unless set
         out = StringIO()
         try:
@@ -2167,7 +2200,8 @@ class ProxyRunner(Runner):
                 {"script": 200, "check": 204}[route] if route else 405 if not forwarded else status)
         if code != want:
             self.fail(where, f"HTTP {code}, expected {want} for {d.action} (enforced {d.enforced}, decoy {d.decoy!r})")
-        if decoy and {k.lower(): v for k, v in decoy[1]} != {k: v for k, v in headers.items() if k != "connection"}:
+        if decoy and {k.lower(): v for k, v in decoy[1]} != {k: v for k, v in headers.items()
+                                                             if k not in ("connection", "date")}:
             self.fail(where, f"the decoy answered with {headers}, expected {decoy[1]}")
         if decoy and data != decoy[2]:
             self.fail(where, f"the decoy answered {data[:200]!r}, expected {decoy[2][:200]!r}")

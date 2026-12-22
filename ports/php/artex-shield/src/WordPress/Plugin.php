@@ -51,6 +51,7 @@ final class Plugin
         'ai_recon' => false,            // five missing chat, RAG and MCP paths of two kinds within ten minutes: hard
         'archive_paths' => [],          // paths only a web archive still lists (artex-shield archive-tripwire): hard
         'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
+        'decoy_headers' => false,       // the decoys carry the headers of the site's own pages
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
         'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
                                         // the two for a day, and every address linked is blocked
@@ -129,6 +130,7 @@ final class Plugin
             'race_threshold' => $s['races'] ? 10 : 0,
             'race_ignore_prefixes' => array_values((array) $s['race_ignore_prefixes']),
             'ai_recon_threshold' => $s['ai_recon'] ? 5 : 0,
+            'decoy_headers' => (bool) $s['decoy_headers'],
             'cloud_probes' => (bool) $s['cloud'],
             'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
             'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),
@@ -257,7 +259,7 @@ final class Plugin
             // one names the place: lure:html-comment, lure:js-bundle,
             // lure:robots-txt, lure:fake-config.
             $lures = Decoys::lures($secret);
-            Guard::serveText(self::lureConfigPath(), Decoys::lureConfig($lures));
+            Guard::serveText(self::lureConfigPath(), Decoys::lureConfig($lures), null, self::shield());
             add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n"
                 . Decoys::lureRobots($lures), 100);
             add_action('wp_footer', static function () use ($lures): void {

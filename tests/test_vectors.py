@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from artex_shield import (Config, Engagement, Shield, callback_domain, client_check, debug_build_html, debug_build_js,
                           lure_tokens, make_canaries, make_debug_build, make_git_decoy, make_honeytokens, read_tripwire,
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
-from artex_shield.decoys import mcp_reply
+from artex_shield.decoys import dress, header_mask, header_sample, mcp_reply, site_headers
 
 SPEC_DIR = os.environ.get("ARTEX_SPEC") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spec")
 SPEC = os.path.join(SPEC_DIR, "vectors.json")      # ARTEX_SPEC: another spec/ directory
@@ -65,6 +65,7 @@ class Runner:
         self.case, self.t0, self.failures = case, t0, []
         self.clock = Clock(t0)
         self.shield = Shield(make_config(case.get("config", {}), t0), clock=self.clock)
+        self.shield._seed = lambda: bytes(16)       # what decoy_headers draws new values from
 
     def fail(self, where, message):
         self.failures.append(f"{self.case['id']} step {where}: {message}")
@@ -108,6 +109,9 @@ class Runner:
             if got != step["expect"]:
                 self.fail(where, f"client check answered {got}, expected {step['expect']}")
 
+        elif "answered" in step:
+            a = step["answered"]
+            s.observe_headers(a["ip"], a["path"], a["status"], a["headers"])
         elif "malformed" in step:
             m = step["malformed"]
             s.malformed(m["ip"], m["kind"], m.get("method", ""), m.get("path", ""), m.get("user_agent", ""))
@@ -231,6 +235,17 @@ class Vectors(unittest.TestCase):
                                               item["callback_domain"])
             self.assertEqual((status, [list(h) for h in headers], body.decode()),
                              (item["status"], item["headers"], item["body"]), item)
+
+    def test_decoy_headers(self):
+        given = self.data["decoy_headers"]
+        for item in given["masks"]:
+            self.assertEqual(header_mask(item["value"]), item["mask"], item)
+        for item in given["samples"]:
+            self.assertEqual(header_sample(item["headers"]), item["sample"], item)
+        for item in given["worn"]:
+            self.assertEqual(site_headers(item["samples"]), item["common"], item)
+            self.assertEqual([list(h) for h in dress([tuple(h) for h in item["headers"]], item["common"],
+                                                     bytes.fromhex(item["seed"]), item["path"])], item["expect"], item)
 
     def test_callback_domains(self):
         for item in self.data["callback_domains"]:

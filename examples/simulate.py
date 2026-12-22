@@ -201,6 +201,13 @@ class Tally:
 # Every request a decoy surface answered, by address. The campaign's are
 # 203.0.113.x; one from anywhere else would be a real visitor sent to a decoy.
 SURFACED = []
+# The decoys wear the headers the site sends (Config(decoy_headers=True)): what
+# every page of this one carries, and the paths of the cookies decoys then set.
+# One that a page of the site would be sent back would take part in a visitor's
+# session there.
+WORN = [("X-Powered-By", "Express"), ("X-Request-Id", "4f9c2a710b3d4c5e"), ("Content-Security-Policy", "default-src 'self'"),
+        ("Set-Cookie", "sid=8dk2j4n5b6m7; Path=/; HttpOnly")]
+COOKIE_PATHS = set()
 
 
 def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", method="GET", body=None,
@@ -210,7 +217,8 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     clock.t += gap
     d = shield.check(ip, method, path, query, headers, body)
     if d.decoy:     # the decoy .git/, the fake openapi.json or a decoy surface answers, blocked or not; not observed
-        status = shield.decoy_reply(method, path, d.ip, query, headers, body)[0]
+        status, given, _ = shield.decoy_reply(method, path, d.ip, query, headers, body)
+        COOKIE_PATHS.update(re.findall(r"; Path=([^;]*)", " ".join(v for k, v in given if v.startswith("sid="))))
         if d.decoy in SURFACES:
             SURFACED.append(ip)
     else:
@@ -218,6 +226,7 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     if not d.stop and not d.decoy:
         kind = "text/html" if path in HTML else "application/json" if path.startswith("/api") else "text/plain"
         shield.observe(ip, path, status, d.induced, kind, d.method)
+        shield.observe_headers(ip, path, status, WORN)
     if log is not None:
         log.append((who, path + ("?" + query if query else ""), status, int(d.score), ",".join(d.hits)))
     return status
@@ -1541,6 +1550,7 @@ def main():
                            archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
                            body_exempt_fields=["content"], encoding_probes=True, encoding_ignore_prefixes=["/edi"],
                            race_threshold=10, framing_probes=True, ai_recon_threshold=5, tripwire_mcp_paths=["/mcp"],
+                           decoy_headers=True,
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1685,6 +1695,8 @@ def main():
     intact = evidence(written, clock)
     surfaced = sum(not ip.startswith("203.0.113.") for ip in SURFACED)
     print(f"requests from anyone outside the campaign answered by a decoy surface: {surfaced}")
+    stray = [c for c in COOKIE_PATHS for page in SITE if page == c or page.startswith(c.rstrip("/") + "/")]
+    print(f"cookies the decoys set, for {', '.join(sorted(COOKIE_PATHS))}: {len(stray)} would reach a page of the site")
     # Nobody who only opened or loaded a link may be in a campaign: not on the shield, nor in the log read back.
     read_back = Log()
     read_back.read(written)
@@ -1692,7 +1704,7 @@ def main():
                     | {k for k in shield._campaign_of if not k.startswith("203.0.113.")})
     print(f"visitors put in a campaign, by the shield or by the log read back: {len(joined)}")
     print(f"legitimate traffic: {tally.total(1)} requests from {tally.total(0)} clients, {stopped} stopped")
-    return stopped + surfaced + len(joined) + (0 if intact else 1)
+    return stopped + surfaced + len(stray) + len(joined) + (0 if intact else 1)
 
 
 def evidence(lines, clock, campaign="203.0.113.35"):

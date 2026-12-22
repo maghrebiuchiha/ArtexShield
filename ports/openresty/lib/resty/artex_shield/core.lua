@@ -44,6 +44,9 @@ local RACE_MEMORY = 8                     -- requests per client whose copies ar
 local RACE_WINDOW = 0.2                   -- copies this close together arrive "at once"
 local AI_MEMORY = 16                      -- AI paths remembered per client (ai_recon_threshold),
 local AI_WINDOW = 600                     -- for this long
+local SITE_SAMPLES = 16                   -- the site's answers its decoys' headers are learned from (decoy_headers),
+local SITE_TTL = 3600                     -- for how long,
+local SITE_KEPT = 30 * 86400              -- and how long that is kept with no more to learn from
 local FRAMING_WINDOW = 600                -- how long a kind of refused framing is remembered (framing_probes)
 local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
 local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
@@ -178,6 +181,10 @@ function _M.new(options, opts)
     self.openapi = {}
     for _, p in ipairs(cfg.tripwire_openapi_paths) do
         self.openapi[p] = true
+    end
+    -- What decoy_headers draws new values from; the tests set their own.
+    self.seed = function()
+        return crypto.random(16)
     end
     self.mcp = {}
     for _, p in ipairs(cfg.tripwire_mcp_paths) do
@@ -1962,6 +1969,60 @@ function Shield:check(addr, method, path, query, headers, body)
     return d
 end
 
+-- ---- the headers decoys wear ------------------------------------------------------------------
+-- Whether there is anything to learn from the site's answer to path with this
+-- status, for its decoys to wear (decoy_headers): only 2xx and 3xx answers
+-- count, but for 304, and not those to an allowlisted address, under an exempt
+-- path or for a static file (enum_ignore_extensions). dht: when what is worn
+-- was learned.
+function Shield:wants_headers(addr, path, status)
+    if not self.cfg.decoy_headers or status < 200 or status >= 400 or status == 304 then
+        return false
+    end
+    local age = self:now() - (self.tdict:get("dht") or -math.huge)
+    if age >= 0 and age < SITE_TTL then
+        return false
+    end
+    path = py.utf8(path or "/")
+    return not self.enum_skip_ext[util.extension(util.norm_path(path))] and not util.under(path, self.cfg.exempt_paths)
+        and not ip.in_nets(py.utf8(addr or ""), self.allowed)
+end
+
+-- Tell the shield the headers the site answered path with, each a {name, value}
+-- pair. log() calls it. Two workers may each write over an answer the other
+-- learned from; the next ones make up for it. dh: what is worn; dhs: the
+-- answers learned from since.
+function Shield:observe_headers(addr, path, status, headers)
+    if not self:wants_headers(addr, path, status) then
+        return
+    end
+    local cjson = require("cjson.safe")
+    local samples = cjson.decode(self.tdict:get("dhs") or "[]") or {}
+    samples[#samples + 1] = decoys.header_sample(headers)
+    if #samples < SITE_SAMPLES then
+        self.tdict:set("dhs", cjson.encode(samples), SITE_KEPT)
+        return
+    end
+    self.tdict:set("dh", cjson.encode(decoys.site_headers(samples)), SITE_KEPT)
+    self.tdict:set("dht", self:now(), SITE_KEPT)
+    self.tdict:delete("dhs")
+end
+
+-- The headers of a decoy you answer yourself at path, with the site's own added
+-- (decoy_headers); as they are with it off. The site's cookies are set for path
+-- alone, which your site must not serve; without one there are none.
+function Shield:dress(headers, path)
+    if not self.cfg.decoy_headers then
+        return headers
+    end
+    local cjson = require("cjson.safe")
+    local site = cjson.decode(self.tdict:get("dh") or "null")
+    if type(site) ~= "table" then
+        site = decoys.site_headers(cjson.decode(self.tdict:get("dhs") or "[]") or {})
+    end
+    return decoys.dress(headers, site, self.seed(), path)
+end
+
 -- The answer to a request check() gave a decision.decoy: {status, headers =
 -- {{name, value}, ...}, body}. Send it instead of the site, and do not pass
 -- its status to observe(). "git": GET or HEAD of a file in the decoy .git/
@@ -1972,9 +2033,9 @@ end
 -- 405. A decoy surface answers as
 -- decoys.surface_reply says, with credentials made for that client; query,
 -- headers and body (as check() was given them) say whether the request
--- presents one the shield planted, which signs it in.
-function Shield:decoy_reply(method, path, addr, query, headers, body)
-    local npath = util.norm_path(py.utf8(path or "/"))
+-- presents one the shield planted, which signs it in. With decoy_headers, each
+-- carries the site's own headers too.
+local function decoy_answer(self, method, npath, addr, query, headers, body)
     if self.openapi[npath] then
         return decoys.tripwire_openapi_reply(py.utf8(method or "GET"), self:tripwire_openapi(addr))
     end
@@ -2002,6 +2063,14 @@ function Shield:decoy_reply(method, path, addr, query, headers, body)
         self.git = decoys.git_decoy(self.cfg.git_decoy_secret)
     end
     return decoys.git_decoy_reply(self.git, py.utf8(method or "GET"), sub(npath, 1, 6) == "/.git/" and sub(npath, 7) or nil)
+end
+
+function Shield:decoy_reply(method, path, addr, query, headers, body)
+    local npath = util.norm_path(py.utf8(path or "/"))
+    local r = decoy_answer(self, method, npath, addr, query, headers, body)
+    r.headers = self:dress(r.headers, surface_of(self, npath) ~= "" and ""
+        or (self.openapi[npath] or self.mcp[npath]) and npath or "/.git")
+    return r
 end
 
 -- ---- the hidden-field tripwire ----------------------------------------------------------------

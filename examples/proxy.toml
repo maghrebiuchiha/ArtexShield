@@ -50,6 +50,8 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 #                                   # backups at /admin, /api/internal, /backup instead of the 403; needs tripwire_secret
 # callback_domain = "cb.example.com"   # the fake openapi.json and the surfaces' configs name hosts <token>.<this>;
 #                                   # point it at `artex-shield callbacks serve`; needs tripwire_secret
+# decoy_headers = true              # every decoy is sent with the headers of the site's own pages; ids, nonces and
+#                                   # cookies are made up, never a visitor's
 # campaign_window = 86400           # a tripwire token given to one address and sent from another within this
 #                                   # many seconds links them, and every address linked is blocked; needs tripwire_secret
 # archive_paths = ["/legacy/admin-f9547be237/login"]   # pages a web archive captured and the site took down;

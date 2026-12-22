@@ -37,6 +37,9 @@ final class Shield
     private const RACE_WINDOW = 0.2;             // copies this close together arrive "at once"
     private const AI_MEMORY = 16;                // AI paths remembered per client (ai_recon_threshold),
     private const AI_WINDOW = 600.0;             // for this long
+    private const SITE_SAMPLES = 16;             // the site's answers its decoys' headers are learned from (decoy_headers),
+    private const SITE_TTL = 3600.0;             // for how long,
+    private const SITE_KEPT = 30 * 86400;        // and how long that is kept with no more to learn from
     private const FRAMING_WINDOW = 600.0;        // how long a kind of refused framing is remembered (framing_probes)
     private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
@@ -57,6 +60,8 @@ final class Shield
     private ?string $tripwire;               // the tripwire's secret (tripwire_secret), null when it is off
     private array $openapi = [];             // tripwire_openapi_paths: path => true
     private array $mcp = [];                 // tripwire_mcp_paths: path => true
+    /** What decoy_headers draws new values from; the tests set their own. */
+    public ?\Closure $seed = null;
     private array $surfaces = [];            // decoy_surfaces: [name, path] each
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
@@ -718,6 +723,45 @@ final class Shield
         return [['behavior:git-dumper', 100.0, false]];
     }
 
+    // ---- the headers decoys wear --------------------------------------------------------
+    /**
+     * Tell the shield the headers the site answered $path with, each a [name, value] pair, for its decoys to wear
+     * (decoy_headers). Only 2xx and 3xx answers count, but for 304, and not those to an allowlisted address, under an
+     * exempt path or for a static file (enum_ignore_extensions). Guard calls it.
+     */
+    public function observeHeaders(string $ip, string $path, int $status, array $headers): void
+    {
+        if (!$this->cfg['decoy_headers'] || $status < 200 || $status >= 400 || $status === 304
+            || isset($this->enumSkipExt[Util::extension(Util::normPath($path))])
+            || Util::under($path, $this->cfg['exempt_paths']) || Ip::inNets($ip, $this->allowed)) {
+            return;
+        }
+        $now = $this->now();
+        $site = $this->store->get('dh') ?? ['t' => null, 'at' => 0.0, 's' => []];
+        if ($site['t'] !== null && $now - $site['at'] >= 0 && $now - $site['at'] < self::SITE_TTL) {
+            return;
+        }
+        $site['s'][] = Decoys::headerSample($headers);
+        if (count($site['s']) >= self::SITE_SAMPLES) {
+            $site = ['t' => Decoys::siteHeaders($site['s']), 'at' => $now, 's' => []];
+        }
+        $this->store->set('dh', $site, self::SITE_KEPT);
+    }
+
+    /**
+     * The headers of a decoy you answer yourself at $path, with the site's own added (decoy_headers); as they are with
+     * it off. The site's cookies are set for $path alone, which your site must not serve; without one there are none.
+     */
+    public function dress(array $headers, string $path = ''): array
+    {
+        if (!$this->cfg['decoy_headers']) {
+            return $headers;
+        }
+        $site = $this->store->get('dh');
+        return Decoys::dress($headers, $site === null ? [] : $site['t'] ?? Decoys::siteHeaders($site['s']),
+            $this->seed !== null ? ($this->seed)() : random_bytes(16), $path);
+    }
+
     /**
      * The answer to a request check() gave a Decision::$decoy: ['status' => 200, 'headers' => [[name, value]],
      * 'body' => '...']. Send it instead of running the site, and do not pass its status to observe(). "git": GET or
@@ -725,12 +769,22 @@ final class Shield
      * methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the client at $ip (Decision::$ip),
      * other methods 405. "mcp": a JSON-RPC call in a POST gets the decoy MCP server's answer (Decoys::mcpReply),
      * other methods 405. A decoy surface answers as Decoys::surfaceReply says, with credentials made for that client;
-     * the query, headers and body say whether the request presents one the shield planted, which signs it in.
+     * the query, headers and body say whether the request presents one the shield planted, which signs it in. With
+     * decoy_headers, each carries the site's own headers too.
      */
     public function decoyReply(string $method, string $path, string $ip = '', string $query = '', array $headers = [],
                                ?string $body = null): array
     {
         $npath = Util::normPath($path);
+        $r = $this->decoyAnswer($method, $npath, $ip, $query, $headers, $body);
+        $r['headers'] = $this->dress($r['headers'], $this->surface($npath) !== '' ? ''
+            : (isset($this->openapi[$npath]) || isset($this->mcp[$npath]) ? $npath : '/.git'));
+        return $r;
+    }
+
+    private function decoyAnswer(string $method, string $npath, string $ip, string $query, array $headers,
+                                 ?string $body): array
+    {
         if (isset($this->openapi[$npath])) {
             return Decoys::tripwireOpenapiReply($method, $this->tripwireOpenapi($ip));
         }

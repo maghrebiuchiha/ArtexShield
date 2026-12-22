@@ -306,6 +306,29 @@ check('the fake MCP server is the tripwire\'s, and a sweep of AI paths is hard, 
     truthy(str_contains($log(), '"recon:ai-endpoints"'), 'and says why');
 });
 
+check('the decoys carry the headers of the site\'s own pages when told to, and no visitor\'s cookie', function () {
+    $worn = static function (string $path): array {
+        $h = http('GET', $path)[1];
+        return [$h['x-request-id'][0] ?? '', $h['content-security-policy'][0] ?? '', $h['set-cookie'] ?? []];
+    };
+    $on = ['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json'], 'lures' => true];
+    site($on);
+    http('GET', '/shop');
+    same(['', '', []], $worn('/openapi.json'), 'off by default');
+    site($on + ['decoy_headers' => true]);
+    same(['', '', []], $worn('/openapi.json'), 'nothing to learn from yet');
+    [$id, $policy, $cookies] = $worn('/shop');
+    foreach (['/openapi.json', '/config/production.yml'] as $path) {
+        [$fresh, $same, $own] = $worn($path);
+        truthy(preg_match('/^[0-9a-f]{16}$/', $fresh) === 1 && $fresh !== $id, "$path: $fresh");
+        same($policy, $same);
+        same(2, count($own), implode(' | ', $own));
+        truthy(preg_match('~^shop_session=([a-z0-9]{19}); Path=' . $path . '; HttpOnly$~', $own[0], $m) === 1
+            && !str_contains($cookies[0], $m[1]), $own[0]);
+        truthy(preg_match("~^theme=[a-z]{4}; Path=$path$~", $own[1]) === 1, $own[1]);
+    }
+});
+
 check('decoy surfaces are off unless turned on; on, a stopped client explores a fake console, API and backups', function () use ($content) {
     $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
     $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
@@ -586,7 +609,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
-        'tripwire_mcp_paths' => "/mcp/\n/api/mcp", 'ai_recon' => '1',
+        'tripwire_mcp_paths' => "/mcp/\n/api/mcp", 'ai_recon' => '1', 'decoy_headers' => '1',
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
         'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/",
@@ -600,7 +623,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/healthz', '/status'], $out['exempt_paths']);
     same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
     same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
-    same([true, ['/mcp', '/api/mcp']], [$out['ai_recon'], $out['tripwire_mcp_paths']]);
+    same([true, ['/mcp', '/api/mcp'], true], [$out['ai_recon'], $out['tripwire_mcp_paths'], $out['decoy_headers']]);
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);

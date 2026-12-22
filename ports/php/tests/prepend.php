@@ -307,6 +307,22 @@ check('the fake MCP server and sweeps of AI paths: each off unless its variable 
     truthy(str_contains((string) @file_get_contents($errors), '"tripwire:mcp"'), 'the event names it');
 });
 
+check('decoy headers: off unless ARTEX_SHIELD_DECOY_HEADERS is on; on, the decoys carry those of the site\'s pages', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32', 'TRIPWIRE' => '1',
+        'TRIPWIRE_OPENAPI_PATHS' => '/openapi.json', 'LURES' => '1'];
+    foreach (['off' => [], 'on' => ['DECOY_HEADERS' => '1']] as $name => $more) {
+        [$port] = server("headers-$name", $env + $more, true);
+        $page = http($port, 'GET', '/shop', from('203.0.113.106'))[1];
+        foreach (['/openapi.json', '/config/production.yml'] as $path) {
+            [$status, $h] = http($port, 'GET', $path, from('203.0.113.107'));
+            same(200, $status);
+            same($more ? $page['content-security-policy'] : null, $h['content-security-policy'] ?? null, "$path, $name");
+            same((bool) $more, str_contains($h['set-cookie'] ?? '', "; Path=$path"), "$path, $name");
+            truthy(($h['x-request-id'] ?? '') !== $page['x-request-id'], 'never the one of a page');
+        }
+    }
+});
+
 check('decoy surfaces: off unless ARTEX_SHIELD_DECOY_SURFACES names them; on, a stopped client gets a fake console', function () {
     $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];
@@ -555,7 +571,8 @@ check('decoys.php prints what to plant, from the same secret', function () use (
         . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_TRIPWIRE_MCP_PATHS=/mcp ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n")
         && str_contains($out, 'answered by prepend.php at /openapi.json')
-        && str_contains($out, 'answered by prepend.php at /mcp'), 'the tripwire: where to print the field');
+        && str_contains($out, 'answered by prepend.php at /mcp')
+        && str_contains($out, 'var __apiDocs = "/openapi.json";') && str_contains($out, 'var __mcpEndpoint = "/mcp";'), 'the tripwire: where to print the field');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup,admin '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'answered by prepend.php at /admin, /backup,'), 'the decoy surfaces: where they answer');

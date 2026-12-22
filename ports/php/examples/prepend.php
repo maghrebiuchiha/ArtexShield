@@ -86,6 +86,11 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         'cloud_probes' => $on('CLOUD_PROBES'),
         'cloud_ignore_prefixes' => $list('CLOUD_IGNORE_PREFIXES'),           // e.g. /storage
         'cloud_ignore_hosts' => $list('CLOUD_IGNORE_HOSTS'),                 // e.g. s3.example.com
+        // Decoys that look like the site, off unless ARTEX_SHIELD_DECOY_HEADERS is on: every
+        // decoy is sent with the headers the site's own pages have (Server, X-Powered-By, a
+        // request id, a content policy, cookies), as learned from them. Ids, nonces and
+        // cookies are made up, never a visitor's, and cookies are for the decoy's path alone.
+        'decoy_headers' => $on('DECOY_HEADERS'),
         // A tamper-evident log, off unless ARTEX_SHIELD_EVENT_CHAIN is on: each event line
         // carries the hash of the one before it (artex-shield verify-log checks them), or,
         // with ARTEX_SHIELD_EVENT_CHAIN_SECRET, an HMAC under that secret.
@@ -167,10 +172,11 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
     $dir = $env('DATA_DIR') ?: sys_get_temp_dir() . '/artex-shield';
     try {
         $store = new ArtexShield\Store\FileStore($dir);
-        ArtexShield\Guard::protect(new ArtexShield\Shield($settings, $store));
+        $shield = new ArtexShield\Shield($settings, $store);
+        ArtexShield\Guard::protect($shield);
         if ($lures !== null) {
             ArtexShield\Guard::serveText($env('LURE_CONFIG_PATH') ?: '/config/production.yml',
-                ArtexShield\Decoys::lureConfig($lures));
+                ArtexShield\Decoys::lureConfig($lures), null, $shield);
         }
         if (random_int(1, 1000) === 1) {
             register_shutdown_function([$store, 'prune']);     // now and then, remove expired entries

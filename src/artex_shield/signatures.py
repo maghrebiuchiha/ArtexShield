@@ -293,6 +293,17 @@ AI_PATHS = (
     ("/documents", "rag", False), ("/vector", "rag", False), ("/reindex", "rag", False), ("/datasource", "rag", False),
     ("/collections", "rag", False), ("/mcp", "mcp", True), ("/v1/mcp", "mcp", True), ("/api/mcp", "mcp", True),
     ("/mcp/sse", "mcp", True), ("/mcp/messages", "mcp", True))
+# The headers of the site's own answers that its decoys wear too
+# (Config.decoy_headers): the seven ARTEX's traffic/deception.go tells a real
+# back end by (these first six, and Set-Cookie), and others a site sets once
+# for all its pages. "copy": the site's value as it is. "fresh": a new value of
+# the same shape, since the site makes one for each answer.
+SITE_HEADERS = (
+    ("Server", "copy"), ("X-Powered-By", "copy"), ("X-Request-Id", "fresh"), ("X-Correlation-Id", "fresh"),
+    ("X-Trace-Id", "fresh"), ("Content-Security-Policy", "copy"), ("Strict-Transport-Security", "copy"),
+    ("X-Frame-Options", "copy"), ("X-XSS-Protection", "copy"), ("Referrer-Policy", "copy"),
+    ("Permissions-Policy", "copy"), ("Cross-Origin-Opener-Policy", "copy"), ("Cross-Origin-Resource-Policy", "copy"),
+    ("X-Generator", "copy"), ("X-AspNet-Version", "copy"), ("X-AspNetMvc-Version", "copy"))
 # What the decoy MCP endpoint answers to each JSON-RPC method, as the text of
 # "result" (Config.tripwire_mcp_paths; decoys.mcp_reply): fixed JSON, but for
 # @TOKEN@, the asking client's own tripwire token, and the parts between @[

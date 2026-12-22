@@ -34,6 +34,9 @@ local function configure(cfg, hold_replies)
     cfg.clock = clock
     cfg.on_event = function() end
     local s = edge.configure(cfg)
+    s.seed = function()                                -- what decoy_headers draws new values from
+        return string.rep("\0", 16)
+    end
     local check = s.check
     s.check = function(self, addr, method, path, query, headers, body)
         local d = check(self, addr, method, path, query, headers, body)
@@ -123,6 +126,10 @@ function _M.step()
         local c = step.client_check
         local r = real_reply(s, c.ip, c.query, null(c.headers) and {} or c.headers, c.secure == true)
         return answer({status = r.status, headers = r.headers})
+    elseif not null(step.answered) then
+        local a = step.answered
+        s:observe_headers(a.ip, a.path, a.status, a.headers)
+        return answer({})
     elseif not null(step.malformed) then
         local m = step.malformed
         s:malformed(m.ip, m.kind, not null(m.method) and m.method or "", not null(m.path) and m.path or "",

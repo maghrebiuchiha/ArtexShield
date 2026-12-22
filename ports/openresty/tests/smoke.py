@@ -89,6 +89,22 @@ def settle():
     time.sleep(0.2)                     # the statuses go back to the shield in a timer after each response
 
 
+# ---- decoys that look like the site: the headers of what it answers, learned by all workers together --------
+# First of all, since what they wear is learned from the first 16 answers and then kept for an hour.
+for _ in range(16):
+    status, shop, _ = fetch("/shop", "198.51.100.243")
+status, headers, body = fetch("/openapi.json", "203.0.113.243")
+expect("a decoy carries what the site behind nginx sends with its pages, each value new",
+       headers.get("x-powered-by") == "PHP/8.3.1" and re.fullmatch("[0-9a-f]{16}", headers.get("x-request-id", ""))
+       and headers["x-request-id"] != shop["x-request-id"]
+       and re.fullmatch(r"shop=[0-9a-f]{8}; Path=/openapi\.json; HttpOnly\|theme=[a-z]{4}; Path=/openapi\.json",
+                        "|".join(headers.get("set-cookie", []))) and "0f0f0f0f" not in headers["set-cookie"][0], headers)
+expect("nginx's own headers once, and none it hides", headers.get("x-frame-options") == "DENY"
+       and headers.get("server") == shop.get("server") and "x-generator" not in headers, headers)
+status, headers, body = fetch("/config/production.yml", "203.0.113.243")
+expect(f"the fake config file too ({status})", status == 200 and headers.get("x-powered-by") == "PHP/8.3.1"
+       and int(headers["content-length"]) == len(body) > 0, headers)
+
 # ---- a visitor --------------------------------------------------------------------------------
 status, headers, body = fetch("/", "198.51.100.1")
 expect(f"a page is served through the edge ({status})", status == 200 and b"page" in body)

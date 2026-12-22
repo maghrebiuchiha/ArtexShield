@@ -22,9 +22,9 @@ from . import client_check as _cc
 from .body import FORM, MULTIPART, charset_name, entries, exempts, field_label, header_params, spelling
 from .chain import Chain
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
-                     callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, mcp_reply,
-                     read_tripwire, surface_reply, tripwire_field, tripwire_openapi, tripwire_openapi_reply,
-                     tripwire_token)
+                     callback_domain, dress, git_decoy_reply, header_sample, lure_tokens, make_git_decoy, make_lures,
+                     mcp_reply, read_tripwire, site_headers, surface_reply, tripwire_field, tripwire_openapi,
+                     tripwire_openapi_reply, tripwire_token)
 from .signatures import (AI_PATHS, AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE,
                          BROWSER_UA, CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, FRAMING_KINDS, HARD_UA,
                          MATRIX_METHODS, MISSING_SENSITIVE, ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS,
@@ -60,6 +60,7 @@ _RACE_WINDOW = 0.2                   # copies this close together arrive "at onc
 _FRAMING_WINDOW = 600.0              # how long a kind of refused framing is remembered (Config.framing_probes)
 _AI_LEAST, _AI_MEMORY = 3, 16        # what Config.ai_recon_threshold may be, and AI paths remembered per client
 _AI_WINDOW = 600.0                   # for this long
+_SITE_SAMPLES, _SITE_TTL = 16, 3600.0    # the site's answers its decoys' headers are learned from, and for how long
 _CAMPAIGN_SIZE = 64                  # addresses one campaign holds
 _SEQ_MEMORY = 32                     # paths in a client's sequence (Config.sequence_window)
 
@@ -412,6 +413,16 @@ class Config:
     # that client. Letters are lower-cased and trailing dots dropped. Needs
     # tripwire_secret.
     callback_domain: str = ""
+    # Decoys that look like the site, off by default. ARTEX calls an answer a
+    # trap when its path was only seen where a browser shows nothing and it
+    # lacks the headers the site's other answers carry
+    # (traffic/deception.go). With this on, every decoy the shield answers
+    # carries them (signatures.SITE_HEADERS and cookies), learned from what the
+    # adapters see the site answer: 16 answers, then again an hour later.
+    # Request ids, nonces and cookie values are never copied: a decoy gets new
+    # ones of the same shape, and its cookies are for its own path alone, so
+    # they never reach your site. The decoy surfaces set none of the site's.
+    decoy_headers: bool = False
     # Campaign linking, off unless set: a number of seconds. A tripwire token
     # given to one client that comes back from another address within this
     # long of being given puts both in one campaign, and every address in it is
@@ -763,6 +774,12 @@ class Shield:
         self._tripwire: Optional[str] = self.cfg.tripwire_secret or None
         self._mcp = frozenset(_prefixes(self.cfg.tripwire_mcp_paths, "tripwire_mcp_paths"))
         self._openapi = frozenset(_prefixes(self.cfg.tripwire_openapi_paths, "tripwire_openapi_paths"))
+        # decoy_headers: what the site's answers have in common and when that was learned, the answers seen since,
+        # and what the values new for each answer are drawn from.
+        self._site: Optional[List[List[str]]] = None
+        self._site_at = 0.0
+        self._site_seen: List[List[List[str]]] = []
+        self._seed = lambda: secrets.token_bytes(16)
         self._surfaces = tuple((name, SURFACE_PATHS[name]) for name in SURFACES if name in self.cfg.decoy_surfaces)
         self.stats = {"requests": 0, "throttled": 0, "blocked": 0, "friendly": 0, "unidentified": 0, "refused": 0}
         self._unidentified_warned: Optional[float] = None
@@ -1245,6 +1262,35 @@ class Shield:
         t.git = at, kinds | kind | _GIT_FIRED
         return [("behavior:git-dumper", 100.0, False)]
 
+    def observe_headers(self, ip: str, path: str, status: int, headers: Iterable[Tuple[str, str]]) -> None:
+        """Tell the shield the headers the site answered `path` with, each a
+        (name, value) pair, for its decoys to wear (Config.decoy_headers). Only
+        2xx and 3xx answers count, but for 304, and not those to an allowlisted
+        address, under an exempt path or for a static file
+        (enum_ignore_extensions). The adapters call it."""
+        if (not self.cfg.decoy_headers or not 200 <= status < 400 or status == 304
+                or _extension(_norm_path(path)) in self._enum_skip_ext or _under(path, self._exempt)
+                or _in_nets(ip, self._allowed)):
+            return
+        now = self.clock()
+        with self._lock:
+            if self._site is not None and 0 <= now - self._site_at < _SITE_TTL:
+                return
+            self._site_seen.append(header_sample(headers))
+            if len(self._site_seen) >= _SITE_SAMPLES:
+                self._site, self._site_at, self._site_seen = site_headers(self._site_seen), now, []
+
+    def dress(self, headers: List[Tuple[str, str]], path: str = "") -> List[Tuple[str, str]]:
+        """The headers of a decoy you answer yourself at `path`, with the
+        site's own added (Config.decoy_headers); as they are with it off. The
+        site's cookies are set for `path` alone, which your site must not
+        serve; without one there are none."""
+        if not self.cfg.decoy_headers:
+            return headers
+        with self._lock:
+            site = self._site if self._site is not None else site_headers(self._site_seen)
+        return dress(headers, site, self._seed(), path)
+
     def decoy_reply(self, method: str, path: str, ip: str = "", query: str = "",
                     headers: Optional[Dict[str, str]] = None,
                     body: Optional[bytes] = None) -> Tuple[int, List[Tuple[str, str]], bytes]:
@@ -1260,8 +1306,15 @@ class Shield:
         (decoys.mcp_reply), other methods 405. A decoy
         surface answers as decoys.surface_reply says, with credentials made
         for that client; the query, headers and body say whether the request
-        presents one the shield planted, which signs it in."""
+        presents one the shield planted, which signs it in. With
+        Config.decoy_headers, each carries the site's own headers too."""
         npath = _norm_path(path)
+        status, out, data = self._decoy_reply(method, npath, ip, query, headers, body)
+        return status, self.dress(out, "" if self._surface(npath) else npath if npath in self._openapi
+                                  or npath in self._mcp else "/.git"), data
+
+    def _decoy_reply(self, method: str, npath: str, ip: str, query: str, headers: Optional[Dict[str, str]],
+                     body: Optional[bytes]) -> Tuple[int, List[Tuple[str, str]], bytes]:
         if npath in self._openapi:
             return tripwire_openapi_reply(method, self.tripwire_openapi(ip))
         if npath in self._mcp:

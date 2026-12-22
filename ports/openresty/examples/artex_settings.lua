@@ -56,6 +56,9 @@
 --                                   enforce mode, a client the edge is stopping that asks for /admin,
 --                                   /api/internal or /backup gets a fake console, API or backup listing instead
 --                                   of the 403; needs ARTEX_SHIELD_TRIPWIRE_SECRET
+--   ARTEX_SHIELD_DECOY_HEADERS      1 to send every decoy with the headers the site behind nginx sends with its pages
+--                                   (X-Powered-By, a request id, a content policy, cookies), so none stands out.
+--                                   Ids, nonces and cookies are made up, never a visitor's
 --   ARTEX_SHIELD_CALLBACK_DOMAIN    a domain of yours where nothing real lives (cb.example.com): the fake
 --                                   openapi.json, the fake MCP server's file and the decoy configs then name
 --                                   hosts under it, one per client; needs ARTEX_SHIELD_TRIPWIRE_SECRET. See "Callback names" in the
@@ -120,6 +123,7 @@ function _M.from_env()
         tripwire_openapi_paths = list(os.getenv("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS")),
         tripwire_mcp_paths = list(os.getenv("ARTEX_SHIELD_TRIPWIRE_MCP_PATHS")),
         decoy_surfaces = list(os.getenv("ARTEX_SHIELD_DECOY_SURFACES")),
+        decoy_headers = on("ARTEX_SHIELD_DECOY_HEADERS"),
         callback_domain = set("ARTEX_SHIELD_CALLBACK_DOMAIN"),
         admin_token = set("ARTEX_SHIELD_ADMIN_TOKEN"),
     }

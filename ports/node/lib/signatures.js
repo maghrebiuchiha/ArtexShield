@@ -35,6 +35,7 @@ module.exports = {
   RELAY_HEADERS: new Set(P.relay_headers),
   OPENING_PROBE_PATHS: P.opening_probe_paths,
   AI_PATHS: P.ai_paths,
+  SITE_HEADERS: P.site_headers,
   MCP_ANSWERS: new Map(Object.entries(P.mcp_answers)),
   TRACKING_PARAM_PREFIXES: P.tracking_param_prefixes,
   TRACKING_PARAMS: new Set(P.tracking_params),

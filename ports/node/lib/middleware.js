@@ -51,7 +51,9 @@ function reply(d) {
 }
 
 function send(res, status, headers, body) {
-  for (const [k, v] of headers) res.setHeader(k, v);
+  const all = new Map();                            // Set-Cookie may come more than once
+  for (const [k, v] of headers) all.set(k, all.has(k) ? [].concat(all.get(k), v) : v);
+  for (const [k, v] of all) res.setHeader(k, v);
   res.statusCode = status;
   res.end(body);
 }
@@ -131,7 +133,19 @@ function readAhead(req, limit) {
   });
 }
 
-/** Call `fn(status, contentType)` when the response's head is written. */
+/** The headers `res` is about to be sent with, as [name, value] pairs; `given`: those passed to writeHead(). */
+function headersOf(res, given) {
+  const out = new Map(Object.entries(res.getHeaders()));
+  const own = new Map();
+  const pairs = Array.isArray(given) ? (Array.isArray(given[0]) ? given
+    : given.flatMap((k, i) => (i % 2 ? [] : [[k, given[i + 1]]]))) : Object.entries(given || {});
+  for (const [k, v] of pairs) own.set(String(k).toLowerCase(), (own.get(String(k).toLowerCase()) || []).concat(v));
+  for (const [k, v] of own) out.set(k, v);
+  return [...out].flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
+}
+
+/** Call `fn(status, contentType, headers)` when the response's head is written;
+ * `headers()` gives them all, as [name, value] pairs. */
 function watch(res, fn) {
   const writeHead = res.writeHead;
   let seen = false;
@@ -148,7 +162,7 @@ function watch(res, fn) {
       }
       if (!type) type = String(res.getHeader("content-type") || "");
       try {
-        fn(Number(statusCode), type);
+        fn(Number(statusCode), type, () => headersOf(res, given));
       } catch (e) {
         if (console && console.error) console.error("artex-shield: observe failed", e);
       }
@@ -184,7 +198,10 @@ function artexShield(shield) {
         req.artexTripwireField = field;
         if (res.locals && typeof res.locals === "object") res.locals.artexTripwireField = field;
       }
-      watch(res, (status, type) => shield.observe(ip, path, status, d.induced, type, d.method));
+      watch(res, (status, type, sent) => {
+        shield.observe(ip, path, status, d.induced, type, d.method);
+        if (shield.cfg.decoyHeaders) shield.observeHeaders(ip, path, status, sent());
+      });
       return next();
     };
     if (reading === null) return decide(null);

@@ -193,6 +193,17 @@ local DEFAULTS = {
     -- and text, seeded with tripwire tokens made for that client; a credential
     -- the shield planted signs in. Needs tripwire_secret.
     decoy_surfaces = list(),
+    -- Decoys that look like the site, off by default. ARTEX calls an answer a
+    -- trap when its path was only seen where a browser shows nothing and it
+    -- lacks the headers the site's other answers carry (traffic/deception.go).
+    -- With this on, every decoy the shield answers carries them (patterns.json's
+    -- site_headers, and cookies), learned from what the site behind nginx
+    -- answers: 16 answers, then again an hour later; nginx puts its own headers
+    -- (Server, add_header) on the decoys by itself. Request ids, nonces and
+    -- cookie values are never copied: a decoy gets new ones of the same shape,
+    -- and its cookies are for its own path alone, so they never reach the site.
+    -- The decoy surfaces set none of the site's.
+    decoy_headers = false,
     -- Callback names, off unless set: a domain of yours where nothing real
     -- lives, such as cb.example.com. The fake openapi.json and the configs
     -- among the decoy surfaces then name hosts under it, <token>.<domain>,
@@ -608,7 +619,7 @@ function _M.make(options)
     end
     c.engagements = engagements
     for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain",
-            "inspect_body", "encoding_probes", "framing_probes"}) do
+            "inspect_body", "encoding_probes", "framing_probes", "decoy_headers"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

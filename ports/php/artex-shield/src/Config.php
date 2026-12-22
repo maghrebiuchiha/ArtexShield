@@ -191,6 +191,13 @@ final class Config
         // which links it back to that client. Letters are lower-cased and
         // trailing dots dropped. Needs tripwire_secret.
         'callback_domain' => '',
+        // Decoys that look like the site, off by default. ARTEX calls an answer a trap when its path was only seen where
+        // a browser shows nothing and it lacks the headers the site's other answers carry (traffic/deception.go). With
+        // this on, every decoy the shield answers carries them (patterns.json's site_headers, and cookies), learned
+        // from what PHP answers: 16 answers, then again an hour later. Request ids, nonces and cookie values are never
+        // copied: a decoy gets new ones of the same shape, and its cookies are for its own path alone, so they never
+        // reach the site. The decoy surfaces set none of the site's.
+        'decoy_headers' => false,
         // Campaign linking, off unless set: a number of seconds. A tripwire
         // token given to one client that comes back from another address
         // within this long of being given puts both in one campaign, and every

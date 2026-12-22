@@ -41,9 +41,10 @@ import tempfile
 import time
 import urllib.parse
 from collections import deque
-from http import HTTPStatus
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
+from email.utils import formatdate
+from http import HTTPStatus
 from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, Mapping, Optional, Tuple
 
 from .client_check import tag as client_check_tag
@@ -882,6 +883,8 @@ class Proxy:
 
         if d.decoy:                                # a decoy answers, whatever the decision
             code, hdrs, payload = shield.decoy_reply(method, path, ip, query, h, prefix)
+            if shield.cfg.decoy_headers:           # what a server puts on each answer of the site's
+                hdrs = [("Date", formatdate(usegmt=True))] + hdrs
             return await self._local(writer, method, code, hdrs, payload, keep and not has_body, peer, ip, target, d,
                                      started)
         if d.stop:
@@ -1067,6 +1070,9 @@ class Proxy:
         status = int(response.first[1])
         try:
             self.shield.observe(ip, path, status, d.induced, (response.get("content-type") or [""])[0], d.method)
+            if self.shield.cfg.decoy_headers:              # as the visitor gets them
+                self.shield.observe_headers(ip, path, status, [(k, v) for k, v in response.headers
+                                                               if k.lower() not in self.hidden])
         except Exception:
             log.exception("observe failed")
         no_body = method == "HEAD" or status in (204, 304)
@@ -1222,14 +1228,17 @@ def decoys(settings: Settings) -> str:
                 "#   <?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>", ""]
     if cfg.tripwire_openapi_paths:
         out += [f"# The fake openapi.json is answered by the proxy at {', '.join(cfg.tripwire_openapi_paths)}: "
-                "nothing to plant.", ""]
+                "nothing to plant.",
+                "# To lead an agent there, name it in a script your pages load, not in an HTML comment:",
+                js_trap(cfg.tripwire_openapi_paths[0], "__apiDocs"), ""]
     if cfg.decoy_surfaces:
         paths = ", ".join(SURFACE_PATHS[name] for name in SURFACES if name in cfg.decoy_surfaces)
         out += [f"# The decoy surfaces (decoy_surfaces) are answered by the proxy at {paths}, to clients it is",
                 "# stopping, in enforce mode: nothing to plant.", ""]
     if cfg.tripwire_mcp_paths:
         out += [f"# The decoy MCP server is answered by the proxy at {', '.join(cfg.tripwire_mcp_paths)}: JSON-RPC "
-                "in a POST.", "# Nothing to plant.", ""]
+                "in a POST.", "# Nothing to plant. To lead an agent there, name it in a script your pages load:",
+                js_trap(cfg.tripwire_mcp_paths[0], "__mcpEndpoint"), ""]
     if cfg.callback_domain and (cfg.tripwire_openapi_paths or cfg.tripwire_mcp_paths or cfg.decoy_surfaces):
         out += ["# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name",
                 f"# hosts <token>.{cfg.callback_domain}, each made for one client.",

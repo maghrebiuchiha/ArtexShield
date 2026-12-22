@@ -54,11 +54,15 @@ if (in_array((string) getenv('ARTEX_SHIELD_TRIPWIRE'), ['1', 'true', 'yes', 'on'
         "# pages that hold it out of shared caches. In a PHP template:\n",
         "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n";
     if ($paths !== []) {
-        echo '# The fake openapi.json is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n";
+        echo '# The fake openapi.json is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n",
+            "# To lead an agent there, name it in a script your pages load, not in an HTML comment:\n",
+            Decoys::jsTrap($paths[0], '__apiDocs'), "\n";
     }
     $paths = array_values(array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_TRIPWIRE_MCP_PATHS')) ?: []));
     if ($paths !== []) {
-        echo '# The decoy MCP server is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n";
+        echo '# The decoy MCP server is answered by prepend.php at ', implode(', ', $paths), ": nothing to plant.\n",
+            "# To lead an agent there, name it in a script your pages load, not in an HTML comment:\n",
+            Decoys::jsTrap($paths[0], '__mcpEndpoint'), "\n";
     }
 }
 $surfaces = array_values(array_filter(preg_split('/[\s,]+/', (string) getenv('ARTEX_SHIELD_DECOY_SURFACES')) ?: []));

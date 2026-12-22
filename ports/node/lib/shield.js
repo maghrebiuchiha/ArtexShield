@@ -9,8 +9,9 @@ const S = require("./signatures");
 const { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, spelling } = require("./body");
 const { Chain } = require("./chain");
 const { makeConfig, nets } = require("./config");
-const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, mcpReply, readTripwire, surfaceReply,
-  tripwireField, tripwireOpenapi, tripwireOpenapiReply, tripwireToken } = require("./decoys");
+const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, dress, makeGitDecoy, gitDecoyReply, headerSample, mcpReply,
+  readTripwire, siteHeaders, surfaceReply, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
+  tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
   stripSqlComments, urlText } = require("./util");
 
@@ -33,6 +34,8 @@ const RACE_MEMORY = 8;             // requests per client whose copies are being
 const RACE_WINDOW = 0.2;           // copies this close together arrive "at once"
 const AI_MEMORY = 16;              // AI paths remembered per client (aiReconThreshold),
 const AI_WINDOW = 600;             // for this long
+const SITE_SAMPLES = 16;           // the site's answers its decoys' headers are learned from (decoyHeaders),
+const SITE_TTL = 3600;             // and for how long
 const FRAMING_WINDOW = 600;        // how long a kind of refused framing is remembered (framingProbes)
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
@@ -244,6 +247,12 @@ class Shield {
     this.tripwire = this.cfg.tripwireSecret || null;
     this.openapi = new Set(this.cfg.tripwireOpenapiPaths);
     this.mcp = new Set(this.cfg.tripwireMcpPaths);
+    // decoyHeaders: what the site's answers have in common and when that was
+    // learned, the answers seen since, and what new values are drawn from.
+    this.site = null;
+    this.siteAt = 0;
+    this.siteSeen = [];
+    this.seed = () => crypto.randomBytes(16);
     this.surfaces = SURFACES.filter((n) => this.cfg.decoySurfaces.includes(n)).map((n) => [n, SURFACE_PATHS[n]]);
     this.stats = { requests: 0, throttled: 0, blocked: 0, friendly: 0, unidentified: 0, refused: 0 };
     this.unidentifiedWarned = null;
@@ -625,6 +634,31 @@ class Shield {
     return [["behavior:git-dumper", 100, false]];
   }
 
+  /** Tell the shield the headers the app answered `path` with, each a [name,
+   * value] pair, for its decoys to wear (decoyHeaders). Only 2xx and 3xx answers
+   * count, but for 304, and not those to an allowlisted address, under an exempt
+   * path or for a static file (enumIgnoreExtensions). The middleware calls it. */
+  observeHeaders(clientIp, path, status, headers) {
+    if (!this.cfg.decoyHeaders || !(status >= 200 && status < 400) || status === 304
+      || this.enumSkipExt.has(extension(normPath(path))) || under(path, this.exempt)
+      || ip.inNets(clientIp, this.allowed)) return;
+    const now = this.clock();
+    if (this.site !== null && now - this.siteAt >= 0 && now - this.siteAt < SITE_TTL) return;
+    this.siteSeen.push(headerSample(headers));
+    if (this.siteSeen.length < SITE_SAMPLES) return;
+    this.site = siteHeaders(this.siteSeen);
+    this.siteAt = now;
+    this.siteSeen = [];
+  }
+
+  /** The headers of a decoy you answer yourself at `path`, with the site's own
+   * added (decoyHeaders); as they are with it off. The site's cookies are set
+   * for `path` alone, which the app must not serve; without one there are none. */
+  dress(headers, path = "") {
+    if (!this.cfg.decoyHeaders) return headers;
+    return dress(headers, this.site !== null ? this.site : siteHeaders(this.siteSeen), this.seed(), path);
+  }
+
   /** The answer to a request check() gave a Decision.decoy: {status,
    * headers, body}. Send it instead of the app's answer, and do not pass it to
    * observe(). "git": GET or HEAD of a file in the decoy .git/ gets it (200,
@@ -635,9 +669,16 @@ class Shield {
    * decoy surface answers as
    * surfaceReply says, with credentials made for that client; the query,
    * headers and body say whether the request presents one the shield planted,
-   * which signs it in. */
+   * which signs it in. With decoyHeaders, each carries the site's own headers
+   * too. */
   decoyReply(method, path, clientIp = "", query = "", headers = null, body = null) {
     const npath = normPath(path);
+    const r = this.decoyAnswer(method, npath, clientIp, query, headers, body);
+    const own = this.surface(npath) ? "" : this.openapi.has(npath) || this.mcp.has(npath) ? npath : "/.git";
+    return { ...r, headers: this.dress(r.headers, own) };
+  }
+
+  decoyAnswer(method, npath, clientIp, query, headers, body) {
     if (this.openapi.has(npath)) return tripwireOpenapiReply(method, this.tripwireOpenapi(clientIp));
     if (this.mcp.has(npath)) {
       const token = this.tripwire && this.identified(clientIp)

@@ -267,8 +267,16 @@ end
 local function respond(r)
     ngx.req.discard_body()
     ngx.status = r.status
+    local cookies = {}                                 -- which may come more than once
     for _, pair in ipairs(r.headers) do
-        ngx.header[pair[1]] = pair[2]
+        if pair[1] == "Set-Cookie" then
+            cookies[#cookies + 1] = pair[2]
+        else
+            ngx.header[pair[1]] = pair[2]
+        end
+    end
+    if cookies[1] then
+        ngx.header["Set-Cookie"] = cookies
     end
     if r.body ~= "" then
         ngx.print(r.body)
@@ -377,10 +385,37 @@ local function refused(s)
     return true
 end
 
+-- The headers of the answer that came from the site behind nginx and were sent
+-- on, {name, value} each, for decoy_headers; nil when nginx answered by itself.
+-- What nginx adds (Server, add_header) it adds to the decoys too, so that is
+-- left out, and so is a header it hid or replaced.
+local function site_headers(s)
+    if not ngx.var.upstream_status then
+        return nil
+    end
+    local sent, out = ngx.resp.get_headers(), {}
+    for _, entry in ipairs(s.sig.site_headers) do
+        local value = ngx.var["upstream_http_" .. gsub(string.lower(entry[1]), "-", "_")]
+        local got = sent[entry[1]]
+        for _, v in ipairs(type(got) == "table" and got or {got}) do
+            if v == value then
+                out[#out + 1] = {entry[1], v}
+                break
+            end
+        end
+    end
+    local cookies = ngx.var.upstream_http_set_cookie and sent["Set-Cookie"] or {}
+    for _, v in ipairs(type(cookies) == "table" and cookies or {cookies}) do
+        out[#out + 1] = {"Set-Cookie", v}
+    end
+    return out
+end
+
 -- log_by_lua: feed back what the site answered. Only a 404, a 405 or 501
 -- (a method turned down), any answer on a path whose methods are being
 -- watched, or with the client check on a 2xx page, can matter, so nothing
--- else is passed on.
+-- else is passed on. The headers it answered with, when decoys are to wear
+-- them, are learned here: that takes no lock.
 function _M.log()
     local s = _M.shield()
     local status = ngx.status
@@ -391,6 +426,21 @@ function _M.log()
     if not ctx and s.cfg.framing_probes and (status == 400 or status == 501) and refused(s) then
         return
     end
+    local function known()
+        if not ctx then
+            -- An internal redirect (try_files, error_page) empties ngx.ctx: read the request again.
+            local _, h = _M.read_headers(false)
+            ctx = {ip = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"]), path = (target()),
+                induced = not s.cfg.score_induced and util.induced(h), method = s:observe_method(ngx.req.get_method(), h)}
+        end
+        return ctx
+    end
+    if s.cfg.decoy_headers and status >= 200 and status < 400 and s:wants_headers(known().ip, known().path, status) then
+        local headers = site_headers(s)
+        if headers then
+            s:observe_headers(ctx.ip, ctx.path, status, headers)
+        end
+    end
     local wanted = status == 404 or (s.cfg.client_check and status >= 200 and status < 300)
     if not wanted and s.cfg.method_matrix_threshold > 0 then
         wanted = (not ctx or ctx.method ~= "") and (status == 405 or status == 501 or (ctx and ctx.watch))
@@ -398,13 +448,7 @@ function _M.log()
     if not wanted then
         return
     end
-    if not ctx then
-        -- An internal redirect (try_files, error_page) empties ngx.ctx: read the request again.
-        local _, h = _M.read_headers(false)
-        local path = target()
-        ctx = {ip = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"]), path = path,
-            induced = not s.cfg.score_induced and util.induced(h), method = s:observe_method(ngx.req.get_method(), h)}
-    end
+    known()
     _M.observe_later(ctx.ip, ctx.path, status, ctx.induced, py.latin1(ngx.var.sent_http_content_type or ""),
         ctx.method)
 end
@@ -488,11 +532,15 @@ function _M.decoys()
     if cfg.tripwire_openapi_paths[1] then
         out[#out + 1] = "# The fake openapi.json is answered by access() at " .. concat(cfg.tripwire_openapi_paths, ", ")
             .. ": nothing to plant."
+        out[#out + 1] = "# To lead an agent there, name it in a script your pages load, not in an HTML comment:"
+        out[#out + 1] = decoys.js_trap(cfg.tripwire_openapi_paths[1], "__apiDocs")
         out[#out + 1] = ""
     end
     if cfg.tripwire_mcp_paths[1] then
         out[#out + 1] = "# The decoy MCP server is answered by access() at " .. concat(cfg.tripwire_mcp_paths, ", ")
             .. ": nothing to plant."
+        out[#out + 1] = "# To lead an agent there, name it in a script your pages load, not in an HTML comment:"
+        out[#out + 1] = decoys.js_trap(cfg.tripwire_mcp_paths[1], "__mcpEndpoint")
         out[#out + 1] = ""
     end
     local surfaces = _M.shield().surfaces
@@ -535,14 +583,9 @@ function _M.lure_config()
         return ngx.exit(405)
     end
     local text = decoys.lure_config(lure_set)
-    ngx.header["Content-Type"] = "text/plain; charset=utf-8"
-    ngx.header["Content-Length"] = #text
-    ngx.header["Cache-Control"] = "no-store"
-    ngx.header["X-Robots-Tag"] = "noindex"
-    if method == "GET" then
-        ngx.print(text)
-    end
-    return ngx.exit(200)
+    return respond({status = 200, body = method == "GET" and text or "", headers = _M.shield():dress({
+        {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Length", tostring(#text)}, {"Cache-Control", "no-store"},
+        {"X-Robots-Tag", "noindex"}}, ngx.var.uri)})
 end
 
 -- content_by_lua for an admin location: GET lists the active blocks as JSON;

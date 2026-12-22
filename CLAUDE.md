@@ -14,7 +14,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   `MCP_ANSWERS` in signatures.py), the decoy surfaces (a fake console at /admin, API at
   /api/internal and backup listing at /backup, plain data seeded with tripwire tokens, shown only to clients being
   stopped in enforce mode), callback names (with `callback_domain`, the fake openapi.json and the surfaces' configs name
-  hosts `<token>.<domain>` of the client's own), and snippets to plant them
+  hosts `<token>.<domain>` of the client's own), the headers decoys wear (`decoy_headers`: `header_sample` keeps the
+  shape of what the site sends, never a visitor's value; `site_headers`, `dress`), and snippets to plant them
 - `src/artex_shield/body.py` - what a request body says, for `inspect_body`: charsets, JSON escapes, multipart, repeated
   fields, exempt fields; and for `encoding_probes`, in which encoding it says it (`spelling`); each port has the same
   (`body.js`, `Body.php`, `body.lua`); and `rpc_call`, the id and method of a JSON-RPC request, for the decoy MCP server
@@ -60,6 +61,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   `ports/node/test/middleware.test.js` and `ports/openresty/tests/smoke.py`
 - `tests/test_ai.py` - AI endpoint sweeps (`ai_recon_threshold`): which paths, of how many kinds, and the LLM and MCP
   clients and dead links that never count; the decoy MCP server (`tripwire_mcp_paths`): who gets it, each answer, its key
+- `tests/test_decoy_headers.py` - decoys that look like the site (`decoy_headers`): what is learned and never copied, what
+  each decoy carries, and each one judged by ARTEX's own rules for telling a decoy, written out in `tests/deception.py`
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts

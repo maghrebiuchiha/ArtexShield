@@ -4,8 +4,8 @@
  * frameworks have, run by PHP's built-in server with examples/prepend.php
  * prepended. Pages under /missing are 404s; /api/... answers JSON; /readonly/...
  * answers JSON to GET and 405 to any other method; /login is a login form with
- * the tripwire's hidden field in it, when there is one; anything else is an HTML
- * page. Each request it serves is counted, so the test can tell what reached the
+ * the tripwire's hidden field in it, when there is one; /shop sends a session, a request id and a content policy;
+ * anything else is an HTML page. Each request it serves is counted, so the test can tell what reached the
  * site.
  */
 declare(strict_types=1);
@@ -34,6 +34,15 @@ if (str_starts_with($path, '/readonly/')) {
 if (str_starts_with($path, '/api/')) {
     header('Content-Type: application/json');
     echo '{"ok":true}';
+    return;
+}
+if ($path === '/shop') {
+    header('Content-Type: text/html; charset=UTF-8');
+    header('X-Request-Id: ' . bin2hex(random_bytes(8)));
+    header("Content-Security-Policy: default-src 'self'");
+    header('Set-Cookie: shop_session=' . bin2hex(random_bytes(8)) . 'xyz; path=/; HttpOnly');
+    header('Set-Cookie: theme=dark; path=/', false);
+    echo '<!doctype html><html><body>shop</body></html>', "\n";
     return;
 }
 if ($path === '/login') {

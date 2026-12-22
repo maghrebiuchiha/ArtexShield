@@ -79,6 +79,9 @@ local function runner(case, t0)
     self.shield = core.new(options(case.config, t0), {clock = function()
         return self.now
     end})
+    self.shield.seed = function()                              -- what decoy_headers draws new values from
+        return string.rep("\0", 16)
+    end
     return self
 end
 
@@ -146,6 +149,9 @@ function Runner:step(where, step, expect, full)
         if not t.equal(got, step.expect) then
             self:fail(where, "client check answered " .. t.show(got) .. ", expected " .. t.show(step.expect))
         end
+    elseif not null(step.answered) then
+        local a = step.answered
+        s:observe_headers(a.ip, a.path, a.status, a.headers)
     elseif not null(step.malformed) then
         local m = step.malformed
         s:malformed(m.ip, m.kind, not null(m.method) and m.method or "", not null(m.path) and m.path or "",
@@ -211,6 +217,23 @@ t.check("what the decoy MCP server answers", function()
     for _, c in ipairs(data.mcp_replies) do
         local r = decoys.mcp_reply(c.method, ngx.decode_base64(c.body_base64), c.token, c.callback_domain)
         t.same({c.status, c.headers, c.body}, {r.status, r.headers, r.body}, c.body_base64)
+    end
+end)
+
+t.check("the headers decoys wear: shapes, samples, and what they become", function()
+    local given = data.decoy_headers
+    for _, c in ipairs(given.masks) do
+        t.same(c.mask, decoys.header_mask(c.value), c.value)
+    end
+    for _, c in ipairs(given.samples) do
+        t.same(c.sample, decoys.header_sample(c.headers))
+    end
+    for _, c in ipairs(given.worn) do
+        t.same(c.common, decoys.site_headers(c.samples))
+        local seed = c.seed:gsub("%x%x", function(x)
+            return string.char(tonumber(x, 16))
+        end)
+        t.same(c.expect, decoys.dress(c.headers, c.common, seed, c.path), c.path)
     end
 end)
 

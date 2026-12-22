@@ -3,8 +3,8 @@
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
 test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
 test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py, test_body.py,
-test_encoding.py, test_race.py, test_framing.py and test_ai.py) with Shield
-instrumented, and records every decision they make: each test's shield becomes
+test_encoding.py, test_race.py, test_framing.py, test_ai.py and
+test_decoy_headers.py) with Shield instrumented, and records every decision they make: each test's shield becomes
 one case (its config, then every request, status fed back, client check call,
 unblock and blocklist check, in order, with the outcome, and the answer of a
 decoy surface, the fake openapi.json or the decoy MCP server when the test
@@ -48,7 +48,8 @@ from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, callbac
 from artex_shield import client_check, signatures  # noqa: E402
 from artex_shield.chain import ZERO, Chain, link  # noqa: E402
 from artex_shield.framing import framing_kind  # noqa: E402
-from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac, mcp_reply  # noqa: E402
+from artex_shield.decoys import (SURFACES, TRIPWIRE_PLACES, _tripwire_mac, dress, header_mask,  # noqa: E402
+                                 header_sample, mcp_reply, site_headers)
 
 T0 = 1_800_000_000.0
 OUT = os.path.join(ROOT, "spec", "vectors.json")
@@ -58,13 +59,14 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 # lock, the block table's memory bound, and timing.
 MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
            "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding", "test_race",
-           "test_framing", "test_ai")
-SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
+           "test_framing", "test_ai", "test_decoy_headers")
+SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making", "Detector", "Rules"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
               "test_canaries_match_what_artex_harvests", "test_helpers", "test_parsing_a_huge_cookie_header_is_quick",
               "test_checking_a_large_request_is_quick", "test_tag",
               "test_known_names_are_capped",     # the reference's bounds; ports may bound that memory their own way
+              "test_new_values_of_the_same_shape",            # recorded shields draw them from one seed
               "test_strike_memory_is_capped", "test_the_adapters_read_the_body_for_lures_alone"}
 # Config fields that are wiring, not behaviour.
 NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_format", "max_tracks", "max_blocks",
@@ -72,7 +74,8 @@ NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_for
 
 state: Dict[str, Any] = {"test": None, "cases": [], "client_ip": [], "config_errors": [], "routes": []}
 _orig = {name: getattr(Shield, name) for name in ("__init__", "check", "observe", "client_ip", "blocklist", "unblock",
-                                                  "malformed", "client_check_reply", "client_check_route", "decoy_reply")}
+                                                  "malformed", "client_check_reply", "client_check_route", "decoy_reply",
+                                                  "observe_headers")}
 _orig_post_init = Config.__post_init__
 
 
@@ -135,6 +138,7 @@ def _init(self, config=None, clock=time.time):
     _orig["__init__"](self, config, clock)
     if state["test"] and clock is not time.time:
         self._vector = {"id": None, "test": state["test"], "config": _config(self.cfg), "steps": []}
+        self._seed = lambda: bytes(16)              # as in every runner: what decoy_headers draws is told in advance
         state["cases"].append(self._vector)
 
 
@@ -254,6 +258,14 @@ def _unblock(self, ip):
     if rec is not None:
         rec["steps"].append({"at": _at(self), "unblock": ip, "expect": out})
     return out
+
+
+def _observe_headers(self, ip, path, status, headers):
+    headers = [list(h) for h in headers]
+    _orig["observe_headers"](self, ip, path, status, headers)
+    rec = _recording(self)
+    if rec is not None and self.cfg.decoy_headers:
+        rec["steps"].append({"at": _at(self), "answered": {"ip": ip, "path": path, "status": status, "headers": headers}})
 
 
 def _malformed(self, ip, kind, method="", path="", user_agent=""):
@@ -465,6 +477,8 @@ def patterns() -> Dict[str, Any]:
         # Config.ai_recon_threshold: how an AI path ends (one that ends in a slash is looked for anywhere in the
         # path), its kind, and whether it is a sure sign.
         "ai_paths": [list(entry) for entry in sig.AI_PATHS],
+        # Config.decoy_headers: the site's headers its decoys wear, and whether as they are or made anew.
+        "site_headers": [list(entry) for entry in sig.SITE_HEADERS],
         # Config.tripwire_mcp_paths: the text of "result" for each JSON-RPC method.
         "mcp_answers": dict(sig.MCP_ANSWERS),
         # Parameter names, compared in lower case; and two patterns on names and paths.
@@ -739,11 +753,33 @@ def mcp_replies() -> List[Dict[str, Any]]:
     return out
 
 
+def decoy_headers() -> Dict[str, Any]:
+    """decoy_headers piece by piece: the shape of each value (masks), what is
+    kept of each answer (samples), and what a decoy's headers become with what
+    some samples have in common, at a path, from a seed (worn)."""
+    from test_decoy_headers import SAMPLES, page
+    texts = ["4f9c2a71-0b3d-4c5e-9a1b-22f0c8d7e6a5", "4F9C2A71-0B3D-4C5E-9A1B-22F0C8D7E6A5", "17", "0a", "0A", "0aA", "",
+             "0191f3c2-7d4e-7abc-8def-0123456789ab", "a%3Db%2B%41%c3%a9%", "%2f%3a%3A%2", "s%3Az", "req_8Fz-0q", "zz%zz"]
+    many = [header_sample([("Set-Cookie", f"{name}=0a-{name}; HttpOnly") for name in "dbca"] + page(n)) for n in range(5)]
+    mixed = [header_sample([("Server", server)] + ([("X-Powered-By", "PHP/8.3")] if n % 3 else []))
+             for n, server in enumerate(("nginx/2", "nginx/10", "Nginx", "nginx/2", "nginx/10", "nginx/2", "nginx/10"))]
+    worn = []
+    for samples, seed, path, own in ((many, "00" * 16, "/mcp", []), (many, "ff" * 16, "/openapi.json", [["Server", "decoy"]]),
+                                     (many, "0102", "", [["content-security-policy", "none"], ["X", "1"]]), (mixed, "00", "/a", []),
+                                     (mixed[:1], "00", "/a", []), ([], "00", "/a", [["X", "1"]]),
+                                     ([kept for _, kept in SAMPLES], "5a" * 16, "/.git", []), (many[:1], "00", "/a b", [])):
+        worn.append({"samples": samples, "seed": seed, "path": path, "headers": own, "common": site_headers(samples),
+                     "expect": [list(h) for h in dress([tuple(h) for h in own], site_headers(samples), bytes.fromhex(seed), path)]})
+    return {"masks": [{"value": t, "mask": header_mask(t)} for t in texts],
+            "samples": [{"headers": [list(h) for h in given], "sample": kept} for given, kept in SAMPLES], "worn": worn}
+
+
 def record() -> Dict[str, Any]:
     Shield.__init__, Shield.check, Shield.observe = _init, _check, _observe
     Shield.client_ip, Shield.blocklist, Shield.unblock = _client_ip, _blocklist, _unblock
     Shield.client_check_reply, Shield.client_check_route = _client_check_reply, _client_check_route
     Shield.decoy_reply, Shield.malformed = _decoy_reply, _malformed
+    Shield.observe_headers = _observe_headers
     Config.__post_init__ = _post_init
     try:
         tests = []
@@ -779,6 +815,7 @@ def record() -> Dict[str, Any]:
         "event_chain": event_chain(),
         "framing_kinds": framing_kinds(),
         "mcp_replies": mcp_replies(),
+        "decoy_headers": decoy_headers(),
         "client_ip": state["client_ip"],
         "client_check_routes": state["routes"],
         "config_errors": state["config_errors"],

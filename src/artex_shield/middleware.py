@@ -162,7 +162,10 @@ class ShieldWSGI:
 
         def watching(status, hdrs, exc_info=None):
             try:
-                s.observe(ip, path, int(status.split(" ", 1)[0]), d.induced, _content_type(hdrs), d.method)
+                code = int(status.split(" ", 1)[0])
+                s.observe(ip, path, code, d.induced, _content_type(hdrs), d.method)
+                if s.cfg.decoy_headers:
+                    s.observe_headers(ip, path, code, hdrs)
             except Exception:
                 s.log.exception("observe failed")
             return start_response(status, hdrs, exc_info) if exc_info else start_response(status, hdrs)
@@ -246,8 +249,11 @@ class ShieldASGI:
         async def watching(message):
             if message.get("type") == "http.response.start":
                 try:
-                    s.observe(ip, path, int(message.get("status", 200)), d.induced,
-                              _content_type(message.get("headers")), d.method)
+                    code = int(message.get("status", 200))
+                    s.observe(ip, path, code, d.induced, _content_type(message.get("headers")), d.method)
+                    if s.cfg.decoy_headers:
+                        s.observe_headers(ip, path, code, [(k.decode("latin-1"), v.decode("latin-1"))
+                                                           for k, v in message.get("headers") or []])
                 except Exception:
                     s.log.exception("observe failed")
             await send(message)

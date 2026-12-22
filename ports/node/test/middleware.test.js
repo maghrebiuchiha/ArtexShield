@@ -474,6 +474,31 @@ test("the decoy MCP server is answered here, and the key it shows blocks", async
   }
 });
 
+test("decoyHeaders: a decoy carries the headers the app sends, however it sends them", async () => {
+  const ways = [
+    (res) => { res.setHeader("Server", "caddy"); res.setHeader("Set-Cookie", ["a=0f; Path=/", "b=zz; HttpOnly"]); res.end("x"); },
+    (res) => { res.setHeader("server", "x"); res.writeHead(200, { Server: "caddy", "Set-Cookie": ["a=0f", "b=zz; HttpOnly"] }); res.end("x"); },
+    (res) => { res.writeHead(200, "OK", ["Server", "caddy", "Set-Cookie", "a=0f", "Set-Cookie", "b=zz; HttpOnly"]); res.end("x"); },
+  ];
+  for (const [i, answer] of ways.entries()) {
+    const options = { mode: "enforce", tripwireSecret: TRIPWIRE, tripwireMcpPaths: ["/mcp"] };
+    const s = await site({ ...options, decoyHeaders: true }, (req, res) => answer(res));
+    const off = await site(options, (req, res) => answer(res));
+    try {
+      const call = { method: "POST", path: "/mcp", body: '{"id":1,"method":"ping"}' };
+      for (const { port } of [s, off]) assert.strictEqual((await request(port)).headers.server, "caddy", String(i));
+      const r = await request(s.port, call);
+      assert.deepStrictEqual([r.status, r.headers.server, r.headers["set-cookie"].length], [200, "caddy", 2], String(i));
+      assert.match(r.headers["set-cookie"].join("|"), /^a=[0-9a-f]{2}; Path=\/mcp\|b=[a-z]{2}; Path=\/mcp; HttpOnly$/);
+      const bare = await request(off.port, call);
+      assert.deepStrictEqual([bare.headers.server, bare.headers["set-cookie"]], [undefined, undefined]);   // off by default
+    } finally {
+      await s.close();
+      await off.close();
+    }
+  }
+});
+
 test("decoy surfaces: a stopped client explores a fake console, API and backups, and the app never sees it", async () => {
   const events = [];
   const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, decoySurfaces: ["admin", "api", "backup"],

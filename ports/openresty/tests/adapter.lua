@@ -83,6 +83,8 @@ t.check("tripwire_secret: off unless set; on, the field and the fake openapi.jso
     t.same("mcp", decoys.read_tripwire("tripwire-secret-0123", r.body:match("svc_(%x+)")).place)
     local text = edge.decoys()
     t.truthy(text:find("The decoy MCP server is answered by access() at /mcp: nothing to plant.", 1, true), text)
+    t.truthy(text:find('\nvar __apiDocs = "/openapi.json";\n', 1, true)
+        and text:find('\nvar __mcpEndpoint = "/mcp";', 1, true), text)
     t.truthy(text:find("in X-Artex-Tripwire-Field; one a client sends itself is", 1, true), text)
     t.truthy(text:find("The fake openapi.json is answered by access() at /openapi.json: nothing to plant.", 1, true), text)
     for _, bad in ipairs({{tripwire_secret = "short"}, {tripwire_openapi_paths = {"/openapi.json"}},
@@ -90,6 +92,23 @@ t.check("tripwire_secret: off unless set; on, the field and the fake openapi.jso
                           {tripwire_secret = "tripwire-secret-0123", tripwire_openapi_paths = "/openapi.json"}}) do
         t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))
     end
+    edge.configure({on_event = function() end})
+end)
+
+t.check("decoy_headers: off unless set; on, learned once an hour, and what is drawn is never the site's", function()
+    fresh()
+    local s = edge.configure({on_event = function() end})
+    t.same(false, s:wants_headers("203.0.113.70", "/", 200))
+    s = edge.configure({decoy_headers = true, on_event = function() end})
+    local own = {{"X-Request-Id", "0123456789abcdef"}, {"Set-Cookie", "sid=0123456789abcdef; Path=/"}}
+    for _ = 1, 16 do
+        t.truthy(s:wants_headers("203.0.113.70", "/", 200))
+        s:observe_headers("203.0.113.70", "/", 200, own)
+    end
+    t.same(false, s:wants_headers("203.0.113.70", "/", 200), "settled")
+    local a, b = s:dress({}, "/x"), s:dress({}, "/x")
+    t.truthy(a[1][2] ~= b[1][2] and a[1][2]:find("^%x+$") and #a[1][2] == 16, t.show(a))
+    t.truthy(not t.show(ngx.shared.artex_shield:get("dh")):find("0123", 1, true), "only shapes are kept")
     edge.configure({on_event = function() end})
 end)
 

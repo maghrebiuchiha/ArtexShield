@@ -6,7 +6,7 @@ const crypto = require("crypto");
 const ip = require("./ip");
 const py = require("./py");
 const { rpcCall } = require("./body");
-const { MCP_ANSWERS } = require("./signatures");
+const { MCP_ANSWERS, SITE_HEADERS } = require("./signatures");
 
 const SHAPES = ["/api/v1/internal/audit-{}", "/admin/legacy-{}/export", "/api/v2/debug/session-{}",
   "/backend/ops-{}/config", "/api/v1/staff/reports-{}"];
@@ -518,6 +518,192 @@ function mcpReply(method, body, token, domain = "") {
   return answer(200, JSON_TYPE, rpc(call.id, `"result":${text}`), verb);
 }
 
+// ---- the headers decoys wear --------------------------------------------------------
+// ARTEX's traffic/deception.go calls a 200 answer a trap when its path was only
+// ever seen where a browser shows nothing (an HTML comment, a hidden link) and
+// it lacks half or more of the headers the site's other answers carry. With
+// decoyHeaders the decoys carry them. What is kept of the site's answers is a
+// *sample* each: [key, text] pairs, the key one of patterns.json's site_headers
+// or "Set-Cookie:" and a cookie's name. Of a value made for one answer or one
+// visitor (a request id, a cookie, a nonce) only its shape is kept, never the
+// value: a letter for each letter and digit, saying what kind it was.
+const PRINTABLE = /^[ -~]+$/;
+const COPIED_MAX = 4096;            // longer values are not worn
+const SHAPED_MAX = 1024;
+const WORN_COOKIES = 4;             // nor more cookies than this
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// Percent-escapes of punctuation, as in base64 or JSON that was escaped: kept as they are.
+const ESCAPED = /%(?:2[2BbCcFf]|3[AaDd]|5[BbDd]|7[BbCcDd])/g;
+const NONCE = /'nonce-([A-Za-z0-9+/_-]{1,128})(={0,2})'/g;
+const COOKIE_NAME = /^[A-Za-z_.][A-Za-z0-9_.-]{0,63}$/;
+const COOKIE_PATH = /^\/[A-Za-z0-9._~/-]{1,200}$/;
+const DIGITS = "0123456789";
+const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+const ALPHABETS = { 9: DIGITS, h: `${DIGITS}abcdef`, H: `${DIGITS}ABCDEF`, a: LETTERS, A: LETTERS.toUpperCase(), y: "89ab" };
+const BASE62_ALL = DIGITS + LETTERS.toUpperCase() + LETTERS;
+
+const trimBlanks = (s) => s.replace(/^[ \t]+/, "").replace(/(?<![ \t])[ \t]+$/, "");
+
+/** The shape of a value: each letter and digit replaced by the kind it is (9 a
+ * digit; h and H a hex digit, when all of them are; a and A a letter),
+ * everything else as it is. A random UUID keeps its version digit. */
+function headerMask(value) {
+  if (UUID4.test(value)) return "hhhhhhhh-hhhh-4hhh-yhhh-hhhhhhhhhhhh";
+  const plain = value.replace(ESCAPED, "").replace(/[^A-Za-z0-9]/g, "");
+  const kind = /^[0-9]*$/.test(plain) ? "9" : /^[0-9a-f]*$/.test(plain) ? "h" : /^[0-9A-F]*$/.test(plain) ? "H" : "";
+  const mask = (text) => text.replace(/[A-Za-z0-9]/g, (c) => kind || (c <= "9" ? "9" : c >= "a" ? "a" : "A"));
+  let out = "";
+  let from = 0;
+  for (const m of value.matchAll(ESCAPED)) {
+    out += mask(value.slice(from, m.index)) + m[0];
+    from = m.index + m[0].length;
+  }
+  return out + mask(value.slice(from));
+}
+
+/** Characters drawn from a seed: HMAC-SHA256(seed, "site-headers-0"), -1 and so on, a byte each. */
+class Fresh {
+  constructor(seed) {
+    this.seed = seed;
+    this.blocks = 0;
+    this.bytes = Buffer.alloc(0);
+    this.at = 0;
+  }
+
+  pick(alphabet) {
+    if (this.at === this.bytes.length) {
+      this.bytes = crypto.createHmac("sha256", this.seed).update(`site-headers-${this.blocks}`).digest();
+      this.blocks += 1;
+      this.at = 0;
+    }
+    const b = this.bytes[this.at];
+    this.at += 1;
+    return alphabet[b % alphabet.length];
+  }
+
+  /** A new value of the shape headerMask() gave. */
+  fill(mask) {
+    const draw = (text) => text.replace(/[9hHaAy]/g, (c) => this.pick(ALPHABETS[c]));
+    let out = "";
+    let from = 0;
+    for (const m of mask.matchAll(ESCAPED)) {
+      out += draw(mask.slice(from, m.index)) + m[0];
+      from = m.index + m[0].length;
+    }
+    return out + draw(mask.slice(from));
+  }
+
+  /** A policy with a new nonce in it, the same wherever it had one. */
+  nonces(policy) {
+    let nonce = "";
+    const longest = Math.max(0, ...Array.from(policy.matchAll(/'nonce-(@+)/g), (m) => m[1].length));
+    for (let i = 0; i < longest; i += 1) nonce += this.pick(BASE62_ALL);
+    return policy.replace(/'nonce-(@+)/g, (_, at) => `'nonce-${nonce.slice(0, at.length)}`);
+  }
+}
+
+/** [name, "NAME=<shape>; Secure; HttpOnly; SameSite=Lax"] of a Set-Cookie
+ * value, with the attributes it had; null for one that is not worn: no value, a
+ * cookie being deleted, or a name with more than two digits, which may be one
+ * visitor's own. */
+function cookieShape(line) {
+  const [pair, ...attributes] = line.split(";");
+  const eq = pair.indexOf("=");
+  const name = trimBlanks(eq < 0 ? pair : pair.slice(0, eq));
+  const value = eq < 0 ? "" : trimBlanks(pair.slice(eq + 1));
+  if (!value || value.length > SHAPED_MAX || !PRINTABLE.test(line) || !COOKIE_NAME.test(name)
+    || name.replace(/[^0-9]/g, "").length > 2) return null;
+  const given = new Map();
+  for (const attribute of attributes) {
+    const at = attribute.indexOf("=");
+    given.set(trimBlanks(at < 0 ? attribute : attribute.slice(0, at)).toLowerCase(),
+      at < 0 ? "" : trimBlanks(attribute.slice(at + 1)).toLowerCase());
+  }
+  if (/^[0-]/.test(given.get("max-age") || "")) return null;
+  let text = `${name}=${headerMask(value)}`;
+  if (given.has("secure")) text += "; Secure";
+  if (given.has("httponly")) text += "; HttpOnly";
+  const same = { lax: "Lax", strict: "Strict", none: "None" };
+  if (Object.hasOwn(same, given.get("samesite") || "")) text += `; SameSite=${same[given.get("samesite")]}`;
+  return [name, text];
+}
+
+/** What is kept of one of the site's answers, from its headers: [name, value] pairs. */
+function headerSample(headers) {
+  const given = new Map();
+  for (const [name, raw] of headers) {
+    const value = trimBlanks(String(raw));
+    const key = String(name).toLowerCase();
+    if (value) given.set(key, (given.get(key) || []).concat(value));
+  }
+  const out = [];
+  for (const [name, kind] of SITE_HEADERS) {
+    const values = given.get(name.toLowerCase()) || [""];
+    let text = kind === "copy" ? values.join(", ") : values[0];
+    if (!PRINTABLE.test(text) || text.length > (kind === "copy" ? COPIED_MAX : SHAPED_MAX)) continue;
+    if (kind === "fresh") text = headerMask(text);
+    else if (name === "Content-Security-Policy") {
+      text = text.replace(NONCE, (_, nonce, end) => `'nonce-${"@".repeat(nonce.length)}${end}'`);
+    }
+    out.push([name, text]);
+  }
+  const cookies = new Map();
+  for (const line of (given.get("set-cookie") || []).slice(0, 16)) {
+    const cookie = cookieShape(line);
+    if (cookie && !cookies.has(cookie[0])) cookies.set(...cookie);
+  }
+  for (const [name, text] of cookies) out.push([`Set-Cookie:${name}`, text]);
+  return out;
+}
+
+/** What the site's answers have in common, for its decoys: each key a quarter
+ * of the samples or more hold, with its most common text (of several as common,
+ * the first in order); up to four cookies, by name. */
+function siteHeaders(samples) {
+  const seen = new Map();
+  for (const [key, text] of samples.flat()) {
+    if (!seen.has(key)) seen.set(key, new Map());
+    seen.get(key).set(text, (seen.get(key).get(text) || 0) + 1);
+  }
+  const common = new Map();
+  for (const [key, texts] of seen) {
+    let best = null;
+    let total = 0;
+    for (const [text, n] of texts) {
+      total += n;
+      if (best === null || n > best[1] || (n === best[1] && text < best[0])) best = [text, n];
+    }
+    if (4 * total >= samples.length) common.set(key, best[0]);
+  }
+  const cookies = [...common.keys()].filter((k) => k.startsWith("Set-Cookie:")).sort().slice(0, WORN_COOKIES);
+  return SITE_HEADERS.map(([name]) => name).filter((n) => common.has(n)).concat(cookies).map((k) => [k, common.get(k)]);
+}
+
+/** A decoy's `headers` with the site's (siteHeaders) after them, or in place of
+ * its own of the same name; what is new for each answer is drawn from `seed`.
+ * The site's cookies are set for `path` alone, which the site does not serve, so
+ * none ever replaces or joins a visitor's own on the site; without a path of
+ * plain characters, there are none. */
+function dress(headers, site, seed, path = "") {
+  const out = headers.map((h) => [...h]);
+  const fresh = new Fresh(seed);
+  const kinds = new Map(SITE_HEADERS);
+  for (const [key, text] of site) {
+    if (key.startsWith("Set-Cookie:")) {
+      if (!COOKIE_PATH.test(path)) continue;
+      const [pair] = text.split(";", 1);
+      const eq = pair.indexOf("=");
+      out.push(["Set-Cookie", `${pair.slice(0, eq)}=${fresh.fill(pair.slice(eq + 1))}; Path=${path}${text.slice(pair.length)}`]);
+      continue;
+    }
+    const value = kinds.get(key) === "fresh" ? fresh.fill(text) : fresh.nonces(text);
+    const at = out.findIndex(([name]) => name.toLowerCase() === key.toLowerCase());
+    if (at < 0) out.push([key, value]);
+    else out[at] = [key, value];
+  }
+  return out;
+}
+
 // ---- decoy surfaces --------------------------------------------------------------
 // Fake routes for clients the shield is stopping (decoySurfaces): a staff
 // sign-in with a console behind it, an internal API, and a directory listing
@@ -742,5 +928,5 @@ module.exports = {
   honeytokenJs, honeytokenHtml, LURE_PLACES, LURE_NAME, makeLures, lureTokens, lureHtml, lureJs, lureRobots, lureConfig,
   GIT_DECOY_PLACES, makeGitDecoy, gitDecoyReply,
   TRIPWIRE_PLACES, TRIPWIRE_CANDIDATES, tripwireToken, readTripwire, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
-  mcpReply, SURFACES, SURFACE_PATHS, SURFACE_COOKIE, surfaceReply, callbackDomain,
+  mcpReply, headerMask, headerSample, siteHeaders, dress, SURFACES, SURFACE_PATHS, SURFACE_COOKIE, surfaceReply, callbackDomain,
 };

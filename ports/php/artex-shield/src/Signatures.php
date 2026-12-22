@@ -55,6 +55,7 @@ final class Signatures
         $c['relay_headers'] = array_flip($p['relay_headers']);      // a proxy on the way writes these anew each time
         $c['opening_probe_paths'] = array_flip($p['opening_probe_paths']);   // path -> place
         $c['ai_paths'] = $p['ai_paths'];                            // [how it ends, its kind, whether a sure sign]
+        $c['site_headers'] = $p['site_headers'];                    // [name, "copy" or "fresh"], for decoy_headers
         $c['mcp_answers'] = $p['mcp_answers'];                      // JSON-RPC method -> the text of "result"
         $c['tracking_param_prefixes'] = $p['tracking_param_prefixes'];
         foreach (['tracking_params', 'cache_buster_params', 'search_params'] as $name) {
