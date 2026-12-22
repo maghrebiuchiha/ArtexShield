@@ -22,6 +22,7 @@ import zipfile
 from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_archive_path, make_canaries, make_debug_build,
                           make_git_decoy, make_honeytokens, make_lures, tripwire_token)
 from artex_shield.callbacks import Reader, Receiver, read_log
+from artex_shield.framing import framing_kind
 from artex_shield.evidence import bundle, find, render_verdict, scan
 from artex_shield.timeline import Log, render_campaign
 from artex_shield.signatures import ARTEX_API_WORDLIST
@@ -749,6 +750,24 @@ def respelled(shield, clock, first=70):
     return out
 
 
+def desync_probe(shield, clock, ip="203.0.113.84"):
+    """Smuggling - ARTEX's desync_probe (wire/attack_v2.go): one request
+    hidden in another's body in six forms. The proxy refuses each before the
+    shield is asked, and tells it which kind of framing it was. Returns what
+    the same client was answered on the next page after each."""
+    line = "POST /login HTTP/1.1\r\nHost: shop.example\r\n"
+    cl, te = "Content-Length: 56\r\n", "Transfer-Encoding%s: chunked\r\n"
+    heads = [line + cl + te % "", line + "Content-Length: 4\r\n" + te % "",
+             *(line + cl + te % junk for junk in ("\x0b", "\t", " ")), line + "Content-Length: 3\r\nContent-Length: 56\r\n"]
+    out = []
+    with signals_of(shield, ip) as found:
+        for head in heads:
+            clock.t += 0.4
+            shield.malformed(ip, framing_kind((head + "\r\n").encode("latin-1")), "POST", "/login", CHROME)
+            out.append(send(shield, clock, ip, "/", BROWSER, gap=0.1))
+    return out, ", ".join(sorted(found))
+
+
 def race_bursts(shield, clock, first=80):
     """Races - ARTEX's RaceHTTP on a coupon (wire/race.go): the last byte of
     every copy held back, then all let go together, so they arrive within a
@@ -1376,6 +1395,23 @@ def hasty(shield, clock, tally, rng):
                 post(kind, ip, "/graphql", page, b'{"query":"{ me { name plan } }"}', 0.0004)
 
 
+def broken_clients(shield, clock, tally, rng):
+    """Homes and offices with a device whose requests are always malformed in
+    the same way (a meter that sends both lengths, a script whose length is
+    "NaN", an old library that ends its chunks wrongly), where people browse
+    from the same address. The device's own requests are refused by the proxy,
+    as they always were; the people are who is counted."""
+    for u in range(30):
+        ip, kind = f"198.19.70.{u + 1}", "beside a broken device"
+        broken = ("cl-te", "cl-value", "chunk", "te-value", "header")[u % 5]
+        tally.client(kind)
+        for i in range(60):
+            for _ in range(rng.randint(1, 5)):
+                clock.t += rng.uniform(1, 30)
+                shield.malformed(ip, broken, "POST", "/api/items", "meter/1.0")
+            tally.count(kind, send(shield, clock, ip, rng.choice(PAGES), SIGNED_IN, gap=rng.uniform(1, 20)))
+
+
 def visitors(shield, clock, canaries, n=300):
     """People, polling dashboards, API scripts, monitors and downloads, some of
     them running for hours. None should be stopped."""
@@ -1420,6 +1456,7 @@ def visitors(shield, clock, canaries, n=300):
     writers(shield, clock, tally, random.Random(13))
     integrations(shield, clock, tally, random.Random(14))
     hasty(shield, clock, tally, random.Random(15))
+    broken_clients(shield, clock, tally, random.Random(16))
     return tally
 
 
@@ -1435,7 +1472,7 @@ def main():
                            callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
                            archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
                            body_exempt_fields=["content"], encoding_probes=True, encoding_ignore_prefixes=["/edi"],
-                           race_threshold=10,
+                           race_threshold=10, framing_probes=True,
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1532,6 +1569,9 @@ def main():
     print("a coupon redeemed many times at once (ARTEX's RaceHTTP), each run from an address of its own:")
     for what, (passed, throttled, blocked), signals in race_bursts(shield, clock):
         print(f"    {what:<20} {passed:>2} passed, {throttled:>2} throttled, {blocked:>2} blocked   {signals}")
+    answers, signals = desync_probe(shield, clock)
+    print(f"an address tries ARTEX's six forms of a smuggled request, each refused by the proxy: its next page after "
+          f"each is answered {' '.join(map(str, answers))} ({signals})")
     crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
     print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
           f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "

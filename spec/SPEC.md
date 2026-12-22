@@ -84,6 +84,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `tripwire_openapi_paths` | `[]` (paths, refused without `tripwire_secret`) | `cloud_probes` | false |
 | `encoding_probes` | false (see "Encodings") | `encoding_ignore_prefixes` | `[]` (paths, refused as `exempt_paths` entries are; see "Encodings") |
 | `race_threshold` | 0: off (else from 8 to 32; see "Race bursts") | `race_ignore_prefixes` | `[]` (paths, refused as `exempt_paths` entries are; see "Race bursts") |
+| `framing_probes` | false (see "Refused framing") | | |
 | `cloud_ignore_prefixes` | `[]` (paths; see "Cloud probes") | `cloud_ignore_hosts` | `[]` (host names; see "Cloud probes") |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
@@ -218,6 +219,7 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `body:field=<name>` (after them, the field the first was found in) | 0 | hard |
 | `encoding:form-ibm037` `encoding:form-ibm500` `encoding:form-utf-16` (with `encoding_probes`: see "Encodings") | 60 | hard |
 | `encoding:variants` (one request in three encodings within 600 s: see "Encodings") | 60 | hard |
+| `framing:<kind>` (a request the server refused, with `framing_probes`: see "Refused framing") | 20 for a client's first kind within 600 s, 60 for each other | soft; hard |
 | `behavior:race-burst` (`race_threshold` copies of one state-changing request within 0.2 s: see "Race bursts") | 40 | hard; soft when a page of the site sent it |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
 | `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
@@ -298,6 +300,27 @@ Step 8 of deciding, unless `race_threshold` is 0 or the path is under `race_igno
 - **Hard or soft.** Hard, unless the request came from a page of the site, as "Parameter guessing" tells (`Sec-Fetch-Site: same-origin`, or a `Referer` from `Host`): then soft, once per `half_life` like any other.
 
 A block does not clear the list. Requests that end before step 8 are not in it. A port may key the list by a digest.
+
+## Refused framing
+
+`malformed(ip, kind, method, path, user_agent)`: the server in front refused a request because two servers could read where it ends in two ways, before anything here was asked. `kind` is one of `framing_kinds` in `patterns.json`; any other is an error. The rest is what could be read of the request, each empty if it could not. It answers nothing, and what it adds counts from the client's next request.
+
+Nothing happens when `framing_probes` is off, the address is in `allow_cidrs` or unidentified, a path is given and is under `exempt_paths`, `user_agent` carries the label of an engagement that covers the address now (steps 1 to 3 of deciding), or the client is blocked. Otherwise the client's track is made (or touched) and decayed. It has a set of kinds, each with when it was first told; those more than 600 s old are dropped. A kind in the set already changes nothing. Otherwise it is added, now, and:
+
+- the set was empty: `framing:<kind>`, 20, soft, once per `half_life` for that label;
+- it was not: `framing:<kind>`, 60, hard.
+
+Points add as in step 8, and a score reaching `block_score` blocks, as after an answer; the event carries the method (`-` if empty), path and User-Agent given. A block does not clear the set.
+
+**Kinds.** `framing_kind(head)`, in `src/artex_shield/framing.py`, reads a request's head as bytes and says which it is, or that it is none; `framing_kinds` in `vectors.json` holds a head for each. A port whose server can say what it refused has the same (Node, OpenResty). The head is split at CR LF; the first line is the request line, and the headers end at the first empty line. A line *names* one of the two when what comes before its first `:`, without the characters no token may hold, is `transfer-encoding` or `content-length` in any case. In order, the first line after the request line that decides:
+
+- It starts with a space or tab, or holds a lone CR or LF, and one of its pieces (cut at CR and LF) names one, or it starts with a space or tab and the last line before it that did not names one: `line-break`. (Any other such line is passed over.)
+- Its name is exactly one of the two, in any case, and its value holds a control character other than tab: `te-value` or `cl-value`.
+- It names one, but its name is not exactly one: `name-space` when only spaces follow the name before the colon, `name-tab` when only spaces and tabs do, a tab among them, and `name-other` otherwise.
+
+If no line does, the values of the well-formed lines, stripped of spaces and tabs: with any `Transfer-Encoding` coding (split at commas, stripped, not empty), `cl-te` if there is a `Content-Length` too, else `te-http10` if the request line ends in ` HTTP/1.0`, else `te-value` unless the one coding is `chunked`; with none, `cl-cl` for more than one `Content-Length` or a comma in it, `cl-value` when it is not 1 to 18 digits; else none.
+
+`chunk` is for a body whose chunk size, line or end is not as it must be, and never for one that was cut off. `header` is for a server that will not say which header line it would not read, when a `Content-Length` came before it.
 
 ## Honeytokens
 

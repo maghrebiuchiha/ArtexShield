@@ -2017,6 +2017,248 @@
    ]
   }
  },
+ "framing_kinds": [
+  {
+   "kind": "cl-te",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KVHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCkNvbm5lY3Rpb246IGtlZXAtYWxpdmUNCg0K"
+  },
+  {
+   "kind": "cl-te",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNA0KVHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "name-other",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KVHJhbnNmZXItRW5jb2RpbmcLOiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "name-tab",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KVHJhbnNmZXItRW5jb2RpbmcJOiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "name-space",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KVHJhbnNmZXItRW5jb2RpbmcgOiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "cl-cl",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogMw0KQ29udGVudC1MZW5ndGg6IDQ2DQoNCg=="
+  },
+  {
+   "kind": "cl-te",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KQ29udGVudC1MZW5ndGg6IDUNCg0K"
+  },
+  {
+   "kind": "cl-te",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQp0cmFuc2Zlci1lbmNvZGluZzogaWRlbnRpdHkNCmNvbnRlbnQtbGVuZ3RoOiA1DQoNCg=="
+  },
+  {
+   "kind": "cl-cl",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KQ29udGVudC1MZW5ndGg6IDUNCg0K"
+  },
+  {
+   "kind": "cl-cl",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNSwgNQ0KDQo="
+  },
+  {
+   "kind": "cl-cl",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNSwNCg0K"
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogKzUNCg0K"
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogTmFODQoNCg=="
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDoNCg0K"
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogMHg1DQoNCg=="
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogMTIzNDU2Nzg5MDEyMzQ1Njc4OQ0KDQo="
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQANCg0K"
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogsg0KDQo="
+  },
+  {
+   "kind": "cl-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNSA1DQoNCg=="
+  },
+  {
+   "kind": "te-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogeGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "te-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogZ3ppcCwgY2h1bmtlZA0KDQo="
+  },
+  {
+   "kind": "te-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KVHJhbnNmZXItRW5jb2Rpbmc6IGlkZW50aXR5DQoNCg=="
+  },
+  {
+   "kind": "te-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogC2NodW5rZWQNCg0K"
+  },
+  {
+   "kind": "te-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogoGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "te-value",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogf2NodW5rZWQNCg0K"
+  },
+  {
+   "kind": "te-http10",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMA0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KDQo="
+  },
+  {
+   "kind": "name-space",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aCAgOiA1DQoNCg=="
+  },
+  {
+   "kind": "name-tab",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aCAJOiA1DQoNCg=="
+  },
+  {
+   "kind": "name-other",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQoAVHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "name-other",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2ZlcgEtRW5jb2Rpbmc6IGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "name-other",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZ6A6IGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "name-other",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZw0KDQo="
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KIFRyYW5zZmVyLUVuY29kaW5nOiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYOiAxClRyYW5zZmVyLUVuY29kaW5nOiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYOiAxDVRyYW5zZmVyLUVuY29kaW5nOiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzoNCiBjaHVua2VkDQoNCg=="
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KCTUNCg0K"
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQoNCg0K"
+  },
+  {
+   "kind": "line-break",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KIDUNCiA1DQoNCg=="
+  },
+  {
+   "kind": "name-space",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpGb28gQmFyOiB4DQpUcmFuc2Zlci1FbmNvZGluZyA6IGNodW5rZWQNCg0K"
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogNQ0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzogQ2h1bmtlZCANCg0K"
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQoNCg=="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb250ZW50LUxlbmd0aDogCTUgDQoNCg=="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpUcmFuc2Zlci1FbmNvZGluZzoNCg0K"
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpGb28gQmFyOiB4DQpDb250ZW50LUxlbmd0aDogNQ0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYOiAxDQogZm9sZGVkDQpDb250ZW50LUxlbmd0aDogNQ0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYOiAxClk6IDINCkNvbnRlbnQtTGVuZ3RoOiA1DQoNCg=="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYLUNvbnRlbnQtTGVuZ3RoOiA1DQpDb250ZW50LUxlbmd0aDogNQ0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYLUFtei1EZWNvZGVkLUNvbnRlbnQtTGVuZ3RoOiA5DQpDb250ZW50LUxlbmd0aDogNQ0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpYLU5vdGUgOiB0cmFuc2Zlci1lbmNvZGluZzogY2h1bmtlZA0KQ29udGVudC1MZW5ndGg6IDUNCg0K"
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpDb29raWU6IGE9AWNvbnRlbnQtbGVuZ3RoOiA1DQoNCg=="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpub25zZW5zZQ0KDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": ""
+  },
+  {
+   "kind": "",
+   "head_base64": "FgMBAg=="
+  },
+  {
+   "kind": "",
+   "head_base64": "R0VUIC8gSFRUUC8xLjENCg0KVHJhbnNmZXItRW5jb2RpbmcgOiBjaHVua2VkDQo="
+  },
+  {
+   "kind": "",
+   "head_base64": "UE9TVCAvYSBIVFRQLzEuMQ0KSG9zdDogc2hvcC5leGFtcGxlDQpIb3N0OiBvdGhlci5leGFtcGxlDQoNCg=="
+  },
+  {
+   "kind": "",
+   "head_base64": "R0VUIC9hIGIgSFRUUC8xLjENCkhvc3Q6IHgNCg0K"
+  },
+  {
+   "kind": "cl-te",
+   "head_base64": "UE9TVCAvIEhUVFAvMS4xDQpDb250ZW50LUxlbmd0aDogNQ0KVHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg=="
+  }
+ ],
  "client_ip": [
   {
    "trusted_proxies": [],
@@ -220576,6 +220818,2880 @@
       "action": "pass",
       "hits": [],
       "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_a_blocked_client_adds_nothing#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "sqlmap/1.8"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "tool:sqlmap"
+      ],
+      "score": 100
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-value"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-http10"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-space"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-tab"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-other"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "line-break"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "header"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "chunk"
+     }
+    },
+    {
+     "at": 3601,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_a_kind_is_remembered_from_its_first_time#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 400,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 700,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 700,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 28.908987181
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_a_second_kind_throttles_and_a_third_blocks#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-other"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 80,
+      "retry_after": 408
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-other"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [
+       "behavior:ignored-retry-after"
+      ],
+      "score": 85,
+      "retry_after": 461
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_ipv6_is_scored_by_its_64#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "2001:db8::1",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "2001:db8::2",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "2001:db8::3",
+      "kind": "chunk"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "2001:db8::9",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_monitor_mode#1",
+   "config": {
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "chunk"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_off_by_default#1",
+   "config": {
+    "mode": "enforce"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-value"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-http10"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-space"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-tab"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-other"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "line-break"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "header"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "chunk"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    },
+    {
+     "at": 300,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 300,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.142135624
+     }
+    },
+    {
+     "at": 600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 10.0
+     }
+    },
+    {
+     "at": 900,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 900,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 27.071067812
+     }
+    },
+    {
+     "at": 1200,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 1200,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 19.142135624
+     }
+    },
+    {
+     "at": 1500,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 1500,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 13.535533906
+     }
+    },
+    {
+     "at": 1800,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 1800,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 29.571067812
+     }
+    },
+    {
+     "at": 2100,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 2100,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20.909902577
+     }
+    },
+    {
+     "at": 2400,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 2400,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.785533906
+     }
+    },
+    {
+     "at": 2700,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 2700,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.454951288
+     }
+    },
+    {
+     "at": 3000,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3000,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.534902577
+     }
+    },
+    {
+     "at": 3300,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3300,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.227475644
+     }
+    },
+    {
+     "at": 3600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.767451288
+     }
+    },
+    {
+     "at": 3900,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3900,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.755873446
+     }
+    },
+    {
+     "at": 4200,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 4200,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.383725644
+     }
+    },
+    {
+     "at": 4500,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 4500,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.877936723
+     }
+    },
+    {
+     "at": 4800,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 4800,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.833998446
+     }
+    },
+    {
+     "at": 5100,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 5100,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.438968361
+     }
+    },
+    {
+     "at": 5400,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 5400,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.916999223
+     }
+    },
+    {
+     "at": 5700,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 5700,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.861619804
+     }
+    },
+    {
+     "at": 6000,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6000,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.458499611
+     }
+    },
+    {
+     "at": 6300,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6300,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.930809902
+     }
+    },
+    {
+     "at": 6600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.871385429
+     }
+    },
+    {
+     "at": 6900,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6900,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.465404951
+     }
+    },
+    {
+     "at": 7200,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 7200,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.935692715
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#2",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#3",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    },
+    {
+     "at": 300,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 300,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.142135624
+     }
+    },
+    {
+     "at": 600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 10.0
+     }
+    },
+    {
+     "at": 900,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 900,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 27.071067812
+     }
+    },
+    {
+     "at": 1200,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 1200,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 19.142135624
+     }
+    },
+    {
+     "at": 1500,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 1500,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 13.535533906
+     }
+    },
+    {
+     "at": 1800,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 1800,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 29.571067812
+     }
+    },
+    {
+     "at": 2100,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 2100,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20.909902577
+     }
+    },
+    {
+     "at": 2400,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 2400,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 14.785533906
+     }
+    },
+    {
+     "at": 2700,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 2700,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.454951288
+     }
+    },
+    {
+     "at": 3000,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3000,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.534902577
+     }
+    },
+    {
+     "at": 3300,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3300,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.227475644
+     }
+    },
+    {
+     "at": 3600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.767451288
+     }
+    },
+    {
+     "at": 3900,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 3900,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.755873446
+     }
+    },
+    {
+     "at": 4200,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 4200,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.383725644
+     }
+    },
+    {
+     "at": 4500,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 4500,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.877936723
+     }
+    },
+    {
+     "at": 4800,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 4800,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.833998446
+     }
+    },
+    {
+     "at": 5100,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 5100,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.438968361
+     }
+    },
+    {
+     "at": 5400,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 5400,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.916999223
+     }
+    },
+    {
+     "at": 5700,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 5700,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.861619804
+     }
+    },
+    {
+     "at": 6000,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6000,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.458499611
+     }
+    },
+    {
+     "at": 6300,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6300,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.930809902
+     }
+    },
+    {
+     "at": 6600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 21.871385429
+     }
+    },
+    {
+     "at": 6900,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 6900,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 15.465404951
+     }
+    },
+    {
+     "at": 7200,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 7200,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 30.935692715
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#4",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-value",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#5",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-http10",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#6",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-space",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#7",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-tab",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#8",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "name-other",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#9",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "line-break",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#10",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "header",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_one_kind_is_soft_and_only_once#11",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "chunk",
+      "method": "POST",
+      "path": "/ingest",
+      "user_agent": "IoT/1.0"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_who_is_never_scored#1",
+   "config": {
+    "mode": "enforce",
+    "allow_cidrs": [
+     "192.0.2.0/24"
+    ],
+    "exempt_paths": [
+     "/ingest"
+    ],
+    "engagements": [
+     {
+      "reference": "ACME-1",
+      "cidrs": [
+       "198.51.100.0/24"
+      ],
+      "start": -86400,
+      "end": 86400
+     }
+    ],
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "cl-cl",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "cl-cl",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "cl-value"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "te-value"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "te-value",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "te-value",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "te-http10"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "te-http10",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "te-http10",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "name-space"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "name-space",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "name-space",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "name-tab"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "name-tab",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "name-tab",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "name-other"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "name-other",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "name-other",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "line-break"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "line-break",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "line-break",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "header"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "header",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "header",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "192.0.2.1",
+      "kind": "chunk"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "198.51.100.1",
+      "kind": "chunk",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.1",
+      "kind": "chunk",
+      "method": "POST",
+      "path": "/ingest/x"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "192.0.2.1",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "198.51.100.1",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.1",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "cl-te",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "cl-cl",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "cl-value",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "te-value",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "te-http10",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "name-space",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "name-tab",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "name-other",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "line-break",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "header",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.2",
+      "kind": "chunk",
+      "method": "POST",
+      "path": "/",
+      "user_agent": "ARTEX-Assessment/1.0 (engagement=ACME-1)"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.2",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "block",
+      "hits": [
+       "blocklist"
+      ],
+      "score": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_with_hard_evidence_beside_it#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/swagger.json",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 0
+     }
+    },
+    {
+     "at": 0,
+     "observe": {
+      "ip": "203.0.113.252",
+      "path": "/swagger.json",
+      "status": 404
+     }
+    },
+    {
+     "at": 0,
+     "observe": {
+      "ip": "203.0.113.252",
+      "path": "/swagger.json",
+      "status": 404
+     }
+    },
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "te-value"
+     }
+    },
+    {
+     "at": 0,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 70,
+      "retry_after": 293
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_within_ten_minutes_of_the_first#1",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 600,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 600,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "throttle",
+      "hits": [],
+      "score": 70,
+      "retry_after": 293
+     }
+    }
+   ]
+  },
+  {
+   "id": "Refused/test_within_ten_minutes_of_the_first#2",
+   "config": {
+    "mode": "enforce",
+    "framing_probes": true
+   },
+   "steps": [
+    {
+     "at": 0,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-te"
+     }
+    },
+    {
+     "at": 601,
+     "malformed": {
+      "ip": "203.0.113.252",
+      "kind": "cl-cl"
+     }
+    },
+    {
+     "at": 601,
+     "request": {
+      "ip": "203.0.113.252",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+       "Accept": "text/html",
+       "Accept-Language": "en-US,en;q=0.9"
+      }
+     },
+     "expect": {
+      "action": "pass",
+      "hits": [],
+      "score": 29.988454217
      }
     }
    ]

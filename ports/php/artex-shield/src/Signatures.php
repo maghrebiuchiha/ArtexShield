@@ -50,6 +50,7 @@ final class Signatures
         $c['soft_methods'] = array_flip($p['soft_methods']);
         $c['wordlist_paths'] = array_flip($p['wordlist_paths']);     // path -> place
         $c['matrix_methods'] = $p['matrix_methods'];
+        $c['framing_kinds'] = array_flip($p['framing_kinds']);
         $c['race_methods'] = array_flip($p['race_methods']);
         $c['relay_headers'] = array_flip($p['relay_headers']);      // a proxy on the way writes these anew each time
         $c['opening_probe_paths'] = array_flip($p['opening_probe_paths']);   // path -> place

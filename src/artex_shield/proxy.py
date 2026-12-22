@@ -51,6 +51,7 @@ from .core import Config, Engagement, Shield
 from .decoys import (SURFACE_PATHS, SURFACES, Honeytokens, Lure, debug_build_html, debug_build_js, honeytoken_html,
                      honeytoken_js, html_trap, js_trap, lure_config, lure_html, lure_js, lure_robots, lure_tokens,
                      make_canaries, make_debug_build, make_honeytokens, make_lures, robots_txt_block)
+from .framing import framing_kind
 from .middleware import _reply
 from .util import _in_nets, _track_key
 
@@ -85,11 +86,13 @@ _REASONS = {400: "Bad Request", 408: "Request Timeout", 405: "Method Not Allowed
 
 
 class ClientError(Exception):
-    """The client sent something the proxy will not forward."""
+    """The client sent something the proxy will not forward. `kind` is one of
+    framing.FRAMING_KINDS when only the body showed that its framing is
+    ambiguous; the head says so by itself."""
 
-    def __init__(self, status: int, why: str):
+    def __init__(self, status: int, why: str, kind: str = ""):
         super().__init__(why)
-        self.status = status
+        self.status, self.kind = status, kind
 
 
 class BackendError(Exception):
@@ -458,7 +461,7 @@ async def _until_eof(reader: asyncio.StreamReader, timeout: float) -> AsyncItera
 async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
                    pace: Optional[_Pace] = None) -> AsyncIterator[bytes]:
     """The data of a chunked body. Trailers are read and dropped."""
-    err = (lambda why: ClientError(400, why)) if request else BackendError
+    err = (lambda why, kind="": ClientError(400, why, kind)) if request else (lambda why, kind="": BackendError(why))
     wait = _waiter(timeout, pace)
     while True:
         try:
@@ -466,10 +469,10 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
         except (asyncio.LimitOverrunError, asyncio.IncompleteReadError):
             raise err("malformed chunk") from None
         if b"\n" in line[:-2] or b"\r" in line[:-2]:        # a bare line break, in an extension or anywhere
-            raise err("malformed chunk line")
+            raise err("malformed chunk line", "chunk")
         size = line[:-2].split(b";", 1)[0].strip(b" \t")
         if not _CHUNK_SIZE.fullmatch(size):
-            raise err("malformed chunk size")
+            raise err("malformed chunk size", "chunk")
         remaining = int(size, 16)
         if remaining == 0:
             while True:
@@ -480,7 +483,7 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
                 if trailer == b"\r\n":
                     return
                 if b"\n" in trailer[:-2] or b"\r" in trailer[:-2]:
-                    raise err("malformed trailer")
+                    raise err("malformed trailer", "chunk")
         while remaining:
             k = min(remaining, _READ)
             data = await wait(lambda: reader.read(k))
@@ -489,7 +492,7 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
             remaining -= len(data)
             yield data
         if await wait(lambda: reader.readexactly(2)) != b"\r\n":
-            raise err("chunk not followed by CRLF")
+            raise err("chunk not followed by CRLF", "chunk")
 
 
 async def _from_client(body: AsyncIterator[bytes], limit: int) -> AsyncIterator[bytes]:
@@ -716,6 +719,7 @@ class Proxy:
                     head = _parse_head(data, request=True)
                     keep = await self._request(head, reader, writer, peer, trusted)
                 except ClientError as e:
+                    self._refused(data, e, peer)
                     await self._error(writer, e.status, str(e))
                     return
                 if not keep or self.stopping:
@@ -739,6 +743,29 @@ class Proxy:
                     self.per_client[client] = left
                 else:
                     self.per_client.pop(client, None)
+
+    def _refused(self, data: bytes, e: ClientError, peer: str) -> None:
+        """Tell the shield of a request refused for its framing, with what of
+        its head could be read (Config.framing_probes). `data` is the head."""
+        if not self.shield.cfg.framing_probes or e.status not in (400, 501):
+            return
+        kind = e.kind or framing_kind(data)
+        if not kind:
+            return
+        first, *lines = data.split(b"\r\n")
+        parts = first.decode("latin-1").split(" ")
+        target = parts[1] if len(parts) == 3 else ""
+        if not target.startswith("/"):
+            target = re.sub(r"(?i)^https?://[^/?#]*", "", target)
+            target = "/" + target if target[:1] == "?" else target
+        h: Dict[str, List[str]] = {}
+        for line in lines:
+            if _HEADER_LINES.fullmatch(line + b"\r\n"):
+                name, _, value = line.decode("latin-1").partition(":")
+                h.setdefault(name.lower(), []).append(value.strip(" \t"))
+        ip = self.shield.client_ip(peer, ", ".join(h["x-forwarded-for"]) if "x-forwarded-for" in h else None)
+        path = urllib.parse.unquote(target.partition("?")[0], errors="replace")
+        self.shield.malformed(ip, kind, parts[0][:16], path, ", ".join(h.get("user-agent", [])))
 
     async def _busy(self, writer: asyncio.StreamWriter, why: str = "") -> None:
         """Past max_connections, or max_client_connections: a 503, and the

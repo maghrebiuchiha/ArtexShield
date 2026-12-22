@@ -65,12 +65,16 @@ t.check("a track comes back from its text exactly", function()
     tr.seq_at, tr.seq = T0 + 3.998, {"0123456789abcdef", "fedcba9876543210"}
     tr.enc = {{"0123456789abcdef", T0 + 3.999, 0, 0}, {"fedcba9876543210", T0 + 3.9995, 24, 192}}
     tr.race = {{"0123456789abcdef", {T0 + 3.9996, T0 + 3.9997000000000003}}, {"fedcba9876543210", {T0 + 3.9998}}}
+    tr.framing = {["cl-te"] = T0 + 3.9999, ["name-tab"] = T0 + 3.99995}
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
     t.same(nil, track.decode("not a track"))
     t.same(nil, track.decode("2|0|0"))
     -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.framing = {}                                     -- saved before refused framing was
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.race = {}                                        -- saved before copies were counted
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")

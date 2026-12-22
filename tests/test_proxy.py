@@ -414,6 +414,104 @@ class Races(ProxyTest):
             await asyncio.sleep(0.03)
 
 
+def desync(client=b""):
+    """ARTEX's desync_probe (wire/attack_v2.go), as its bytes go out: one
+    request hidden in another's body in six forms, each followed by a
+    request of its own on the same connection."""
+    base = b"POST /login HTTP/1.1\r\nHost: shop.example\r\n" + client + BROWSER
+    hidden, follower = get("/admin"), get("/")
+    chunked = b"3\r\na=1\r\n0\r\n\r\n" + hidden
+    cl, te, end = b"Content-Length: %d\r\n", b"Transfer-Encoding%s: chunked\r\n", b"Connection: keep-alive\r\n\r\n"
+    inner = b"a=1" + hidden
+    line = b"%x\r\n" % len(inner)
+    out = {"cl_te": base + cl % len(chunked) + te % b"" + end + chunked,
+           "te_cl": base + cl % len(line) + te % b"" + end + line + inner + b"\r\n0\r\n\r\n"}
+    for name, junk in (("te_obf_vtab", b"\x0b"), ("te_obf_tab", b"\t"), ("te_obf_space_colon", b" ")):
+        out[name] = base + cl % len(chunked) + te % junk + end + chunked
+    out["dual_cl"] = base + cl % 3 + cl % len(inner) + end + inner
+    return {name: raw + follower for name, raw in out.items()}
+
+
+class SmugglingProbes(ProxyTest):
+    config = {"mode": "enforce", "framing_probes": True}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.events = []
+        self.shield.cfg.on_event = self.events.append
+
+    async def refused(self, raw, status=400):
+        async with self.client() as c:
+            await c.send(raw)
+            answer = await read_response(c.reader)
+            self.assertEqual((answer.status, await c.reader.read()), (status, b""))       # and nothing after it
+
+    async def test_artexs_probe_is_blocked_at_its_fourth_form(self):
+        self.assertEqual((await self.fetch(get("/"))).status, 200)                       # its baseline
+        after = []
+        for raw in desync().values():
+            await self.refused(raw)
+            after.append((await self.fetch(get("/"))).status)
+        self.assertEqual(after, [200, 200, 429, 403, 403, 403])
+        self.assertEqual([(e["action"], e["hits"], e["method"], e["path"]) for e in self.events if e["ref"] == "-"],
+                         [("score", ["framing:cl-te"], "POST", "/login"), ("score", ["framing:name-other"], "POST", "/login"),
+                          ("block", ["framing:name-tab"], "POST", "/login")])
+        self.assertEqual([r.target for r in self.origin.seen], ["/"] * 3)                 # never /admin
+
+    async def test_one_malformed_request_or_one_kind_of_them_stops_no_one(self):
+        for raw in desync().values():
+            self.shield.unblock("127.0.0.1")
+            for _ in range(6):
+                await self.refused(raw)
+            self.assertEqual((await self.fetch(get("/"))).status, 200)
+
+    async def test_every_other_refusal_costs_nothing(self):
+        big = b"X-Big: " + b"a" * 70000 + b"\r\n"
+        for raw, status in ((b"GET / HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n", 400), (get("/", b"Foo Bar: x\r\n"), 400),
+                            (get("/", b"X-A: 1\r\n folded\r\n"), 400), (get("/" + "a" * 9000), 414), (get("/", big), 431),
+                            (get("x"), 400), (b"GET / HTTP/3.0\r\nHost: x\r\n\r\n", 505),
+                            (get("/", b"Upgrade: websocket\r\nConnection: upgrade\r\nContent-Length: 2\r\n") + b"ab", 400)):
+            await self.refused(raw, status)
+        for sent in (b"5\r\nab", b"5", b"5\r\nabcde\r\n", b"5\r\nabcde\r\n0\r\nX: 1"):         # an upload cut off
+            async with self.client() as c:
+                await c.send(get("/up", b"Transfer-Encoding: chunked\r\n", b"POST") + sent)
+                c.writer.write_eof()
+                await c.reader.read()
+        self.assertEqual((await self.fetch(get("/"))).status, 200)
+        self.assertEqual([e["hits"] for e in self.events], [])
+
+    async def test_chunks(self):
+        head = get("/up", b"Transfer-Encoding: chunked\r\n", b"POST")
+        for body in (b"0x3\r\na=1\r\n0\r\n\r\n", b"3\r\na=12\r\n0\r\n\r\n", b"3;a\nb\r\na=1\r\n0\r\n\r\n",
+                     b"0\r\nX: 1\nY: 2\r\n\r\n"):
+            self.shield.unblock("127.0.0.1")
+            self.events.clear()
+            await self.refused(head + body)
+            self.assertEqual([(e["hits"], e["path"]) for e in self.events], [(["framing:chunk"], "/up")], body)
+
+    async def test_off_it_says_nothing(self):
+        self.shield.cfg.framing_probes = False
+        for raw in desync().values():
+            await self.refused(raw)
+        self.assertEqual(((await self.fetch(get("/"))).status, self.events), (200, []))
+
+
+class SmugglingProbesBehindAProxy(ProxyTest):
+    config = {"mode": "enforce", "framing_probes": True, "trusted_proxies": ["127.0.0.0/8"]}
+
+    async def test_the_client_it_names_is_the_one_scored(self):
+        probes = desync(b"X-Forwarded-For: 198.51.100.9\r\nX-Forwarded-For: 203.0.113.7\r\n")
+        for raw in probes.values():
+            self.assertEqual((await self.fetch(raw)).status, 400)
+        for ip, status in (("203.0.113.7", 403), ("198.51.100.9", 200), ("203.0.113.8", 200)):
+            self.assertEqual((await self.fetch(get("/", b"X-Forwarded-For: %s\r\n" % ip.encode()))).status, status, ip)
+
+    async def test_with_no_client_named_no_one_is(self):
+        for raw in desync().values():
+            self.assertEqual((await self.fetch(raw)).status, 400)
+        self.assertEqual(self.shield._tracks, {})
+
+
 class TrustedPeer(ProxyTest):
     config = {"trusted_proxies": ["127.0.0.0/8"]}
 

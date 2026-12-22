@@ -278,6 +278,20 @@ OOB = [(re.compile(p, re.I), label) for p, label in [
      "payload:oob-callback"),
 ]]
 
+# What a server may say of a request it refused because two servers could
+# read where it ends in two ways (Config.framing_probes, framing.py):
+FRAMING_KINDS = (
+    "cl-te",         # Content-Length beside Transfer-Encoding
+    "cl-cl",         # more than one Content-Length, or a list
+    "cl-value",      # a Content-Length that is no number
+    "te-value",      # a Transfer-Encoding other than chunked
+    "te-http10",     # Transfer-Encoding on HTTP/1.0
+    "name-space",    # one of the two names with spaces before the colon,
+    "name-tab",      # a tab among them,
+    "name-other",    # or anything else that no name may hold
+    "line-break",    # one of them on a folded line, or after a lone CR or LF
+    "header",        # a header line the server would not read, beside a Content-Length, when it does not say which
+    "chunk")         # a chunk's size or end that is not as it must be
 # The methods that change something: only these count toward a race burst
 # (Config.race_threshold).
 RACE_METHODS = ("POST", "PUT", "PATCH", "DELETE")

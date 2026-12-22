@@ -13,6 +13,7 @@ local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
 local core = require "resty.artex_shield.core"
 local decoys = require "resty.artex_shield.decoys"
+local framing = require "resty.artex_shield.framing"
 local ip = require "resty.artex_shield.ip"
 local signatures = require "resty.artex_shield.signatures"
 
@@ -145,6 +146,10 @@ function Runner:step(where, step, expect, full)
         if not t.equal(got, step.expect) then
             self:fail(where, "client check answered " .. t.show(got) .. ", expected " .. t.show(step.expect))
         end
+    elseif not null(step.malformed) then
+        local m = step.malformed
+        s:malformed(m.ip, m.kind, not null(m.method) and m.method or "", not null(m.path) and m.path or "",
+            not null(m.user_agent) and m.user_agent or "")
     elseif step.unblock ~= nil then
         local got = s:unblock(step.unblock)
         if got ~= step.expect then
@@ -200,6 +205,22 @@ function Runner:run()
     end
     return self.failures
 end
+
+t.check("the kind of ambiguity in each request head", function()
+    t.truthy(#data.framing_kinds > 50)
+    for _, c in ipairs(data.framing_kinds) do
+        local raw = ngx.decode_base64(c.head_base64)
+        t.same(c.kind, framing.framing_kind(raw), raw)
+    end
+    -- What nginx leaves of a head it would not read to the end.
+    local start = "POST / HTTP/1.1\r\nHost: x\r\n"
+    for raw, kind in pairs({[start .. "Content-Length: 56\n\n"] = "header", [start .. "Accept: a\n\n"] = "",
+            ["POST / HTTP/1.1\r\nContent-Length: 5\r\nHost: a/b\n\n"] = "",
+            [start .. "Content-Length: 3\r\nContent-Length: 46\n\n"] = "cl-cl",
+            [start .. "Content-Length: 3\r\n\r\n"] = "", [""] = "", ["\n\n"] = ""}) do
+        t.same(kind, framing.refused_kind(raw), raw)
+    end
+end)
 
 t.check("the file is the version this runner reads", function()
     t.same({2, 1800000000}, {data.version, data.t0})

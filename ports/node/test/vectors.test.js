@@ -11,6 +11,7 @@ const {
   readTripwire, tripwireField, tripwireOpenapi, callbackDomain, chainLink,
 } = require("../lib");
 const ip = require("../lib/ip");
+const { framingKind } = require("../lib/framing");
 
 const SPEC = process.env.ARTEX_SPEC || path.join(__dirname, "..", "..", "..", "spec");     // ARTEX_SPEC: another spec/ directory
 const data = JSON.parse(fs.readFileSync(path.join(SPEC, "vectors.json"), "utf8"));
@@ -94,6 +95,9 @@ class Runner {
       if (JSON.stringify(got) !== JSON.stringify(step.expect)) {
         this.fail(where, `client check answered ${JSON.stringify(got)}, expected ${JSON.stringify(step.expect)}`);
       }
+    } else if (step.malformed) {
+      const m = step.malformed;
+      s.malformed(m.ip, m.kind, m.method || "", m.path || "", m.user_agent || "");
     } else if ("unblock" in step) {
       const got = s.unblock(step.unblock);
       if (got !== step.expect) this.fail(where, `unblock returned ${got}, expected ${step.expect}`);
@@ -165,6 +169,15 @@ test("configs the reference refuses are refused", () => {
   for (const item of data.config_errors) {
     assert.throws(() => makeConfig(options(item.config, data.t0)), Error, JSON.stringify(item));
   }
+});
+
+test("the kind of ambiguity in each request head", () => {
+  assert.ok(data.framing_kinds.length > 50);
+  for (const { kind, head_base64: head } of data.framing_kinds) {
+    const raw = Buffer.from(head, "base64");
+    assert.strictEqual(framingKind(raw), kind, JSON.stringify(raw.toString("latin1")));
+  }
+  assert.throws(() => new Shield({ logger: null }).malformed("192.0.2.1", "clte"), /not one of/);
 });
 
 test("strikes outlive an evicted track, until strikeMemory after the block ends; unblock forgets them", () => {

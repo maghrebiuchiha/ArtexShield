@@ -3,8 +3,8 @@
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
 test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
 test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py, test_body.py,
-test_encoding.py and test_race.py) with Shield instrumented, and records every
-decision they make: each test's shield becomes one case (its config, then every
+test_encoding.py, test_race.py and test_framing.py) with Shield instrumented,
+and records every decision they make: each test's shield becomes one case (its config, then every
 request, status fed back, client check call, unblock and blocklist check, in
 order, with the outcome, and the answer of a decoy surface or the fake
 openapi.json when the test asked for it with the whole request). The canary and
@@ -46,6 +46,7 @@ from artex_shield import (GIT_DECOY_PLACES, LURE_PLACES, Config, Shield, callbac
                           robots_txt_block, tripwire_field, tripwire_openapi, tripwire_token)
 from artex_shield import client_check, signatures  # noqa: E402
 from artex_shield.chain import ZERO, Chain, link  # noqa: E402
+from artex_shield.framing import framing_kind  # noqa: E402
 from artex_shield.decoys import SURFACES, TRIPWIRE_PLACES, _tripwire_mac  # noqa: E402
 
 T0 = 1_800_000_000.0
@@ -55,7 +56,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
 MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
-           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding", "test_race")
+           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding", "test_race", "test_framing")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -69,7 +70,7 @@ NOT_SPEC = {"logger", "on_event", "blocklist_export_path", "blocklist_export_for
 
 state: Dict[str, Any] = {"test": None, "cases": [], "client_ip": [], "config_errors": [], "routes": []}
 _orig = {name: getattr(Shield, name) for name in ("__init__", "check", "observe", "client_ip", "blocklist", "unblock",
-                                                  "client_check_reply", "client_check_route", "decoy_reply")}
+                                                  "malformed", "client_check_reply", "client_check_route", "decoy_reply")}
 _orig_post_init = Config.__post_init__
 
 
@@ -251,6 +252,14 @@ def _unblock(self, ip):
     if rec is not None:
         rec["steps"].append({"at": _at(self), "unblock": ip, "expect": out})
     return out
+
+
+def _malformed(self, ip, kind, method="", path="", user_agent=""):
+    _orig["malformed"](self, ip, kind, method, path, user_agent)
+    rec = _recording(self)
+    if rec is not None:
+        given = {"ip": ip, "kind": kind, "method": method, "path": path, "user_agent": user_agent}
+        rec["steps"].append({"at": _at(self), "malformed": {k: v for k, v in given.items() if v or k == "ip"}})
 
 
 def _post_init(self):
@@ -444,6 +453,8 @@ def patterns() -> Dict[str, Any]:
         "body_charsets": dict(sorted(sig.BODY_CHARSETS.items())),
         "ebcdic": dict(sig.EBCDIC),
         "matrix_methods": list(sig.MATRIX_METHODS),
+        # Config.framing_probes: what a server may say of a request it refused for its framing.
+        "framing_kinds": list(sig.FRAMING_KINDS),
         # Config.race_threshold: the methods that count, and the headers a proxy on the way writes anew on each
         # request, which do not make a copy another request.
         "race_methods": list(sig.RACE_METHODS),
@@ -697,11 +708,18 @@ def git_decoy_replies() -> Dict[str, Any]:
     return out
 
 
+def framing_kinds() -> List[Dict[str, str]]:
+    """Request heads and the kind of ambiguity in each (framing.framing_kind),
+    for the ports whose server says what it refused."""
+    return [{"kind": framing_kind(raw), "head_base64": base64.b64encode(raw).decode()}
+            for _, raw in __import__("test_framing").HEADS]
+
+
 def record() -> Dict[str, Any]:
     Shield.__init__, Shield.check, Shield.observe = _init, _check, _observe
     Shield.client_ip, Shield.blocklist, Shield.unblock = _client_ip, _blocklist, _unblock
     Shield.client_check_reply, Shield.client_check_route = _client_check_reply, _client_check_route
-    Shield.decoy_reply = _decoy_reply
+    Shield.decoy_reply, Shield.malformed = _decoy_reply, _malformed
     Config.__post_init__ = _post_init
     try:
         tests = []
@@ -735,6 +753,7 @@ def record() -> Dict[str, Any]:
         "pattern_probes": pattern_probes(),
         **derivations(),
         "event_chain": event_chain(),
+        "framing_kinds": framing_kinds(),
         "client_ip": state["client_ip"],
         "client_check_routes": state["routes"],
         "config_errors": state["config_errors"],

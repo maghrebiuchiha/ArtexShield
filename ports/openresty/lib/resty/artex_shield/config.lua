@@ -124,6 +124,14 @@ local DEFAULTS = {
     -- once are normal, list the path in race_ignore_prefixes.
     race_threshold = 0,
     race_ignore_prefixes = list(),
+    -- Smuggling probes, off by default: requests that the server refused
+    -- because two servers could read where they end in two ways (Content-Length
+    -- beside Transfer-Encoding, two lengths, a disguised header name). nginx
+    -- answers them itself; log() sees them and tells the shield. The first kind
+    -- from a client is a soft signal, 20, however often it comes: a broken
+    -- client is always broken the same way. Each other kind within ten minutes
+    -- of it is hard, 60. Nothing changes in what is refused.
+    framing_probes = false,
     -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
@@ -576,7 +584,7 @@ function _M.make(options)
     end
     c.engagements = engagements
     for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain",
-            "inspect_body", "encoding_probes"}) do
+            "inspect_body", "encoding_probes", "framing_probes"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

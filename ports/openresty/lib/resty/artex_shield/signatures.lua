@@ -274,7 +274,7 @@ function _M.get()
         end
         c.ebcdic[name] = map
     end
-    for _, name in ipairs({"odd_methods", "soft_methods", "race_methods", "relay_headers"}) do
+    for _, name in ipairs({"odd_methods", "soft_methods", "race_methods", "relay_headers", "framing_kinds"}) do
         c[name] = {}
         for _, m in ipairs(p[name]) do
             c[name][m] = true

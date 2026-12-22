@@ -103,6 +103,13 @@ final class Config
         // race_ignore_prefixes.
         'race_threshold' => 0,
         'race_ignore_prefixes' => [],
+        // Smuggling probes, off by default: requests that the server refused because two servers could read where they
+        // end in two ways (Content-Length beside Transfer-Encoding, two lengths, a disguised header name). A web
+        // server answers them before PHP runs, so this is for PHP application servers that can say so, with
+        // Shield::malformed(). The first kind from a client is a soft signal, 20, however often it comes: a broken
+        // client is always broken the same way. Each other kind within ten minutes of it is hard, 60. Nothing changes
+        // in what is refused.
+        'framing_probes' => false,
         // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
         // each planted value => the place it was planted. They are honeytokens
         // too; a request presenting one also gets `lure:<place>` among its hits.

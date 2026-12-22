@@ -157,6 +157,19 @@
   "DELETE",
   "OPTIONS"
  ],
+ "framing_kinds": [
+  "cl-te",
+  "cl-cl",
+  "cl-value",
+  "te-value",
+  "te-http10",
+  "name-space",
+  "name-tab",
+  "name-other",
+  "line-break",
+  "header",
+  "chunk"
+ ],
  "race_methods": [
   "POST",
   "PUT",

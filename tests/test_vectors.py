@@ -107,6 +107,9 @@ class Runner:
             if got != step["expect"]:
                 self.fail(where, f"client check answered {got}, expected {step['expect']}")
 
+        elif "malformed" in step:
+            m = step["malformed"]
+            s.malformed(m["ip"], m["kind"], m.get("method", ""), m.get("path", ""), m.get("user_agent", ""))
         elif "unblock" in step:
             got = s.unblock(step["unblock"])
             if got != step["expect"]:

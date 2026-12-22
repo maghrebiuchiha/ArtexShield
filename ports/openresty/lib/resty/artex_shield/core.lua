@@ -42,6 +42,7 @@ local ENCODING_WINDOW = 600               -- for this long
 local RACE_BODY = 16384                   -- a body this long or longer is not told apart from another (race_threshold)
 local RACE_MEMORY = 8                     -- requests per client whose copies are being counted
 local RACE_WINDOW = 0.2                   -- copies this close together arrive "at once"
+local FRAMING_WINDOW = 600                -- how long a kind of refused framing is remembered (framing_probes)
 local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
 local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
 local KNOWN_TTL = 7 * 86400               -- how long a name stays known after a page of the site last sent it
@@ -1680,6 +1681,16 @@ function Shield:observe_method(method, headers)
     return verb
 end
 
+-- Whether an assessment you agreed to covers this address now.
+local function covered(self, eref, addr, now)
+    for _, e in ipairs(self.cfg.engagements) do
+        if e.reference == eref and e.start <= now and now < e["end"] and ip.in_nets(addr, e.nets) then
+            return true
+        end
+    end
+    return false
+end
+
 -- ---- before the site runs ---------------------------------------------------------------------
 local function decide(self, cx, addr, key, method, path, query, headers, body, verb, arrived)
     local cfg, sig = self.cfg, self.sig
@@ -1725,16 +1736,14 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
         return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy ~= "openapi" and decoy or ""})
     end
     if eref then
-        for _, e in ipairs(cfg.engagements) do
-            if e.reference == eref and e.start <= now and now < e["end"] and ip.in_nets(addr, e.nets) then
-                self.stats.friendly = self.stats.friendly + 1
-                local t = track(self, cx, key, now)
-                local label = "iff:engagement=" .. eref
-                if soft_due(self, t, "friendly", now) then
-                    emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce, info(self, cx, key))
-                end
-                return decision("pass", enforce, 0, {label}, ref, addr, {friendly = true})
+        if covered(self, eref, addr, now) then
+            self.stats.friendly = self.stats.friendly + 1
+            local t = track(self, cx, key, now)
+            local label = "iff:engagement=" .. eref
+            if soft_due(self, t, "friendly", now) then
+                emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce, info(self, cx, key))
             end
+            return decision("pass", enforce, 0, {label}, ref, addr, {friendly = true})
         end
         hits[#hits + 1] = {"artex:unverified-assessment-label", 100, false}
     end
@@ -2003,6 +2012,22 @@ local function client_page(self, cx, addr, key)
     end
 end
 
+-- After points were added with no request to answer: block, or log what was
+-- scored. True if it blocked.
+local function settle(self, cx, t, key, addr, now, labels, method, path, ua)
+    local enforce, score = self.cfg.mode == "enforce", score_of(t)
+    if score >= self.cfg.block_score then
+        block(self, cx, t, key, now)
+        emit(self, "block", addr, score, labels, method, path, ua, "-", enforce, info(self, cx, key))
+        return true
+    end
+    local due = event_due(self, cx, t, key, now, info(self, cx, key))
+    if due then
+        emit(self, "score", addr, score, labels, method, path, ua, "-", enforce, due)
+    end
+    return false
+end
+
 local function observed(self, cx, addr, key, path, status, induced, content_type, method)
     local cfg, sig = self.cfg, self.sig
     if cfg.client_check and not induced and status >= 200 and status < 300 then
@@ -2144,18 +2169,8 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             labels[#labels + 1] = label
         end
     end
-    local score = score_of(t)
-    if score >= cfg.block_score then
-        block(self, cx, t, key, now)
-        emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
-        if campaign then
-            fan_out(self, cx, campaign, key, now)
-        end
-    else
-        local due = event_due(self, cx, t, key, now, info(self, cx, key))
-        if due then
-            emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce", due)
-        end
+    if settle(self, cx, t, key, addr, now, labels, "-", path, "") and campaign then
+        fan_out(self, cx, campaign, key, now)
     end
 end
 
@@ -2166,6 +2181,48 @@ function Shield:observe(addr, path, status, induced, content_type, method)
     local key = ip.track_key(addr)
     with_client(self, key, observed, addr, key, py.utf8(path or "/"), tonumber(status) or 0, induced == true,
         py.utf8(content_type or ""), py.utf8(method or ""))
+end
+
+-- ---- requests nginx refused ------------------------------------------------------------------------
+local function refused(self, cx, addr, key, kind, method, path, ua)
+    local now = self:now()
+    local eref = signatures.capture(self.sig.assessment_ua, ua)
+    if (eref and covered(self, eref, addr, now)) or blocked(self, cx, key, now) then
+        return
+    end
+    local t = track(self, cx, key, now)
+    decay(self, t, now)
+    for k, at in pairs(t.framing) do
+        if now - at > FRAMING_WINDOW then
+            t.framing[k] = nil
+        end
+    end
+    if t.framing[kind] then
+        return
+    end
+    local label, first = "framing:" .. kind, next(t.framing) == nil
+    t.framing[kind] = now
+    if first and not soft_due(self, t, label, now) then
+        return
+    end
+    add(self, t, {{label, first and 20 or 60, first}})
+    settle(self, cx, t, key, addr, now, {label}, method ~= "" and method or "-", path, ua)
+end
+
+-- Tell the shield that nginx refused a request from addr because its framing
+-- was ambiguous (framing_probes): kind is one of patterns.json's
+-- framing_kinds. The rest is what could be read of it.
+function Shield:malformed(addr, kind, method, path, user_agent)
+    if not self.sig.framing_kinds[kind or ""] then
+        error("artex-shield: malformed: " .. tostring(kind) .. " is not a kind of framing", 2)
+    end
+    addr, path = py.utf8(addr or ""), py.utf8(path or "")
+    if not self.cfg.framing_probes or ip.in_nets(addr, self.allowed)
+            or (path ~= "" and util.under(path, self.cfg.exempt_paths)) or not self:identified(addr) then
+        return
+    end
+    local key = ip.track_key(addr)
+    with_client(self, key, refused, addr, key, kind, py.utf8(method or ""), path, py.utf8(user_agent or ""))
 end
 
 -- ---- client check (optional) ----------------------------------------------------------------------

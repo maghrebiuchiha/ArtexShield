@@ -155,6 +155,46 @@ expect(f"32 copies of one request at once, over four workers: 19 pass, then it i
 codes = race("198.51.100.230", [b"item=%03d" % i for i in range(32)])
 expect("32 different requests as close together all pass", codes == [200] * 32, codes)
 
+# ---- smuggling: what nginx refuses for its framing, by itself (ARTEX's wire/attack_v2.go) ---------------
+
+
+def desync(ip):
+    base = (f"POST /login HTTP/1.1\r\nHost: shop.example\r\nX-Forwarded-For: {ip}\r\n"
+            + "".join(f"{k}: {v}\r\n" for k, v in BROWSER.items())).encode()
+    hidden = b"GET /admin HTTP/1.1\r\nHost: shop.example\r\n\r\n"
+    chunked, inner = b"3\r\na=1\r\n0\r\n\r\n" + hidden, b"a=1" + hidden
+    line, end = b"%x\r\n" % len(inner), b"Connection: keep-alive\r\n\r\n"
+    cl, te = b"Content-Length: %d\r\n", b"Transfer-Encoding%s: chunked\r\n"
+    yield base + cl % len(chunked) + te % b"" + end + chunked
+    yield base + cl % len(line) + te % b"" + end + line + inner + b"\r\n0\r\n\r\n"
+    for junk in (b"\x0b", b"\t", b" "):
+        yield base + cl % len(chunked) + te % junk + end + chunked
+    yield base + cl % 3 + cl % len(inner) + end + inner
+
+
+after = []
+for probe in desync("203.0.113.231"):
+    status = raw(probe)[0]
+    settle()
+    after.append((status, fetch("/", "203.0.113.231")[0]))
+expect("ARTEX's six forms of a smuggled request are each refused by nginx, and the client is blocked at the last",
+       [a[0] for a in after] == [400] * 6 and [a[1] for a in after] == [200, 200, 429, 429, 429, 403], after)
+seen = [e["hits"] for e in events() if e.get("ip") == "203.0.113.231" and e["ref"] == "-"]
+expect("each kind is named once", seen == [["framing:cl-te"], ["framing:header"], ["framing:cl-cl"]], seen)
+expect("the hidden request never reached the origin", origin_saw("203.0.113.231") == 2)
+for _ in range(8):
+    raw(next(desync("198.51.100.231")))
+settle()
+expect("one kind of it, over and over, stops no one", fetch("/", "198.51.100.231")[0] == 200)
+for bad in (b"Cookie: " + b"a" * 300000 + b"\r\n", b"Foo Bar: x\r\n", b"Host: again\r\n"):
+    try:
+        raw(b"GET / HTTP/1.1\r\nHost: shop.example\r\nX-Forwarded-For: 198.51.100.232\r\n" + bad + b"\r\n")
+    except OSError:
+        pass                                            # closed on what was still being sent
+settle()
+seen = [e["hits"] for e in events() if e.get("ip") == "198.51.100.232"]
+expect("nor is any other refusal scored", seen == [], seen)
+
 # ---- hostile header text costs no more than any other -------------------------------------------
 started = time.perf_counter()
 status, _, _ = fetch("/", "198.51.100.80", {**BROWSER, "X-Pad": "a" + " " * 7000 + "x",

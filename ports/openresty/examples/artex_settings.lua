@@ -31,6 +31,9 @@
 --                                   of a second count as a race, from 8 to 32 (10): hard. Unset: off
 --   ARTEX_SHIELD_RACE_IGNORE_PREFIXES  where many identical requests at once are normal, paths separated by commas
 --                                   or spaces
+--   ARTEX_SHIELD_FRAMING_PROBES     1 to score a client whose requests nginx refuses for ambiguous framing (both a
+--                                   Content-Length and a Transfer-Encoding, say) in more than one way within ten
+--                                   minutes: hard. One way, however often: soft
 --   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
 --                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
 --                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
@@ -103,6 +106,7 @@ function _M.from_env()
         encoding_probes = on("ARTEX_SHIELD_ENCODING_PROBES"),
         encoding_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES")),
         race_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_RACE_IGNORE_PREFIXES")),
+        framing_probes = on("ARTEX_SHIELD_FRAMING_PROBES"),
         cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
         cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),

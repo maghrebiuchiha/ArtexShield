@@ -844,6 +844,20 @@ return array (
     5 => 'DELETE',
     6 => 'OPTIONS',
   ),
+  'framing_kinds' => 
+  array (
+    'cl-te' => 0,
+    'cl-cl' => 1,
+    'cl-value' => 2,
+    'te-value' => 3,
+    'te-http10' => 4,
+    'name-space' => 5,
+    'name-tab' => 6,
+    'name-other' => 7,
+    'line-break' => 8,
+    'header' => 9,
+    'chunk' => 10,
+  ),
   'race_methods' => 
   array (
     'POST' => 0,

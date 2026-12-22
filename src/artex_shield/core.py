@@ -25,7 +25,7 @@ from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPW
                      callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
                      tripwire_field, tripwire_openapi, tripwire_openapi_reply, tripwire_token)
 from .signatures import (AMZ_HEADER_PREFIX, AMZ_HEADER_SKIP, ARTIFACT_LISTING, ASSESSMENT_UA, AWS_SIGNATURE, BROWSER_UA,
-                         CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE,
+                         CACHE_BUSTER_NAME, CACHE_BUSTER_PARAMS, CRAWLER_UA, FRAMING_KINDS, HARD_UA, MATRIX_METHODS, MISSING_SENSITIVE,
                          ODD_METHODS, OOB, OPENING_PROBE_PATHS, PAYLOADS, RACE_METHODS, RECON_PATHS, RELAY_HEADERS,
                          S3_HOST, SEARCH_PARAMS, SEARCH_PATH, SENSITIVE_PATHS, SERIALIZED_ARTIFACT, SOFT_METHODS,
                          SOFT_UA, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS, TRIPWIRE_TOKEN, WORDLIST_PATHS)
@@ -56,6 +56,7 @@ _RACE_LEAST, _RACE_MOST = 8, 32      # what Config.race_threshold may be
 _RACE_BODY = 16384                   # a body this long or longer is not told apart from another
 _RACE_MEMORY = 8                     # requests per client whose copies are being counted
 _RACE_WINDOW = 0.2                   # copies this close together arrive "at once"
+_FRAMING_WINDOW = 600.0              # how long a kind of refused framing is remembered (Config.framing_probes)
 _CAMPAIGN_SIZE = 64                  # addresses one campaign holds
 _SEQ_MEMORY = 32                     # paths in a client's sequence (Config.sequence_window)
 
@@ -173,6 +174,16 @@ class Config:
     # list the path in race_ignore_prefixes.
     race_threshold: int = 0
     race_ignore_prefixes: List[str] = field(default_factory=list)
+    # Smuggling probes, off by default: requests that the server in front
+    # refused because two servers could read where they end in two ways
+    # (Content-Length beside Transfer-Encoding, two lengths, a disguised
+    # header name; framing.py). artex-shield-proxy says so by itself, the
+    # Node and OpenResty ports when set up to; under a WSGI or ASGI server
+    # no one does, as the server answers them. The first kind from a client
+    # is a soft signal, 20, however often it comes: a broken client is always
+    # broken the same way. Each other kind within ten minutes of it is hard,
+    # 60. Nothing changes in what is refused.
+    framing_probes: bool = False
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -570,7 +581,7 @@ class _Track:
     take 100 to 850 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "race", "soft", "strikes",
+                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "race", "framing", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
                  "ind_n", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
 
@@ -603,6 +614,7 @@ class _Track:
         # Its POSTs, PUTs, PATCHes and DELETEs of the last moment (race_threshold), the last one sent last: a hash of
         # each, and when its copies came.
         self.race: Optional[List[Tuple[int, array]]] = None
+        self.framing: Optional[Dict[str, float]] = None  # kinds of framing refused (framing_probes), and when first
         self.soft: Dict[str, float] = {}
         self.strikes = 0                 # blocks so far, each doubling the next one's length,
         self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
@@ -1107,18 +1119,55 @@ class Shield:
             self._add(t, hits)
             labels = [l for l, _, _ in hits]
             campaign, linked = self._unite(key, other, now) if other is not None else (None, [])
-            labels += linked
-            score = t.score
-            if score >= cfg.block_score:
-                self._block(t, key, now)
-                self._emit("block", ip, score, labels, "-", path, "", "-", cfg.mode == "enforce", self._info(key))
-                if campaign is not None:
-                    self._fan_out(campaign, key, now)
-            else:
-                due = self._event_due(t, now)
-                if due is not None:
-                    self._emit("score", ip, t.score, labels, "-", path, "", "-", cfg.mode == "enforce",
-                               dict(self._info(key), **due))
+            if self._settle(t, key, ip, now, labels + linked, "-", path, "") and campaign is not None:
+                self._fan_out(campaign, key, now)
+
+    def _settle(self, t: _Track, key: str, ip: str, now: float, labels: List[str], method: str, path: str,
+                ua: str) -> bool:
+        """After points were added with no request to answer: block, or log
+        what was scored. True if it blocked."""
+        enforce = self.cfg.mode == "enforce"
+        score = t.score
+        if score >= self.cfg.block_score:
+            self._block(t, key, now)
+            self._emit("block", ip, score, labels, method, path, ua, "-", enforce, self._info(key))
+            return True
+        due = self._event_due(t, now)
+        if due is not None:
+            self._emit("score", ip, score, labels, method, path, ua, "-", enforce, dict(self._info(key), **due))
+        return False
+
+    # ---- requests the server refused --------------------------------------------
+    def malformed(self, ip: str, kind: str, method: str = "", path: str = "", user_agent: str = "") -> None:
+        """Tell the shield that the server refused a request from `ip` because
+        its framing was ambiguous (Config.framing_probes): `kind` is one of
+        framing.FRAMING_KINDS. The rest is what could be read of the request,
+        for the log, exempt paths and engagements. The request is refused
+        whatever this does; what it adds counts from the client's next one."""
+        if kind not in FRAMING_KINDS:
+            raise ValueError(f"malformed: {kind!r} is not one of {', '.join(FRAMING_KINDS)}")
+        cfg = self.cfg
+        if (not cfg.framing_probes or _in_nets(ip, self._allowed) or path and _under(path, self._exempt)
+                or not self._identified(ip)):
+            return
+        now, key = self.clock(), _track_key(ip)
+        m = ASSESSMENT_UA.search(user_agent)
+        if m and any(e.covers(m.group(1) or "", ip, now) for e in cfg.engagements):
+            return
+        with self._state():
+            if self._blocked(key, now):
+                return
+            t = self._track(key, now)
+            self._decay(t, now)
+            t.framing = {k: at for k, at in (t.framing or {}).items() if now - at <= _FRAMING_WINDOW}
+            if kind in t.framing:
+                return
+            label, first = f"framing:{kind}", not t.framing
+            t.framing[kind] = now
+            if first and not self._soft_due(t, label, now):
+                return
+            self._add(t, [(label, 20.0, True) if first else (label, 60.0, False)])
+            self._settle(t, key, ip, now, [label], method or "-", path, user_agent)
 
     # ---- repository dumpers ------------------------------------------------------
     def _git_hits(self, t: _Track, npath: str, now: float) -> List[_Hit]:

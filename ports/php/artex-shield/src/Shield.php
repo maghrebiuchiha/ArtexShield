@@ -35,6 +35,7 @@ final class Shield
     private const RACE_BODY = 16384;             // a body this long or longer is not told apart from another
     private const RACE_MEMORY = 8;               // requests per client whose copies are being counted (race_threshold)
     private const RACE_WINDOW = 0.2;             // copies this close together arrive "at once"
+    private const FRAMING_WINDOW = 600.0;        // how long a kind of refused framing is remembered (framing_probes)
     private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
     public array $cfg;
@@ -270,16 +271,14 @@ final class Shield
         }
         if ($assessment) {
             $eref = $m[1] ?? '';
-            foreach ($this->engagements as $e) {
-                if ($e['reference'] === $eref && $e['start'] <= $now && $now < $e['end'] && Ip::inNets($ip, $e['nets'])) {
-                    $this->stats['friendly']++;
-                    $t = $this->track($key, $now);
-                    if ($this->softDue($t, 'friendly', $now)) {
-                        $this->emit('friendly', $ip, 0.0, ["iff:engagement=$eref"], $method, $path, $ua, $ref, $enforce,
-                            $this->info($key));
-                    }
-                    return new Decision('pass', $enforce, 0.0, ["iff:engagement=$eref"], $ref, $ip, friendly: true);
+            if ($this->covered($eref, $ip, $now)) {
+                $this->stats['friendly']++;
+                $t = $this->track($key, $now);
+                if ($this->softDue($t, 'friendly', $now)) {
+                    $this->emit('friendly', $ip, 0.0, ["iff:engagement=$eref"], $method, $path, $ua, $ref, $enforce,
+                        $this->info($key));
                 }
+                return new Decision('pass', $enforce, 0.0, ["iff:engagement=$eref"], $ref, $ip, friendly: true);
             }
             $hits[] = ['artex:unverified-assessment-label', 100.0, false];
         }
@@ -573,19 +572,81 @@ final class Shield
         $labels = array_column($hits, 0);
         [$campaign, $linked] = $other !== null ? $this->unite($key, $other, $now) : [null, []];
         array_push($labels, ...$linked);
+        if ($this->settle($t, $key, $ip, $now, $labels, '-', $path, '') && $campaign !== null) {
+            $this->fanOut($campaign, $key, $now);
+        }
+    }
+
+    /** After points were added with no request to answer: block, or log what was scored. True if it blocked. */
+    private function settle(Track $t, string $key, string $ip, float $now, array $labels, string $method, string $path,
+                            string $ua): bool
+    {
+        $enforce = $this->cfg['mode'] === 'enforce';
         $score = $t->score();
-        if ($score >= $cfg['block_score']) {
+        if ($score >= $this->cfg['block_score']) {
             $this->block($t, $key, $now);
-            $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce', $this->info($key));
-            if ($campaign !== null) {
-                $this->fanOut($campaign, $key, $now);
+            $this->emit('block', $ip, $score, $labels, $method, $path, $ua, '-', $enforce, $this->info($key));
+            return true;
+        }
+        $due = $this->eventDue($t, $key, $now);
+        if ($due !== null) {
+            $this->emit('score', $ip, $score, $labels, $method, $path, $ua, '-', $enforce, $this->info($key) + $due);
+        }
+        return false;
+    }
+
+    /** Whether an assessment you agreed to covers this address now. */
+    private function covered(string $eref, string $ip, float $now): bool
+    {
+        foreach ($this->engagements as $e) {
+            if ($e['reference'] === $eref && $e['start'] <= $now && $now < $e['end'] && Ip::inNets($ip, $e['nets'])) {
+                return true;
             }
-        } else {
-            $due = $this->eventDue($t, $key, $now);
-            if ($due !== null) {
-                $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
-                    $this->info($key) + $due);
+        }
+        return false;
+    }
+
+    // ---- requests the server refused -----------------------------------------------
+    /**
+     * Tell the shield that the server refused a request from $ip because its framing was ambiguous (framing_probes):
+     * $kind is one of patterns.json's framing_kinds. The rest is what could be read of it. nginx, Apache and PHP-FPM
+     * have no way to call this; an application server written in PHP does.
+     */
+    public function malformed(string $ip, string $kind, string $method = '', string $path = '', string $userAgent = ''): void
+    {
+        $sig = Signatures::get();
+        if (!isset($sig['framing_kinds'][$kind])) {
+            throw new \InvalidArgumentException("malformed: '$kind' is not one of " . implode(', ', array_keys($sig['framing_kinds'])));
+        }
+        if (!$this->cfg['framing_probes'] || Ip::inNets($ip, $this->allowed)
+            || ($path !== '' && Util::under($path, $this->cfg['exempt_paths'])) || !$this->identified($ip)) {
+            return;
+        }
+        $key = Ip::trackKey($ip);
+        $this->store->lock("t:$key");
+        try {
+            $now = $this->now();
+            $m = null;
+            if ((Signatures::search($sig['assessment_ua'], $userAgent, $m) && $this->covered($m[1] ?? '', $ip, $now))
+                || $this->blocked($key, $now)) {
+                return;
             }
+            $t = $this->track($key, $now);
+            $this->decay($t, $now);
+            $t->framing = array_filter($t->framing, static fn (float $at): bool => $now - $at <= self::FRAMING_WINDOW);
+            if (isset($t->framing[$kind])) {
+                return;
+            }
+            $first = !$t->framing;
+            $t->framing[$kind] = $now;
+            if ($first && !$this->softDue($t, "framing:$kind", $now)) {
+                return;
+            }
+            $this->add($t, [["framing:$kind", $first ? 20.0 : 60.0, $first]]);
+            $this->settle($t, $key, $ip, $now, ["framing:$kind"], $method === '' ? '-' : $method, $path, $userAgent);
+        } finally {
+            $this->flush();
+            $this->store->unlock("t:$key");
         }
     }
 

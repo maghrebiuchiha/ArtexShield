@@ -21,6 +21,7 @@
 local core = require "resty.artex_shield.core"
 local crypto = require "resty.artex_shield.crypto"
 local decoys = require "resty.artex_shield.decoys"
+local framing = require "resty.artex_shield.framing"
 local py = require "resty.artex_shield.py"
 local util = require "resty.artex_shield.util"
 
@@ -345,6 +346,37 @@ function _M.observe_later(addr, path, status, induced, content_type, method)
     end
 end
 
+-- A request nginx refused itself, before the access phase, because its
+-- framing was ambiguous: told to the shield from a timer, as a status is.
+-- True if it was one. It runs where the server block has log_by_lua: nginx
+-- had chosen no location yet.
+local function refused(s)
+    if ngx.req.http_version() ~= 1.1 and ngx.req.http_version() ~= 1.0 then
+        return false                                   -- HTTP/2 has its own framing
+    end
+    local ok, raw = pcall(ngx.req.raw_header)
+    local kind = ok and raw and framing.refused_kind(raw) or ""
+    if kind == "" then
+        return false
+    end
+    local _, h = _M.read_headers(false)
+    local addr = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"])
+    local method, path, ua = sub(ngx.req.get_method() or "", 1, 16), (target()), h["user-agent"] or ""
+    local timed, err = ngx.timer.at(0, function(premature)
+        if premature then
+            return
+        end
+        local fine, why = pcall(s.malformed, s, addr, kind, method, path, ua)
+        if not fine then
+            ngx.log(ngx.ERR, "artex-shield: malformed failed: ", why)
+        end
+    end)
+    if not timed then
+        ngx.log(ngx.WARN, "artex-shield: refused request not scored: ", err)
+    end
+    return true
+end
+
 -- log_by_lua: feed back what the site answered. Only a 404, a 405 or 501
 -- (a method turned down), any answer on a path whose methods are being
 -- watched, or with the client check on a 2xx page, can matter, so nothing
@@ -354,6 +386,9 @@ function _M.log()
     local status = ngx.status
     local ctx = ngx.ctx.artex_shield
     if ctx and ctx.answered then
+        return
+    end
+    if not ctx and s.cfg.framing_probes and (status == 400 or status == 501) and refused(s) then
         return
     end
     local wanted = status == 404 or (s.cfg.client_check and status >= 200 and status < 300)

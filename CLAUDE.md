@@ -17,6 +17,9 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `src/artex_shield/body.py` - what a request body says, for `inspect_body`: charsets, JSON escapes, multipart, repeated
   fields, exempt fields; and for `encoding_probes`, in which encoding it says it (`spelling`); each port has the same
   (`body.js`, `Body.php`, `body.lua`)
+- `src/artex_shield/framing.py` - which kind of ambiguous framing a refused request's head has, for `framing_probes`; the
+  server that refused it calls `Shield.malformed` (`proxy.py`, `clientError` in `ports/node/lib/middleware.js`, `log()`
+  in `ports/openresty/lib/resty/artex_shield.lua`); `framing.js` and `framing.lua` are its ports, PHP has none
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/callbacks.py` - the callback receiver (logs requests to the callback names, answers 204, connects
   nowhere) and the DNS query-log reader; `src/artex_shield/timeline.py` - each client's history and the campaigns, read
@@ -51,6 +54,9 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   retries, parallel uploads and shared addresses, which never count. Real bursts, the last byte held back, are in
   `tests/test_proxy.py`, `ports/node/test/middleware.test.js`, `ports/php/tests/plugin.php` and
   `ports/openresty/tests/smoke.py`
+- `tests/test_framing.py` - smuggling probes (`framing_probes`): the kind of each refused head, one kind soft and several
+  hard, and who is never scored; ARTEX's own bytes over real sockets are in `tests/test_proxy.py`,
+  `ports/node/test/middleware.test.js` and `ports/openresty/tests/smoke.py`
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts

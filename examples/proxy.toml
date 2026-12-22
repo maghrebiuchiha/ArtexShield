@@ -62,6 +62,8 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 # race_threshold = 10               # as many copies of one POST, PUT, PATCH or DELETE from one client within a fifth
 #                                   # of a second: hard, but one burst alone stops no one
 # race_ignore_prefixes = ["/graphql"]    # paths where many identical requests at once are normal
+# framing_probes = true             # a client whose requests the proxy refuses for ambiguous framing in more than one
+#                                   # way within ten minutes: hard. One way, however often: soft
 # sequence_window = 3600            # an address told sequence_length (6) missing paths in a row, in the order one
 # sequence_length = 6               # blocked within this many seconds asked for them, is blocked and linked to it
 # event_chain = true               # each event line carries the hash of the one before it: `artex-shield verify-log`

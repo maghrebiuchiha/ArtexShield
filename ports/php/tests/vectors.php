@@ -159,6 +159,9 @@ final class Runner
             if ($got !== $step['expect']) {
                 $this->fail($where, 'client check answered ' . json_encode($got) . ', expected ' . json_encode($step['expect']));
             }
+        } elseif (isset($step['malformed'])) {
+            $m = $step['malformed'];
+            $s->malformed($m['ip'], $m['kind'], $m['method'] ?? '', $m['path'] ?? '', $m['user_agent'] ?? '');
         } elseif (array_key_exists('unblock', $step)) {
             $got = $s->unblock($step['unblock']);
             if ($got !== $step['expect']) {

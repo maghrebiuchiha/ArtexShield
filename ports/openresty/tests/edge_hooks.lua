@@ -123,6 +123,11 @@ function _M.step()
         local c = step.client_check
         local r = real_reply(s, c.ip, c.query, null(c.headers) and {} or c.headers, c.secure == true)
         return answer({status = r.status, headers = r.headers})
+    elseif not null(step.malformed) then
+        local m = step.malformed
+        s:malformed(m.ip, m.kind, not null(m.method) and m.method or "", not null(m.path) and m.path or "",
+            not null(m.user_agent) and m.user_agent or "")
+        return answer({})
     elseif not null(step.unblock) then
         return answer({unblocked = s:unblock(step.unblock)})
     elseif not null(step.route) then

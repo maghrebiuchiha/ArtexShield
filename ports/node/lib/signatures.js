@@ -30,6 +30,7 @@ module.exports = {
   SOFT_METHODS: new Set(P.soft_methods),
   WORDLIST_PATHS: P.wordlist_paths,
   MATRIX_METHODS: P.matrix_methods,
+  FRAMING_KINDS: new Set(P.framing_kinds),
   RACE_METHODS: new Set(P.race_methods),
   RELAY_HEADERS: new Set(P.relay_headers),
   OPENING_PROBE_PATHS: P.opening_probe_paths,

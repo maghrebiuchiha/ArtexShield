@@ -31,6 +31,7 @@ const ENCODING_WINDOW = 600;       // for this long
 const RACE_BODY = 16384;           // a body this long or longer is not told apart from another (raceThreshold)
 const RACE_MEMORY = 8;             // requests per client whose copies are being counted
 const RACE_WINDOW = 0.2;           // copies this close together arrive "at once"
+const FRAMING_WINDOW = 600;        // how long a kind of refused framing is remembered (framingProbes)
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
 
@@ -122,6 +123,7 @@ class Track {
     // Its POSTs, PUTs, PATCHes and DELETEs of the last moment (raceThreshold), the last one sent last: [digest,
     // when its copies came].
     this.race = [];
+    this.framing = new Map();       // kinds of framing refused (framingProbes), and when first
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;               // blocks so far, each doubling the next one's length,
     this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
@@ -317,8 +319,7 @@ class Shield {
     }
     if (m) {
       const eref = m[1] || "";
-      if (this.engagements.some((e) => e.reference === eref && e.start <= now && now < e.end &&
-          ip.inNets(clientIp, e.nets))) {
+      if (this.covered(eref, clientIp, now)) {
         this.stats.friendly += 1;
         const t = this.track(key, now);
         if (this.softDue(t, "friendly", now)) {
@@ -528,15 +529,53 @@ class Shield {
     const labels = hits.map(([l]) => l);
     const [campaign, linked] = other !== null ? this.unite(key, other, now) : [null, []];
     labels.push(...linked);
+    if (this.settle(t, key, clientIp, now, labels, "-", path, "") && campaign) this.fanOut(campaign, key, now);
+  }
+
+  /** After points were added with no request to answer: block, or log what was scored. True if it blocked. */
+  settle(t, key, clientIp, now, labels, method, path, ua) {
+    const enforce = this.cfg.mode === "enforce";
     const score = t.score;
-    if (score >= cfg.blockScore) {
+    if (score >= this.cfg.blockScore) {
       this.block(t, key, now);
-      this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
-      if (campaign) this.fanOut(campaign, key, now);
-    } else {
-      const due = this.eventDue(t, now);
-      if (due) this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", { ...this.info(key), ...due });
+      this.emit("block", clientIp, score, labels, method, path, ua, "-", enforce, this.info(key));
+      return true;
     }
+    const due = this.eventDue(t, now);
+    if (due) this.emit("score", clientIp, score, labels, method, path, ua, "-", enforce, { ...this.info(key), ...due });
+    return false;
+  }
+
+  /** Whether an assessment you agreed to covers this address now. */
+  covered(eref, clientIp, now) {
+    return this.engagements.some((e) => e.reference === eref && e.start <= now && now < e.end && ip.inNets(clientIp, e.nets));
+  }
+
+  // ---- requests the server refused ---------------------------------------------------
+  /** Tell the shield that the server refused a request from `clientIp`
+   * because its framing was ambiguous (framingProbes): `kind` is one of
+   * patterns.json's framing_kinds. The rest is what could be read of it. */
+  malformed(clientIp, kind, method = "", path = "", userAgent = "") {
+    if (!S.FRAMING_KINDS.has(kind)) {
+      throw new Error(`malformed: ${JSON.stringify(kind)} is not one of ${[...S.FRAMING_KINDS].join(", ")}`);
+    }
+    const cfg = this.cfg;
+    if (!cfg.framingProbes || ip.inNets(clientIp, this.allowed) || (path && under(path, this.exempt))
+      || !this.identified(clientIp)) return;
+    const now = this.clock();
+    const key = ip.trackKey(clientIp);
+    const m = S.ASSESSMENT_UA.exec(userAgent);
+    if ((m && this.covered(m[1] || "", clientIp, now)) || this.blocked(key, now)) return;
+    const t = this.track(key, now);
+    this.decay(t, now);
+    for (const [k, at] of t.framing) if (now - at > FRAMING_WINDOW) t.framing.delete(k);
+    if (t.framing.has(kind)) return;
+    const label = `framing:${kind}`;
+    const first = t.framing.size === 0;
+    t.framing.set(kind, now);
+    if (first && !this.softDue(t, label, now)) return;
+    this.add(t, [first ? [label, 20, true] : [label, 60, false]]);
+    this.settle(t, key, clientIp, now, [label], method || "-", path, userAgent);
   }
 
   // ---- repository dumpers --------------------------------------------------------------

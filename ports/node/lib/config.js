@@ -121,6 +121,14 @@ const DEFAULTS = {
   // raceIgnorePrefixes.
   raceThreshold: 0,
   raceIgnorePrefixes: [],
+  // Smuggling probes, off by default: requests that the server refused because
+  // two servers could read where they end in two ways (Content-Length beside
+  // Transfer-Encoding, two lengths, a disguised header name). Node answers them
+  // itself: server.on("clientError", clientError(shield)) tells the shield. The
+  // first kind from a client is a soft signal, 20, however often it comes: a
+  // broken client is always broken the same way. Each other kind within ten
+  // minutes of it is hard, 60. Nothing changes in what is refused.
+  framingProbes: false,
   // Lure credentials with provenance (makeLures, lureTokens): each planted
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
