@@ -29,6 +29,18 @@ final class Shield
     private const GIT_KINDS = ['' => 1, 'HEAD' => 2, 'config' => 4, 'index' => 8];
     private const GIT_FIRED = 32;
     private const CAMPAIGN_SIZE = 64;            // addresses one campaign holds
+    private const ENCODING_BODY = 16384;         // how much of a body is read to tell what it says (encoding_probes)
+    private const ENCODING_MEMORY = 16;          // requests with a body per client whose encodings are being told apart
+    private const ENCODING_WINDOW = 600.0;       // for this long
+    private const RACE_BODY = 16384;             // a body this long or longer is not told apart from another
+    private const RACE_MEMORY = 8;               // requests per client whose copies are being counted (race_threshold)
+    private const RACE_WINDOW = 0.2;             // copies this close together arrive "at once"
+    private const AI_MEMORY = 16;                // AI paths remembered per client (ai_recon_threshold),
+    private const AI_WINDOW = 600.0;             // for this long
+    private const SITE_SAMPLES = 16;             // the site's answers its decoys' headers are learned from (decoy_headers),
+    private const SITE_TTL = 3600.0;             // for how long,
+    private const SITE_KEPT = 30 * 86400;        // and how long that is kept with no more to learn from
+    private const FRAMING_WINDOW = 600.0;        // how long a kind of refused framing is remembered (framing_probes)
     private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
     public array $cfg;
@@ -40,12 +52,16 @@ final class Shield
     private array $allowed;
     private array $canaries = [];
     private array $archive = [];             // archive_paths (normalised paths)
+    private \Closure $bodyExempt;            // whether a field is one of body_exempt_fields
     private array $builds = [];              // decoy debug builds (normalised paths)
     private array $tokens = [];              // honeytokens in the order they are looked for
     private bool $gitOn;                     // the decoy .git/ is on (git_decoy_secret),
     private ?array $git = null;              // and its files, made when first asked for (Decoys::gitDecoy)
     private ?string $tripwire;               // the tripwire's secret (tripwire_secret), null when it is off
     private array $openapi = [];             // tripwire_openapi_paths: path => true
+    private array $mcp = [];                 // tripwire_mcp_paths: path => true
+    /** What decoy_headers draws new values from; the tests set their own. */
+    public ?\Closure $seed = null;
     private array $surfaces = [];            // decoy_surfaces: [name, path] each
     private array $tlsDeny = [];
     private array $enumSkipExt = [];
@@ -81,6 +97,7 @@ final class Shield
         foreach ($this->cfg['archive_paths'] as $p) {
             $this->archive[Util::normPath((string) $p)] = true;
         }
+        $this->bodyExempt = Body::exempts($this->cfg['body_exempt_fields']);
         foreach ($this->cfg['debug_build_paths'] as $p) {
             $this->builds[Util::normPath((string) $p)] = true;
         }
@@ -106,6 +123,7 @@ final class Shield
         foreach ($this->cfg['tripwire_openapi_paths'] as $p) {
             $this->openapi[$p] = true;
         }
+        $this->mcp = array_fill_keys($this->cfg['tripwire_mcp_paths'], true);
         foreach (Decoys::SURFACES as $name) {
             if (in_array($name, $this->cfg['decoy_surfaces'], true)) {
                 $this->surfaces[] = [$name, Decoys::SURFACE_PATHS[$name]];
@@ -179,8 +197,12 @@ final class Shield
         return false;
     }
 
-    public function check(string $ip, string $method, string $path, string $query = '', array $headers = [], ?string $body = null): Decision
+    /** $arrived is when the request came, if that is known: loading the site and waiting for the client's lock take time,
+     * and race_threshold is about requests that came together. */
+    public function check(string $ip, string $method, string $path, string $query = '', array $headers = [],
+                          ?string $body = null, ?float $arrived = null): Decision
     {
+        $arrived ??= $this->now();
         $verb = Py::upper($method);
         if (!isset($this->matrixBits[$verb])) {
             $verb = '';
@@ -197,7 +219,7 @@ final class Shield
         $key = Ip::trackKey($ip);
         $this->store->lock("t:$key");
         try {
-            $d = $this->decide($ip, $key, $method, $path, $query, $headers, $body, $verb);
+            $d = $this->decide($ip, $key, $method, $path, $query, $headers, $body, $verb, $arrived);
             return new Decision($d->action, $d->enforced, $d->score, $d->hits, $d->ref, $d->ip, $d->retryAfter,
                 $d->friendly, $d->induced, $verb, $d->decoy);
         } finally {
@@ -207,7 +229,7 @@ final class Shield
     }
 
     private function decide(string $ip, string $key, string $method, string $path, string $query, array $headers,
-                            ?string $body, string $verb): Decision
+                            ?string $body, string $verb, float $arrived): Decision
     {
         $cfg = $this->cfg;
         $now = $this->now();
@@ -222,8 +244,8 @@ final class Shield
         $allowed = Ip::inNets($ip, $this->allowed);
         $exempt = !$allowed && Util::under($path, $cfg['exempt_paths']);
         $induced = !$cfg['score_induced'] && Util::induced($h);
-        $decoy = isset($this->openapi[$npath]) ? 'openapi'
-            : ($this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : '');
+        $decoy = isset($this->openapi[$npath]) ? 'openapi' : (isset($this->mcp[$npath]) ? 'mcp'
+            : ($this->gitOn && ($npath === '/.git' || str_starts_with($npath, '/.git/')) ? 'git' : ''));
         // A decoy surface answers in enforce mode, only a client the shield is stopping, and never a request some
         // page made a browser send.
         $surface = $decoy !== '' || !$enforce || $induced ? '' : $this->surface($npath);
@@ -252,22 +274,20 @@ final class Shield
                 $this->store->set('unidentified', $now, (int) ceil($cfg['half_life']) + 60);
                 $this->emit('unidentified', $ip, 0.0, $labels, $method, $path, $ua, $ref, $enforce);
             }
-            // The decoy .git/ is the same for everyone; the fake openapi.json holds
-            // a token for one client, and this is no one client.
-            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy === 'openapi' ? '' : $decoy);
+            // The decoy .git/ is the same for everyone; the fake openapi.json and MCP
+            // server hold a token for one client, and this is no one client.
+            return new Decision('pass', $enforce, 0.0, $labels, $ref, $ip, decoy: $decoy === 'git' ? $decoy : '');
         }
         if ($assessment) {
             $eref = $m[1] ?? '';
-            foreach ($this->engagements as $e) {
-                if ($e['reference'] === $eref && $e['start'] <= $now && $now < $e['end'] && Ip::inNets($ip, $e['nets'])) {
-                    $this->stats['friendly']++;
-                    $t = $this->track($key, $now);
-                    if ($this->softDue($t, 'friendly', $now)) {
-                        $this->emit('friendly', $ip, 0.0, ["iff:engagement=$eref"], $method, $path, $ua, $ref, $enforce,
-                            $this->info($key));
-                    }
-                    return new Decision('pass', $enforce, 0.0, ["iff:engagement=$eref"], $ref, $ip, friendly: true);
+            if ($this->covered($eref, $ip, $now)) {
+                $this->stats['friendly']++;
+                $t = $this->track($key, $now);
+                if ($this->softDue($t, 'friendly', $now)) {
+                    $this->emit('friendly', $ip, 0.0, ["iff:engagement=$eref"], $method, $path, $ua, $ref, $enforce,
+                        $this->info($key));
                 }
+                return new Decision('pass', $enforce, 0.0, ["iff:engagement=$eref"], $ref, $ip, friendly: true);
             }
             $hits[] = ['artex:unverified-assessment-label', 100.0, false];
         }
@@ -284,6 +304,25 @@ final class Shield
         }
 
         $seen = $this->scan($method, $npath, $query, $h, $ua);
+        if ($cfg['inspect_body'] && $body !== null && $body !== '') {
+            array_push($seen, ...$this->bodyHits($path, $h['content-type'] ?? '', $body));
+        }
+        $spelt = null;
+        if ($cfg['encoding_probes'] && !Util::under($path, $cfg['encoding_ignore_prefixes'])) {
+            $kind = $h['content-type'] ?? '';
+            [$base, $params] = Body::headerParams($kind);
+            // a form declaring a charset no browser sends one in; utf-16, whichever byte comes first
+            $name = $base === Body::FORM || $base === Body::MULTIPART
+                ? substr(Body::charsetName($params['charset'] ?? ''), 0, 6) : '';
+            if ($name !== '') {
+                $seen[] = ["encoding:form-$name", 60.0, false];
+            }
+            if ($body !== null && $body !== '') {
+                $spelt = Body::spelling($kind, substr($body, 0, self::ENCODING_BODY));
+            }
+        }
+        $raced = $cfg['race_threshold'] && !Util::under($path, $cfg['race_ignore_prefixes'])
+            ? self::raceKey($method, $npath, $query, $h, $body ?? '') : null;
         if ($cfg['cloud_probes']) {
             array_push($seen, ...$this->cloudHits($path, $h));
         }
@@ -359,6 +398,15 @@ final class Shield
         $hits = array_merge($hits, $this->radar($t, $now, $seen, $script), $this->clientHits($t, $now, $checked));
         $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
         $hits = array_merge($hits, $this->gitHits($t, $npath, $now));
+        if ($spelt !== null) {
+            $hits = array_merge($hits, $this->variantHits($t, Py::upper($method) . " $npath\0$spelt[1]", $spelt[0], $now));
+        }
+        if ($raced !== null) {
+            $hits = array_merge($hits, $this->raceHits($t, $raced, Util::ownPage($h), $arrived, $now));
+        }
+        if ($decoy === 'mcp' && $cfg['ai_recon_threshold']) {       // the site has no such path
+            $hits = array_merge($hits, $this->aiHits($t, $npath, $now));
+        }
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
         if (!$script) {
             Track::push($t->times, $now, $this->history);
@@ -507,6 +555,9 @@ final class Shield
                 }
             }
         }
+        if ($guess && $cfg['ai_recon_threshold']) {
+            $hits = array_merge($hits, $this->aiHits($t, $npath, $now));
+        }
         // The method matrix: many methods tried on one path, most turned down.
         // A method the app answered there at any point is not.
         if ($bit) {
@@ -536,19 +587,112 @@ final class Shield
         $labels = array_column($hits, 0);
         [$campaign, $linked] = $other !== null ? $this->unite($key, $other, $now) : [null, []];
         array_push($labels, ...$linked);
+        if ($this->settle($t, $key, $ip, $now, $labels, '-', $path, '') && $campaign !== null) {
+            $this->fanOut($campaign, $key, $now);
+        }
+    }
+
+    /** After points were added with no request to answer: block, or log what was scored. True if it blocked. */
+    private function settle(Track $t, string $key, string $ip, float $now, array $labels, string $method, string $path,
+                            string $ua): bool
+    {
+        $enforce = $this->cfg['mode'] === 'enforce';
         $score = $t->score();
-        if ($score >= $cfg['block_score']) {
+        if ($score >= $this->cfg['block_score']) {
             $this->block($t, $key, $now);
-            $this->emit('block', $ip, $score, $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce', $this->info($key));
-            if ($campaign !== null) {
-                $this->fanOut($campaign, $key, $now);
+            $this->emit('block', $ip, $score, $labels, $method, $path, $ua, '-', $enforce, $this->info($key));
+            return true;
+        }
+        $due = $this->eventDue($t, $key, $now);
+        if ($due !== null) {
+            $this->emit('score', $ip, $score, $labels, $method, $path, $ua, '-', $enforce, $this->info($key) + $due);
+        }
+        return false;
+    }
+
+    /** Whether an assessment you agreed to covers this address now. */
+    private function covered(string $eref, string $ip, float $now): bool
+    {
+        foreach ($this->engagements as $e) {
+            if ($e['reference'] === $eref && $e['start'] <= $now && $now < $e['end'] && Ip::inNets($ip, $e['nets'])) {
+                return true;
             }
-        } else {
-            $due = $this->eventDue($t, $key, $now);
-            if ($due !== null) {
-                $this->emit('score', $ip, $t->score(), $labels, '-', $path, '', '-', $cfg['mode'] === 'enforce',
-                    $this->info($key) + $due);
+        }
+        return false;
+    }
+
+    // ---- AI endpoints ----------------------------------------------------------------
+    /** $npath does not exist here. 60 when it makes ai_recon_threshold different AI paths within AI_WINDOW, of two
+     * kinds or more, two or more of them sure signs. Then they are forgotten. */
+    private function aiHits(Track $t, string $npath, float $now): array
+    {
+        $low = strtr(rtrim($npath, '/'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+        $found = null;
+        foreach (Signatures::get()['ai_paths'] as $entry) {
+            if (str_ends_with($entry[0], '/') ? str_contains($low, $entry[0]) : str_ends_with($low, $entry[0])) {
+                $found = $entry;
+                break;
             }
+        }
+        if ($found === null) {
+            return [];
+        }
+        $id = substr(md5($low), 0, 16);
+        $t->ai = array_values(array_filter($t->ai, static fn (array $r): bool => $now - $r[1] <= self::AI_WINDOW));
+        if (in_array($id, array_column($t->ai, 0), true)) {
+            return [];
+        }
+        $t->ai = array_slice($t->ai, 1 - self::AI_MEMORY);
+        $t->ai[] = [$id, $now, $found[1], $found[2]];
+        if (count($t->ai) < $this->cfg['ai_recon_threshold'] || count(array_unique(array_column($t->ai, 2))) < 2
+            || count(array_filter(array_column($t->ai, 3))) < 2) {
+            return [];
+        }
+        $t->ai = [];
+        return [['recon:ai-endpoints', 60.0, false]];
+    }
+
+    // ---- requests the server refused -----------------------------------------------
+    /**
+     * Tell the shield that the server refused a request from $ip because its framing was ambiguous (framing_probes):
+     * $kind is one of patterns.json's framing_kinds. The rest is what could be read of it. nginx, Apache and PHP-FPM
+     * have no way to call this; an application server written in PHP does.
+     */
+    public function malformed(string $ip, string $kind, string $method = '', string $path = '', string $userAgent = ''): void
+    {
+        $sig = Signatures::get();
+        if (!isset($sig['framing_kinds'][$kind])) {
+            throw new \InvalidArgumentException("malformed: '$kind' is not one of " . implode(', ', array_keys($sig['framing_kinds'])));
+        }
+        if (!$this->cfg['framing_probes'] || Ip::inNets($ip, $this->allowed)
+            || ($path !== '' && Util::under($path, $this->cfg['exempt_paths'])) || !$this->identified($ip)) {
+            return;
+        }
+        $key = Ip::trackKey($ip);
+        $this->store->lock("t:$key");
+        try {
+            $now = $this->now();
+            $m = null;
+            if ((Signatures::search($sig['assessment_ua'], $userAgent, $m) && $this->covered($m[1] ?? '', $ip, $now))
+                || $this->blocked($key, $now)) {
+                return;
+            }
+            $t = $this->track($key, $now);
+            $this->decay($t, $now);
+            $t->framing = array_filter($t->framing, static fn (float $at): bool => $now - $at <= self::FRAMING_WINDOW);
+            if (isset($t->framing[$kind])) {
+                return;
+            }
+            $first = !$t->framing;
+            $t->framing[$kind] = $now;
+            if ($first && !$this->softDue($t, "framing:$kind", $now)) {
+                return;
+            }
+            $this->add($t, [["framing:$kind", $first ? 20.0 : 60.0, $first]]);
+            $this->settle($t, $key, $ip, $now, ["framing:$kind"], $method === '' ? '-' : $method, $path, $userAgent);
+        } finally {
+            $this->flush();
+            $this->store->unlock("t:$key");
         }
     }
 
@@ -579,20 +723,75 @@ final class Shield
         return [['behavior:git-dumper', 100.0, false]];
     }
 
+    // ---- the headers decoys wear --------------------------------------------------------
+    /**
+     * Tell the shield the headers the site answered $path with, each a [name, value] pair, for its decoys to wear
+     * (decoy_headers). Only 2xx and 3xx answers count, but for 304, and not those to an allowlisted address, under an
+     * exempt path or for a static file (enum_ignore_extensions). Guard calls it.
+     */
+    public function observeHeaders(string $ip, string $path, int $status, array $headers): void
+    {
+        if (!$this->cfg['decoy_headers'] || $status < 200 || $status >= 400 || $status === 304
+            || isset($this->enumSkipExt[Util::extension(Util::normPath($path))])
+            || Util::under($path, $this->cfg['exempt_paths']) || Ip::inNets($ip, $this->allowed)) {
+            return;
+        }
+        $now = $this->now();
+        $site = $this->store->get('dh') ?? ['t' => null, 'at' => 0.0, 's' => []];
+        if ($site['t'] !== null && $now - $site['at'] >= 0 && $now - $site['at'] < self::SITE_TTL) {
+            return;
+        }
+        $site['s'][] = Decoys::headerSample($headers);
+        if (count($site['s']) >= self::SITE_SAMPLES) {
+            $site = ['t' => Decoys::siteHeaders($site['s']), 'at' => $now, 's' => []];
+        }
+        $this->store->set('dh', $site, self::SITE_KEPT);
+    }
+
+    /**
+     * The headers of a decoy you answer yourself at $path, with the site's own added (decoy_headers); as they are with
+     * it off. The site's cookies are set for $path alone, which your site must not serve; without one there are none.
+     */
+    public function dress(array $headers, string $path = ''): array
+    {
+        if (!$this->cfg['decoy_headers']) {
+            return $headers;
+        }
+        $site = $this->store->get('dh');
+        return Decoys::dress($headers, $site === null ? [] : $site['t'] ?? Decoys::siteHeaders($site['s']),
+            $this->seed !== null ? ($this->seed)() : random_bytes(16), $path);
+    }
+
     /**
      * The answer to a request check() gave a Decision::$decoy: ['status' => 200, 'headers' => [[name, value]],
      * 'body' => '...']. Send it instead of running the site, and do not pass its status to observe(). "git": GET or
      * HEAD of a file in the decoy .git/ gets it (200, application/octet-stream), anything else there 404, and other
      * methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the client at $ip (Decision::$ip),
+     * other methods 405. "mcp": a JSON-RPC call in a POST gets the decoy MCP server's answer (Decoys::mcpReply),
      * other methods 405. A decoy surface answers as Decoys::surfaceReply says, with credentials made for that client;
-     * the query, headers and body say whether the request presents one the shield planted, which signs it in.
+     * the query, headers and body say whether the request presents one the shield planted, which signs it in. With
+     * decoy_headers, each carries the site's own headers too.
      */
     public function decoyReply(string $method, string $path, string $ip = '', string $query = '', array $headers = [],
                                ?string $body = null): array
     {
         $npath = Util::normPath($path);
+        $r = $this->decoyAnswer($method, $npath, $ip, $query, $headers, $body);
+        $r['headers'] = $this->dress($r['headers'], $this->surface($npath) !== '' ? ''
+            : (isset($this->openapi[$npath]) || isset($this->mcp[$npath]) ? $npath : '/.git'));
+        return $r;
+    }
+
+    private function decoyAnswer(string $method, string $npath, string $ip, string $query, array $headers,
+                                 ?string $body): array
+    {
         if (isset($this->openapi[$npath])) {
             return Decoys::tripwireOpenapiReply($method, $this->tripwireOpenapi($ip));
+        }
+        if (isset($this->mcp[$npath])) {
+            $token = $this->tripwire !== null && $this->identified($ip)
+                ? Decoys::tripwireToken($this->tripwire, 'mcp', $ip, $this->now()) : '';
+            return Decoys::mcpReply($method, $body ?? '', $token, $this->cfg['callback_domain']);
         }
         $surface = $this->surface($npath);
         if ($surface !== '') {
@@ -1072,11 +1271,19 @@ final class Shield
             $this->cfg['callback_domain']);
     }
 
-    /** Whether check() looks at the body: for honeytokens and tripwire tokens. Guard reads the first
-     * honeytoken_body_limit bytes then. */
+    /** Whether check() looks at the body: for honeytokens, tripwire tokens, payloads, encodings or
+     * copies. Guard reads its first bodyLimit() bytes then. */
     public function readsBody(): bool
     {
-        return ($this->cfg['honeytokens'] || $this->tripwire !== null) && $this->cfg['honeytoken_body_limit'] > 0;
+        return $this->bodyLimit() > 0;
+    }
+
+    /** How much of the start of a body check() looks at. */
+    public function bodyLimit(): int
+    {
+        return max($this->cfg['honeytokens'] || $this->tripwire !== null ? $this->cfg['honeytoken_body_limit'] : 0,
+            $this->cfg['inspect_body'] ? $this->cfg['inspect_body_limit'] : 0,
+            $this->cfg['encoding_probes'] ? self::ENCODING_BODY : 0, $this->cfg['race_threshold'] ? self::RACE_BODY : 0);
     }
 
     // ---- client check (optional) ---------------------------------------------------------
@@ -1224,12 +1431,14 @@ final class Shield
         if (isset($sig['odd_methods'][$verb]) || isset($sig['soft_methods'][$verb])) {
             $hits[] = ["method:$verb", 30.0, isset($sig['soft_methods'][$verb])];
         }
-        $target = Util::urlText($npath, $query);
-        $plain = Util::stripSqlComments($target);
+        $texts = Util::urlTexts($npath, $query);
         $found = [];
         foreach (array_merge($sig['payloads'], $sig['oob']) as [$rx, $label]) {
-            if (Signatures::search($rx, $target) || ($plain !== null && Signatures::search($rx, $plain))) {
-                $found[] = $label;
+            foreach ($texts as $text) {
+                if (Signatures::search($rx, $text)) {
+                    $found[] = $label;
+                    break;
+                }
             }
         }
         $headBlob = Util::decode(implode(' ', array_values($h)));
@@ -1248,6 +1457,123 @@ final class Shield
             }
         }
         return $hits;
+    }
+
+    /** Payloads in the body (inspect_body): 50 for the first kind, 0 for the rest, then the field the first was in. */
+    private function bodyHits(string $path, string $contentType, string $body): array
+    {
+        if (Util::under($path, $this->cfg['body_exempt_paths'])) {
+            return [];
+        }
+        $found = [];
+        foreach (Body::entries($contentType, substr($body, 0, $this->cfg['inspect_body_limit']), $this->bodyExempt) as [$name, $text]) {
+            $found[] = [$name, $text];
+            $plainText = Util::halfwidth($text);
+            if ($plainText !== $text) {
+                $found[] = [$name, $plainText];
+            }
+        }
+        // Each text as it is and with SQL comments as spaces, and both again with fullwidth characters as the ASCII they
+        // stand for, one at a time: a "/*" in one field must not hide the next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
+        $texts = array_column($found, 1);
+        $plain = array_map([Util::class, 'stripSqlComments'], $texts);
+        $whole = [implode("\0", $texts)];
+        if (array_filter($plain, 'is_string')) {
+            $whole[] = implode("\0", array_map(static fn (?string $p, string $t): string => $p ?? $t, $plain, $texts));
+        }
+        $sig = Signatures::get();
+        $hits = [];
+        $where = '';
+        foreach (array_merge($sig['payloads'], $sig['oob']) as [$rx, $label]) {
+            if (!Signatures::search($rx, $whole[0]) && !(isset($whole[1]) && Signatures::search($rx, $whole[1]))) {
+                continue;
+            }
+            foreach ($texts as $i => $text) {
+                if (Signatures::search($rx, $text) || ($plain[$i] !== null && Signatures::search($rx, $plain[$i]))) {
+                    $where = $hits ? $where : $found[$i][0];
+                    $hits[] = [str_replace('payload:', 'body:', $label), $hits ? 0.0 : 50.0, false];
+                    break;
+                }
+            }
+        }
+        if ($where !== '') {
+            $hits[] = ['body:field=' . Body::fieldLabel($where), 0.0, false];
+        }
+        return $hits;
+    }
+
+    /**
+     * The request $said, in the encoding $how: 60 when it is the third encoding this client sends it in within
+     * ENCODING_WINDOW.
+     */
+    private function variantHits(Track $t, string $said, int $how, float $now): array
+    {
+        $t->enc = array_values(array_filter($t->enc, static fn (array $r): bool => $now - $r[1] <= self::ENCODING_WINDOW));
+        $k = 'e' . substr(md5($said), 0, 16);
+        $i = array_search($k, array_column($t->enc, 0), true);
+        if ($i === false) {
+            if (count($t->enc) >= self::ENCODING_MEMORY) {
+                array_shift($t->enc);
+            }
+            $t->enc[] = [$k, $now, $how, $how];
+            return [];
+        }
+        [, , $first, $second] = $t->enc[$i];
+        if ($how === $first || $how === $second) {
+            return [];
+        }
+        if ($first === $second) {
+            $t->enc[$i][3] = $how;
+            return [];
+        }
+        array_splice($t->enc, $i, 1);
+        return [['encoding:variants', 60.0, false]];
+    }
+
+    /** One request, as a digest its exact copies share; null for one that changes nothing, or whose whole body is not at
+     * hand. */
+    private static function raceKey(string $method, string $npath, string $query, array $h, string $body): ?string
+    {
+        $sig = Signatures::get();
+        $verb = Py::upper($method);
+        $length = (string) strlen($body);
+        if (!isset($sig['race_methods'][$verb]) || strlen($body) >= self::RACE_BODY
+            || Py::strip($h['content-length'] ?? $length) !== $length) {
+            return null;
+        }
+        $headers = [];
+        foreach (array_diff_key($h, $sig['relay_headers']) as $k => $v) {
+            $headers[] = "$k: $v";
+        }
+        sort($headers, SORT_STRING);
+        return 'r' . substr(md5(implode("\0", [$verb, $npath, $query, ...$headers, $body])), 0, 16);
+    }
+
+    /**
+     * 40 when this is the race_threshold-th copy within RACE_WINDOW; soft when a page of the site sent it ($own). Then
+     * counting starts again.
+     */
+    private function raceHits(Track $t, string $k, bool $own, float $arrived, float $now): array
+    {
+        $times = [$arrived];
+        $others = [];
+        foreach ($t->race as [$key, $at]) {
+            if ($key === $k) {
+                $times = [...$at, $arrived];
+            } elseif ($arrived - end($at) <= self::RACE_WINDOW) {
+                $others[] = [$key, $at];
+            }
+        }
+        sort($times);
+        while (end($times) - $times[0] > self::RACE_WINDOW) {        // so all of them lie within one window
+            array_shift($times);
+        }
+        $t->race = array_slice($others, 1 - self::RACE_MEMORY);
+        if (count($times) < $this->cfg['race_threshold']) {
+            $t->race[] = [$k, $times];               // last: the one copied longest ago is forgotten first
+            return [];
+        }
+        return $own && !$this->softDue($t, 'behavior:race-burst', $now) ? [] : [['behavior:race-burst', 40.0, $own]];
     }
 
     private function radar(Track $t, float $now, array $seen, bool $script = false): array

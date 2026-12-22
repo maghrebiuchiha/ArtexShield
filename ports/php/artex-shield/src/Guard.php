@@ -17,14 +17,18 @@ namespace ArtexShield;
 
 final class Guard
 {
+    private static bool $decoy = false;          // serveText() answered: not the site's headers
+
     /** Decide on this request. Returns the decision when the request may go on; never returns otherwise. */
     public static function protect(Shield $shield, ?array $server = null, ?array $post = null): Decision
     {
-        $request = Request::fromGlobals($server ?? $_SERVER);
+        $server ??= $_SERVER;
+        $request = Request::fromGlobals($server);
         $ip = $shield->clientIp($request->peer, $request->headers['x-forwarded-for'] ?? null);
         $body = $shield->readsBody() && $request->hasBody()
-            ? $request->body($shield->cfg['honeytoken_body_limit'], $post ?? $_POST) : null;
-        $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers, $body);
+            ? $request->body($shield->bodyLimit(), $post ?? $_POST) : null;
+        $d = $shield->check($ip, $request->method, $request->path, $request->query, $request->headers, $body,
+            isset($server['REQUEST_TIME_FLOAT']) ? (float) $server['REQUEST_TIME_FLOAT'] : null);
         if ($d->decoy !== '') {                 // a decoy answers, whatever the decision; it is not observed
             self::answer($shield->decoyReply($request->method, $request->path, $ip, $request->query, $request->headers,
                 $body), $request->method);
@@ -49,13 +53,19 @@ final class Guard
                 return;
             }
             $type = '';
+            $headers = [];
             foreach (headers_list() as $line) {
-                if (stripos($line, 'content-type:') === 0) {
-                    $type = trim(substr($line, 13));
+                [$name, $value] = explode(':', $line, 2) + [1 => ''];
+                $headers[] = [$name, trim($value)];
+                if (strcasecmp($name, 'content-type') === 0) {
+                    $type = trim($value);
                 }
             }
             try {
                 $shield->observe($ip, $request->path, $status, $d->induced, $type, $d->method);
+                if (!self::$decoy) {
+                    $shield->observeHeaders($ip, $request->path, $status, $headers);
+                }
             } catch (\Throwable $e) {
                 error_log('artex-shield: observe failed: ' . $e->getMessage());
             }
@@ -67,14 +77,17 @@ final class Guard
      * Answer this request with $text, as plain text, when it is a GET or HEAD of
      * $path: how a decoy file such as the fake config lure is served. Call it
      * after protect(), so a stopped request never gets it and the answer is
-     * observed. Returns when the request is for anything else.
+     * observed. With $shield, it carries the site's own headers (decoy_headers). Returns when the request is for
+     * anything else.
      */
-    public static function serveText(string $path, string $text, ?array $server = null): void
+    public static function serveText(string $path, string $text, ?array $server = null, ?Shield $shield = null): void
     {
         $request = Request::fromGlobals($server ?? $_SERVER);
         if ($request->path === $path && ($request->method === 'GET' || $request->method === 'HEAD')) {
-            self::answer(['status' => 200, 'headers' => [['Content-Type', 'text/plain; charset=utf-8'],
-                ['Content-Length', (string) strlen($text)], ['Cache-Control', 'no-store'], ['X-Robots-Tag', 'noindex']],
+            self::$decoy = true;
+            $headers = [['Content-Type', 'text/plain; charset=utf-8'], ['Content-Length', (string) strlen($text)],
+                ['Cache-Control', 'no-store'], ['X-Robots-Tag', 'noindex']];
+            self::answer(['status' => 200, 'headers' => $shield === null ? $headers : $shield->dress($headers, $path),
                 'body' => $text], $request->method);
         }
     }
@@ -99,7 +112,7 @@ final class Guard
         }
         http_response_code($r['status']);
         foreach ($r['headers'] as [$name, $value]) {
-            header("$name: $value");
+            header("$name: $value", $name !== 'Set-Cookie');        // which may come more than once
         }
         if ($method !== 'HEAD') {
             echo $r['body'];

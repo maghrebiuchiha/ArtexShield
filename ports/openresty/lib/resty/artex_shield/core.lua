@@ -14,6 +14,7 @@
 -- their working state in a local context, never on the shield: a call can
 -- wait for a lock, and another request in the same worker runs meanwhile.
 
+local body_ = require "resty.artex_shield.body"
 local chain_ = require "resty.artex_shield.chain"
 local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
@@ -26,8 +27,8 @@ local track_ = require "resty.artex_shield.track"
 local util = require "resty.artex_shield.util"
 local bit = require "bit"
 
-local sub, find, gsub, format, concat, sort = string.sub, string.find, string.gsub, string.format, table.concat,
-    table.sort
+local sub, find, gsub, byte, format, concat, sort = string.sub, string.find, string.gsub, string.byte, string.format,
+    table.concat, table.sort
 local floor, ceil, max, min, sqrt, log = math.floor, math.ceil, math.max, math.min, math.sqrt, math.log
 local insert, remove = table.insert, table.remove
 local unpack = unpack or table.unpack
@@ -35,6 +36,18 @@ local push, score_of = track_.push, track_.score
 
 local MISSING_MEMORY = 128
 local MATRIX_MEMORY = 64                  -- paths per client whose methods are being watched
+local ENCODING_BODY = 16384               -- how much of a body is read to tell what it says (encoding_probes)
+local ENCODING_MEMORY = 16                -- requests with a body per client whose encodings are being told apart
+local ENCODING_WINDOW = 600               -- for this long
+local RACE_BODY = 16384                   -- a body this long or longer is not told apart from another (race_threshold)
+local RACE_MEMORY = 8                     -- requests per client whose copies are being counted
+local RACE_WINDOW = 0.2                   -- copies this close together arrive "at once"
+local AI_MEMORY = 16                      -- AI paths remembered per client (ai_recon_threshold),
+local AI_WINDOW = 600                     -- for this long
+local SITE_SAMPLES = 16                   -- the site's answers its decoys' headers are learned from (decoy_headers),
+local SITE_TTL = 3600                     -- for how long,
+local SITE_KEPT = 30 * 86400              -- and how long that is kept with no more to learn from
+local FRAMING_WINDOW = 600                -- how long a kind of refused framing is remembered (framing_probes)
 local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
 local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
 local KNOWN_TTL = 7 * 86400               -- how long a name stays known after a page of the site last sent it
@@ -121,6 +134,7 @@ function _M.new(options, opts)
     for _, p in ipairs(cfg.canary_paths) do
         self.canaries[util.norm_path(tostring(p))] = true
     end
+    self.body_exempt = body_.exempts(cfg.body_exempt_fields)
     self.archive = {}
     for _, p in ipairs(cfg.archive_paths) do
         self.archive[util.norm_path(tostring(p))] = true
@@ -162,11 +176,19 @@ function _M.new(options, opts)
     self.check_path = util.prefixes({cfg.client_check_path}, "client_check_path")[1]
     -- The decoy .git/ is on; its files are made when first asked for (decoy_reply).
     self.git_on = cfg.git_decoy_secret ~= nil and cfg.git_decoy_secret ~= ""
-    -- The hidden-field tripwire's secret, when it is on, and where the fake openapi.json answers.
+    -- The hidden-field tripwire's secret, when it is on, and where the fake openapi.json and MCP server answer.
     self.tripwire = cfg.tripwire_secret ~= nil and cfg.tripwire_secret ~= "" and cfg.tripwire_secret or nil
     self.openapi = {}
     for _, p in ipairs(cfg.tripwire_openapi_paths) do
         self.openapi[p] = true
+    end
+    -- What decoy_headers draws new values from; the tests set their own.
+    self.seed = function()
+        return crypto.random(16)
+    end
+    self.mcp = {}
+    for _, p in ipairs(cfg.tripwire_mcp_paths) do
+        self.mcp[p] = true
     end
     -- The decoy surfaces that are on, in decoys.SURFACES order: {name, path}.
     self.surfaces = {}
@@ -1127,14 +1149,16 @@ local function scan(self, method, npath, query, h, order, ua)
     if sig.odd_methods[verb] or sig.soft_methods[verb] then
         hits[#hits + 1] = {"method:" .. verb, 30, sig.soft_methods[verb] == true}
     end
-    local target = util.url_text(npath, query)
-    local plain = util.strip_sql_comments(target)
+    local texts = util.url_texts(npath, query)
     local found, seen = {}, {}
     for _, list in ipairs({sig.payloads, sig.oob}) do
         for _, r in ipairs(list) do
-            if search(r[1], target) or (plain and search(r[1], plain)) then
-                found[#found + 1] = r[2]
-                seen[r[2]] = true
+            for _, text in ipairs(texts) do
+                if search(r[1], text) then
+                    found[#found + 1] = r[2]
+                    seen[r[2]] = true
+                    break
+                end
             end
         end
     end
@@ -1159,6 +1183,173 @@ local function scan(self, method, npath, query, h, order, ua)
         end
     end
     return hits
+end
+
+-- Payloads in the body (inspect_body): 50 for the first kind, 0 for the rest,
+-- then the field the first was found in; added to hits.
+local function body_hits(self, path, content_type, body, hits)
+    local cfg, sig = self.cfg, self.sig
+    if util.under(path, cfg.body_exempt_paths) then
+        return
+    end
+    local found = {}
+    for _, e in ipairs(body_.entries(content_type, sub(body, 1, cfg.inspect_body_limit), self.body_exempt)) do
+        found[#found + 1] = e
+        local text = util.halfwidth(e[2])
+        if text ~= e[2] then
+            found[#found + 1] = {e[1], text}
+        end
+    end
+    -- Each text as it is and with SQL comments as spaces, and both again with
+    -- fullwidth characters as the ASCII they stand for, one at a time: a "/*"
+    -- in one field must not hide the next. All of them joined say quickly
+    -- that there is nothing; what they say there is has to be in one text.
+    local texts, bare, plain, stripped = {}, {}, {}, false
+    for k, e in ipairs(found) do
+        texts[k] = e[2]
+        plain[k] = util.strip_sql_comments(e[2]) or false
+        bare[k] = plain[k] or e[2]
+        stripped = stripped or plain[k] ~= false
+    end
+    local whole, whole_bare = concat(texts, "\0"), stripped and concat(bare, "\0")
+    local first, where = true, ""
+    for _, list in ipairs({sig.payloads, sig.oob}) do
+        for _, r in ipairs(list) do
+            if search(r[1], whole) or (whole_bare and search(r[1], whole_bare)) then
+                for k, text in ipairs(texts) do
+                    if search(r[1], text) or (plain[k] and search(r[1], plain[k])) then
+                        hits[#hits + 1] = {"body:" .. sub(r[2], #"payload:" + 1), first and 50 or 0, false}
+                        where = first and found[k][1] or where
+                        first = false
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if where ~= "" then
+        hits[#hits + 1] = {"body:field=" .. body_.field_label(where), 0, false}
+    end
+end
+
+-- The request said, in the encoding how: 60 when it is the third encoding this
+-- client sends it in within ENCODING_WINDOW.
+local function variant_hits(t, said, how, now)
+    local list = t.enc
+    while list[1] and now - list[1][2] > ENCODING_WINDOW do
+        remove(list, 1)
+    end
+    local k = sub(ngx.md5(said), 1, 16)
+    for i, r in ipairs(list) do
+        if r[1] == k then
+            if how == r[3] or how == r[4] then
+                return {}
+            elseif r[3] == r[4] then
+                r[4] = how
+                return {}
+            end
+            remove(list, i)
+            return {{"encoding:variants", 60, false}}
+        end
+    end
+    if #list >= ENCODING_MEMORY then
+        remove(list, 1)
+    end
+    list[#list + 1] = {k, now, how, how}
+    return {}
+end
+
+-- npath does not exist here. 60 when it makes ai_recon_threshold different AI
+-- paths within AI_WINDOW, of two kinds or more, two or more of them sure
+-- signs. Then they are forgotten.
+local function ai_hits(self, t, npath, now)
+    local last = #npath
+    while last > 0 and byte(npath, last) == 47 do
+        last = last - 1
+    end
+    local low, found = util.ascii_lower(sub(npath, 1, last)), nil
+    for _, entry in ipairs(self.sig.ai_paths) do
+        local marker = entry[1]
+        if (byte(marker, -1) == 47 and find(low, marker, 1, true)) or sub(low, -#marker) == marker then
+            found = entry
+            break
+        end
+    end
+    if not found then
+        return {}
+    end
+    local key, kept = sub(ngx.md5(low), 1, 16), {}
+    for _, r in ipairs(t.ai) do
+        if now - r[2] <= AI_WINDOW then
+            kept[#kept + 1] = r
+        end
+    end
+    t.ai = kept
+    for _, r in ipairs(kept) do
+        if r[1] == key then
+            return {}
+        end
+    end
+    push(kept, {key, now, found[2], found[3]}, AI_MEMORY)
+    local mixed, sure = false, 0
+    for _, r in ipairs(kept) do
+        mixed = mixed or r[3] ~= kept[1][3]
+        sure = sure + (r[4] and 1 or 0)
+    end
+    if #kept < self.cfg.ai_recon_threshold or not mixed or sure < 2 then
+        return {}
+    end
+    t.ai = {}
+    return {{"recon:ai-endpoints", 60, false}}
+end
+
+-- One request, as a digest its exact copies share; nil for one that changes
+-- nothing, or whose whole body is not at hand.
+local function race_key(self, method, npath, query, h, body)
+    local sig, verb, length = self.sig, py.upper(method), tostring(#body)
+    if not sig.race_methods[verb] or #body >= RACE_BODY or py.strip(h["content-length"] or length) ~= length then
+        return nil
+    end
+    local headers = {}
+    for k, v in pairs(h) do
+        if not sig.relay_headers[k] then
+            headers[#headers + 1] = k .. ": " .. v
+        end
+    end
+    sort(headers)
+    return sub(ngx.md5(concat({verb, npath, query, concat(headers, "\0"), body}, "\0")), 1, 16)
+end
+
+-- 40 when this is the race_threshold-th copy within RACE_WINDOW; soft when a
+-- page of the site sent it (own). Then counting starts again. arrived is when
+-- the request came, before this call waited for its client's lock.
+local function race_hits(self, t, k, own, arrived, now)
+    local times, others = {arrived}, {}
+    for _, r in ipairs(t.race) do
+        if r[1] == k then
+            for _, at in ipairs(r[2]) do
+                times[#times + 1] = at
+            end
+        elseif arrived - r[2][#r[2]] <= RACE_WINDOW then
+            others[#others + 1] = r
+        end
+    end
+    sort(times)
+    while times[#times] - times[1] > RACE_WINDOW do  -- so all of them lie within one window
+        remove(times, 1)
+    end
+    while #others >= RACE_MEMORY do
+        remove(others, 1)
+    end
+    t.race = others
+    if #times < self.cfg.race_threshold then
+        others[#others + 1] = {k, times}             -- last: the one copied longest ago is forgotten first
+        return {}
+    end
+    if own and not soft_due(self, t, "behavior:race-burst", now) then
+        return {}
+    end
+    return {{"behavior:race-burst", 40, own}}
 end
 
 local function radar(self, t, now, seen, script)
@@ -1557,8 +1748,18 @@ function Shield:observe_method(method, headers)
     return verb
 end
 
+-- Whether an assessment you agreed to covers this address now.
+local function covered(self, eref, addr, now)
+    for _, e in ipairs(self.cfg.engagements) do
+        if e.reference == eref and e.start <= now and now < e["end"] and ip.in_nets(addr, e.nets) then
+            return true
+        end
+    end
+    return false
+end
+
 -- ---- before the site runs ---------------------------------------------------------------------
-local function decide(self, cx, addr, key, method, path, query, headers, body, verb)
+local function decide(self, cx, addr, key, method, path, query, headers, body, verb, arrived)
     local cfg, sig = self.cfg, self.sig
     local now = self:now()
     local h, order = header_map(headers or {})
@@ -1569,7 +1770,7 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local allowed = ip.in_nets(addr, self.allowed)
     local exempt = not allowed and util.under(path, cfg.exempt_paths)
     local induced = not cfg.score_induced and util.induced(h)
-    local decoy = self.openapi[npath] and "openapi"
+    local decoy = self.openapi[npath] and "openapi" or self.mcp[npath] and "mcp"
         or self.git_on and (npath == "/.git" or sub(npath, 1, 6) == "/.git/") and "git" or ""
     -- A decoy surface answers in enforce mode, only a client the shield is
     -- stopping, and never a request some page made a browser send.
@@ -1597,21 +1798,19 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
             self.tdict:set("unidentified", now, ceil(cfg.half_life) + 60)
             emit(self, "unidentified", addr, 0, labels, method, path, ua, ref, enforce)
         end
-        -- The decoy .git/ is the same for everyone; the fake openapi.json holds
-        -- a token for one client, and this is no one client.
-        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy ~= "openapi" and decoy or ""})
+        -- The decoy .git/ is the same for everyone; the fake openapi.json and
+        -- MCP server hold a token for one client, and this is no one client.
+        return decision("pass", enforce, 0, labels, ref, addr, {decoy = decoy == "git" and decoy or ""})
     end
     if eref then
-        for _, e in ipairs(cfg.engagements) do
-            if e.reference == eref and e.start <= now and now < e["end"] and ip.in_nets(addr, e.nets) then
-                self.stats.friendly = self.stats.friendly + 1
-                local t = track(self, cx, key, now)
-                local label = "iff:engagement=" .. eref
-                if soft_due(self, t, "friendly", now) then
-                    emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce, info(self, cx, key))
-                end
-                return decision("pass", enforce, 0, {label}, ref, addr, {friendly = true})
+        if covered(self, eref, addr, now) then
+            self.stats.friendly = self.stats.friendly + 1
+            local t = track(self, cx, key, now)
+            local label = "iff:engagement=" .. eref
+            if soft_due(self, t, "friendly", now) then
+                emit(self, "friendly", addr, 0, {label}, method, path, ua, ref, enforce, info(self, cx, key))
             end
+            return decision("pass", enforce, 0, {label}, ref, addr, {friendly = true})
         end
         hits[#hits + 1] = {"artex:unverified-assessment-label", 100, false}
     end
@@ -1631,6 +1830,25 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     end
 
     local seen = scan(self, method, npath, query, h, order, ua)
+    if cfg.inspect_body and body and body ~= "" then
+        body_hits(self, path, h["content-type"] or "", body, seen)
+    end
+    local how, said
+    if cfg.encoding_probes and not util.under(path, cfg.encoding_ignore_prefixes) then
+        local kind = h["content-type"] or ""
+        local base, params = body_.header_params(kind)
+        local name = (base == body_.FORM or base == body_.MULTIPART) and body_.charset_name(params.charset or "")
+        if name then                                 -- a form declaring a charset no browser sends one in
+            seen[#seen + 1] = {"encoding:form-" .. sub(name, 1, 6), 60, false}      -- utf-16, whichever byte comes first
+        end
+        if body and body ~= "" then
+            how, said = body_.spelling(kind, sub(body, 1, ENCODING_BODY))
+        end
+    end
+    local raced
+    if cfg.race_threshold > 0 and not util.under(path, cfg.race_ignore_prefixes) then
+        raced = race_key(self, method, npath, query, h, body or "")
+    end
     if cfg.cloud_probes then
         for _, hit in ipairs(cloud_hits(self, path, h, order)) do
             seen[#seen + 1] = hit
@@ -1715,6 +1933,15 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local script = cfg.script_rate_limit > 0 and own_script(h)
     hits = concat_lists(hits, radar(self, t, now, seen, script), client_hits(self, t, now, checked))
     hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now), git_hits(self, t, npath, now))
+    if how then
+        hits = concat_lists(hits, variant_hits(t, py.upper(method) .. " " .. npath .. "\0" .. said, how, now))
+    end
+    if raced then
+        hits = concat_lists(hits, race_hits(self, t, raced, util.own_page(h) and true or false, arrived, now))
+    end
+    if decoy == "mcp" and cfg.ai_recon_threshold > 0 then             -- the site has no such path
+        hits = concat_lists(hits, ai_hits(self, t, npath, now))
+    end
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     if not script then
         push(t.times, now, self.history)
@@ -1740,16 +1967,70 @@ end
 -- header_map; body: the start of the body, read only for honeytokens and
 -- tripwire tokens (reads_body()). Returns a decision: {action, enforced,
 -- stop, score, hits, ref, ip, retry_after, friendly, induced, method, decoy};
--- pass induced and method on to observe(). decoy "git", "openapi" or a decoy
--- surface ("admin", "api", "backup"): answer with decoy_reply(), not the site
--- and not 403/429, and do not call observe().
+-- pass induced and method on to observe(). decoy "git", "openapi", "mcp"
+-- or a decoy surface ("admin", "api", "backup"): answer with decoy_reply(),
+-- not the site and not 403/429, and do not call observe().
 function Shield:check(addr, method, path, query, headers, body)
     addr = py.utf8(addr or "")
     local verb = self:observe_method(method, headers)
     local d = with_client(self, ip.track_key(addr), decide, addr, ip.track_key(addr), py.utf8(method or "GET"),
-        py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb)
+        py.utf8(path or "/"), py.utf8(query or ""), headers, body, verb, self:now())
     d.method = verb
     return d
+end
+
+-- ---- the headers decoys wear ------------------------------------------------------------------
+-- Whether there is anything to learn from the site's answer to path with this
+-- status, for its decoys to wear (decoy_headers): only 2xx and 3xx answers
+-- count, but for 304, and not those to an allowlisted address, under an exempt
+-- path or for a static file (enum_ignore_extensions). dht: when what is worn
+-- was learned.
+function Shield:wants_headers(addr, path, status)
+    if not self.cfg.decoy_headers or status < 200 or status >= 400 or status == 304 then
+        return false
+    end
+    local age = self:now() - (self.tdict:get("dht") or -math.huge)
+    if age >= 0 and age < SITE_TTL then
+        return false
+    end
+    path = py.utf8(path or "/")
+    return not self.enum_skip_ext[util.extension(util.norm_path(path))] and not util.under(path, self.cfg.exempt_paths)
+        and not ip.in_nets(py.utf8(addr or ""), self.allowed)
+end
+
+-- Tell the shield the headers the site answered path with, each a {name, value}
+-- pair. log() calls it. Two workers may each write over an answer the other
+-- learned from; the next ones make up for it. dh: what is worn; dhs: the
+-- answers learned from since.
+function Shield:observe_headers(addr, path, status, headers)
+    if not self:wants_headers(addr, path, status) then
+        return
+    end
+    local cjson = require("cjson.safe")
+    local samples = cjson.decode(self.tdict:get("dhs") or "[]") or {}
+    samples[#samples + 1] = decoys.header_sample(headers)
+    if #samples < SITE_SAMPLES then
+        self.tdict:set("dhs", cjson.encode(samples), SITE_KEPT)
+        return
+    end
+    self.tdict:set("dh", cjson.encode(decoys.site_headers(samples)), SITE_KEPT)
+    self.tdict:set("dht", self:now(), SITE_KEPT)
+    self.tdict:delete("dhs")
+end
+
+-- The headers of a decoy you answer yourself at path, with the site's own added
+-- (decoy_headers); as they are with it off. The site's cookies are set for path
+-- alone, which your site must not serve; without one there are none.
+function Shield:dress(headers, path)
+    if not self.cfg.decoy_headers then
+        return headers
+    end
+    local cjson = require("cjson.safe")
+    local site = cjson.decode(self.tdict:get("dh") or "null")
+    if type(site) ~= "table" then
+        site = decoys.site_headers(cjson.decode(self.tdict:get("dhs") or "[]") or {})
+    end
+    return decoys.dress(headers, site, self.seed(), path)
 end
 
 -- The answer to a request check() gave a decision.decoy: {status, headers =
@@ -1757,14 +2038,22 @@ end
 -- its status to observe(). "git": GET or HEAD of a file in the decoy .git/
 -- gets it (200, application/octet-stream), anything else there 404, and other
 -- methods 405. "openapi": GET or HEAD gets the fake openapi.json made for the
--- client at addr (decision.ip), other methods 405. A decoy surface answers as
+-- client at addr (decision.ip), other methods 405. "mcp": a JSON-RPC call in a
+-- POST gets the decoy MCP server's answer (decoys.mcp_reply), other methods
+-- 405. A decoy surface answers as
 -- decoys.surface_reply says, with credentials made for that client; query,
 -- headers and body (as check() was given them) say whether the request
--- presents one the shield planted, which signs it in.
-function Shield:decoy_reply(method, path, addr, query, headers, body)
-    local npath = util.norm_path(py.utf8(path or "/"))
+-- presents one the shield planted, which signs it in. With decoy_headers, each
+-- carries the site's own headers too.
+local function decoy_answer(self, method, npath, addr, query, headers, body)
     if self.openapi[npath] then
         return decoys.tripwire_openapi_reply(py.utf8(method or "GET"), self:tripwire_openapi(addr))
+    end
+    if self.mcp[npath] then
+        addr = py.utf8(addr or "")
+        local token = self.tripwire and self:identified(addr)
+            and decoys.tripwire_token(self.tripwire, "mcp", addr, self:now()) or ""
+        return decoys.mcp_reply(py.utf8(method or "GET"), body or "", token, self.cfg.callback_domain)
     end
     local surface = surface_of(self, npath)
     if surface ~= "" then
@@ -1784,6 +2073,14 @@ function Shield:decoy_reply(method, path, addr, query, headers, body)
         self.git = decoys.git_decoy(self.cfg.git_decoy_secret)
     end
     return decoys.git_decoy_reply(self.git, py.utf8(method or "GET"), sub(npath, 1, 6) == "/.git/" and sub(npath, 7) or nil)
+end
+
+function Shield:decoy_reply(method, path, addr, query, headers, body)
+    local npath = util.norm_path(py.utf8(path or "/"))
+    local r = decoy_answer(self, method, npath, addr, query, headers, body)
+    r.headers = self:dress(r.headers, surface_of(self, npath) ~= "" and ""
+        or (self.openapi[npath] or self.mcp[npath]) and npath or "/.git")
+    return r
 end
 
 -- ---- the hidden-field tripwire ----------------------------------------------------------------
@@ -1812,10 +2109,18 @@ function Shield:tripwire_openapi(addr)
         self.cfg.callback_domain)
 end
 
--- Whether check() looks at the body: for honeytokens and tripwire tokens.
--- access() reads the first honeytoken_body_limit bytes then.
+-- How much of the start of a body check() looks at: for honeytokens,
+-- tripwire tokens, payloads, encodings and copies.
+function Shield:body_limit()
+    local cfg = self.cfg
+    return max((cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and cfg.honeytoken_body_limit or 0,
+        cfg.inspect_body and cfg.inspect_body_limit or 0, cfg.encoding_probes and ENCODING_BODY or 0,
+        cfg.race_threshold > 0 and RACE_BODY or 0)
+end
+
+-- Whether check() looks at the body; access() reads its first body_limit() bytes then.
 function Shield:reads_body()
-    return (self.cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and self.cfg.honeytoken_body_limit > 0
+    return self:body_limit() > 0
 end
 
 -- ---- after the site answered ------------------------------------------------------------------
@@ -1845,6 +2150,22 @@ local function client_page(self, cx, addr, key)
         t.page_at = self:now()
         cx.dirty[key] = true
     end
+end
+
+-- After points were added with no request to answer: block, or log what was
+-- scored. True if it blocked.
+local function settle(self, cx, t, key, addr, now, labels, method, path, ua)
+    local enforce, score = self.cfg.mode == "enforce", score_of(t)
+    if score >= self.cfg.block_score then
+        block(self, cx, t, key, now)
+        emit(self, "block", addr, score, labels, method, path, ua, "-", enforce, info(self, cx, key))
+        return true
+    end
+    local due = event_due(self, cx, t, key, now, info(self, cx, key))
+    if due then
+        emit(self, "score", addr, score, labels, method, path, ua, "-", enforce, due)
+    end
+    return false
 end
 
 local function observed(self, cx, addr, key, path, status, induced, content_type, method)
@@ -1958,6 +2279,9 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             end
         end
     end
+    if guess and cfg.ai_recon_threshold > 0 then
+        hits = concat_lists(hits, ai_hits(self, t, npath, now))
+    end
     -- The method matrix: many methods tried on one path, most turned down. A
     -- method the app answered there at any point is not.
     if flag then
@@ -1988,18 +2312,8 @@ local function observed(self, cx, addr, key, path, status, induced, content_type
             labels[#labels + 1] = label
         end
     end
-    local score = score_of(t)
-    if score >= cfg.block_score then
-        block(self, cx, t, key, now)
-        emit(self, "block", addr, score, labels, "-", path, "", "-", cfg.mode == "enforce", info(self, cx, key))
-        if campaign then
-            fan_out(self, cx, campaign, key, now)
-        end
-    else
-        local due = event_due(self, cx, t, key, now, info(self, cx, key))
-        if due then
-            emit(self, "score", addr, score_of(t), labels, "-", path, "", "-", cfg.mode == "enforce", due)
-        end
+    if settle(self, cx, t, key, addr, now, labels, "-", path, "") and campaign then
+        fan_out(self, cx, campaign, key, now)
     end
 end
 
@@ -2010,6 +2324,48 @@ function Shield:observe(addr, path, status, induced, content_type, method)
     local key = ip.track_key(addr)
     with_client(self, key, observed, addr, key, py.utf8(path or "/"), tonumber(status) or 0, induced == true,
         py.utf8(content_type or ""), py.utf8(method or ""))
+end
+
+-- ---- requests nginx refused ------------------------------------------------------------------------
+local function refused(self, cx, addr, key, kind, method, path, ua)
+    local now = self:now()
+    local eref = signatures.capture(self.sig.assessment_ua, ua)
+    if (eref and covered(self, eref, addr, now)) or blocked(self, cx, key, now) then
+        return
+    end
+    local t = track(self, cx, key, now)
+    decay(self, t, now)
+    for k, at in pairs(t.framing) do
+        if now - at > FRAMING_WINDOW then
+            t.framing[k] = nil
+        end
+    end
+    if t.framing[kind] then
+        return
+    end
+    local label, first = "framing:" .. kind, next(t.framing) == nil
+    t.framing[kind] = now
+    if first and not soft_due(self, t, label, now) then
+        return
+    end
+    add(self, t, {{label, first and 20 or 60, first}})
+    settle(self, cx, t, key, addr, now, {label}, method ~= "" and method or "-", path, ua)
+end
+
+-- Tell the shield that nginx refused a request from addr because its framing
+-- was ambiguous (framing_probes): kind is one of patterns.json's
+-- framing_kinds. The rest is what could be read of it.
+function Shield:malformed(addr, kind, method, path, user_agent)
+    if not self.sig.framing_kinds[kind or ""] then
+        error("artex-shield: malformed: " .. tostring(kind) .. " is not a kind of framing", 2)
+    end
+    addr, path = py.utf8(addr or ""), py.utf8(path or "")
+    if not self.cfg.framing_probes or ip.in_nets(addr, self.allowed)
+            or (path ~= "" and util.under(path, self.cfg.exempt_paths)) or not self:identified(addr) then
+        return
+    end
+    local key = ip.track_key(addr)
+    with_client(self, key, refused, addr, key, kind, py.utf8(method or ""), path, py.utf8(user_agent or ""))
 end
 
 -- ---- client check (optional) ----------------------------------------------------------------------

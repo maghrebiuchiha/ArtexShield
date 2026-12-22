@@ -81,6 +81,64 @@ const DEFAULTS = {
   clientCheckPoints: 20,
   honeytokens: [],
   honeytokenBodyLimit: 65536,
+  // Body inspection, off by default: attack payloads in form, multipart and
+  // JSON bodies, matched as those in the URL are, in the first inspectBodyLimit
+  // bytes. The body is read as the app would read it first: IBM037, IBM500 and
+  // UTF-16 decoded, JSON escapes undone, repeated fields joined; the contents
+  // of uploaded files are not looked at. The first kind of payload in a body
+  // scores 50 (body:sqli, body:xss, ...) and any other 0, so one body never
+  // blocks on its own; body:field=<name> says where it was. Where people write
+  // code or HTML on purpose, list the path in bodyExemptPaths or the field in
+  // bodyExemptFields: the whole name, or any part between dots and brackets,
+  // and any key above it in JSON. Every byte is matched on Node's one thread:
+  // keep the limit small.
+  inspectBody: false,
+  inspectBodyLimit: 16384,
+  bodyExemptPaths: [],
+  bodyExemptFields: [],
+  // Encoding disguises, off by default: two hard signals, 60 points each. A
+  // form (application/x-www-form-urlencoded or multipart/form-data) whose
+  // Content-Type declares the charset IBM037, IBM500 or UTF-16
+  // (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one. And one
+  // request sent in three different encodings by one client within ten minutes
+  // (encoding:variants), told by what its body says: the charset, quoted or
+  // added Content-Type parameters, letters written as JSON escapes, odd
+  // multipart headers. The first 16 KB of a body are read for it. A site that
+  // does take such forms lists where in encodingIgnorePrefixes: neither counts
+  // there.
+  encodingProbes: false,
+  encodingIgnorePrefixes: [],
+  // Race bursts, off unless set: how many times a client may send one and the
+  // same POST, PUT, PATCH or DELETE within a fifth of a second before it counts
+  // as an attempt to win a race (behavior:race-burst, 40, hard). The same means
+  // everything is: path, query, headers (cookies too) and body; one whose body
+  // is not seen whole, or is 16 KB or longer, never counts. From 8 to 32:
+  // people clicking, clients trying again and uploads in parallel stay well
+  // below that; 10 is a reasonable setting. One burst stops no one by itself,
+  // and what a page of the site says it sent is soft evidence only. This sees a
+  // race; it does not prevent one: that takes idempotency keys and locking in
+  // the app. Where many identical requests at once are normal, list the path in
+  // raceIgnorePrefixes.
+  raceThreshold: 0,
+  raceIgnorePrefixes: [],
+  // Smuggling probes, off by default: requests that the server refused because
+  // two servers could read where they end in two ways (Content-Length beside
+  // Transfer-Encoding, two lengths, a disguised header name). Node answers them
+  // itself: server.on("clientError", clientError(shield)) tells the shield. The
+  // first kind from a client is a soft signal, 20, however often it comes: a
+  // broken client is always broken the same way. Each other kind within ten
+  // minutes of it is hard, 60. Nothing changes in what is refused.
+  framingProbes: false,
+  // Sweeps of AI endpoints, off unless set: a client told 404 for this many
+  // different paths of an AI surface (patterns.json's ai_paths, from ARTEX's
+  // traffic/ai_surface.go) within ten minutes scores 60, a hard signal, when
+  // they are of at least two of its kinds (an LLM API, RAG, an MCP server) and
+  // at least two of them mean nothing else. From 3 to 16; 5 is a reasonable
+  // setting. An LLM or MCP client set up with your address by mistake asks for
+  // one kind; dead links to /documents or /collections are of no kind for sure.
+  // Paths the app serves never count, nor those under enumIgnorePrefixes; those
+  // of the decoy MCP server do.
+  aiReconThreshold: 0,
   // Lure credentials with provenance (makeLures, lureTokens): each planted
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
@@ -116,6 +174,13 @@ const DEFAULTS = {
   // the app: ones the site does not serve, such as /openapi.json or
   // /api/v2/swagger.json. Needs tripwireSecret.
   tripwireOpenapiPaths: [],
+  // Paths where the shield answers as a small MCP server, never the app: ones
+  // the site does not serve, such as /mcp. Fixed JSON: it runs no tool and opens
+  // no file. The one file it shows holds a service key, the asking client's own
+  // tripwire token, so whoever uses it is blocked (tripwire:mcp). Needs
+  // tripwireSecret; given to and kept from the same clients as the fake
+  // openapi.json.
+  tripwireMcpPaths: [],
   // Cloud-credential misuse, off unless true: for a site that is no cloud
   // service. A request whose Authorization holds an AWS signature
   // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
@@ -149,6 +214,16 @@ const DEFAULTS = {
   // log links whoever reaches one back to that client. Letters are lower-cased
   // and trailing dots dropped. Needs tripwireSecret.
   callbackDomain: "",
+  // Decoys that look like the site, off by default. ARTEX calls an answer a trap
+  // when its path was only seen where a browser shows nothing and it lacks the
+  // headers the site's other answers carry (traffic/deception.go). With this
+  // on, every decoy the shield answers carries them (patterns.json's
+  // site_headers, and cookies), learned from what the middleware sees the app
+  // answer: 16 answers, then again an hour later. Request ids, nonces and
+  // cookie values are never copied: a decoy gets new ones of the same shape,
+  // and its cookies are for its own path alone, so they never reach the app.
+  // The decoy surfaces set none of the site's.
+  decoyHeaders: false,
   // Campaign linking, off unless set: a number of seconds. A tripwire token
   // given to one client that comes back from another address within this long
   // of being given puts both in one campaign, and every address in it is
@@ -237,6 +312,11 @@ function makeConfig(options = {}) {
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
   c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
   c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");
+  c.encodingIgnorePrefixes = prefixes(c.encodingIgnorePrefixes, "encodingIgnorePrefixes");
+  c.raceIgnorePrefixes = prefixes(c.raceIgnorePrefixes, "raceIgnorePrefixes");
+  if (c.raceThreshold !== 0 && !(c.raceThreshold >= 8 && c.raceThreshold <= 32)) {
+    throw new Error("raceThreshold must be 0 (off) or from 8 to 32: fewer can be a person clicking or a client trying again");
+  }
   c.cloudIgnoreHosts = hosts(c.cloudIgnoreHosts, "cloudIgnoreHosts");
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");
@@ -254,6 +334,12 @@ function makeConfig(options = {}) {
   }
   c.tripwireOpenapiPaths = prefixes(c.tripwireOpenapiPaths, "tripwireOpenapiPaths");
   if (c.tripwireOpenapiPaths.length && !c.tripwireSecret) throw new Error("tripwireOpenapiPaths needs tripwireSecret");
+  c.tripwireMcpPaths = prefixes(c.tripwireMcpPaths, "tripwireMcpPaths");
+  if (c.tripwireMcpPaths.length && !c.tripwireSecret) throw new Error("tripwireMcpPaths needs tripwireSecret");
+  if (c.aiReconThreshold !== 0 && !(c.aiReconThreshold >= 3 && c.aiReconThreshold <= 16)) {
+    throw new Error("aiReconThreshold must be 0 (off) or from 3 to 16: fewer can be a client set up with the wrong " +
+      "address");
+  }
   if (typeof c.decoySurfaces === "string") {
     throw new Error("decoySurfaces must be a list of names (admin, api, backup), not one string");
   }
@@ -282,6 +368,12 @@ function makeConfig(options = {}) {
     }
   }
   if (!(c.honeytokenBodyLimit >= 0)) throw new Error("honeytokenBodyLimit must not be negative");
+  if (!(c.inspectBodyLimit >= 1)) throw new Error("inspectBodyLimit must be at least 1");
+  c.bodyExemptPaths = prefixes(c.bodyExemptPaths, "bodyExemptPaths");
+  c.bodyExemptFields = list(c.bodyExemptFields, "bodyExemptFields");
+  for (const name of c.bodyExemptFields) {
+    if (typeof name !== "string" || !name.trim()) throw new Error("bodyExemptFields: each must be a field's name");
+  }
   c.clientCheckApiPrefixes = prefixes(c.clientCheckApiPrefixes, "clientCheckApiPrefixes");
   prefixes([c.clientCheckPath], "clientCheckPath");
   if (typeof c.clientCheckCookie !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(c.clientCheckCookie)) {

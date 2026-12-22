@@ -10,10 +10,18 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   and the site took down), credential honeytokens, lure credentials (one set per place planted,
   `lure:<place>` in the event), a decoy debug build, the inert decoy `.git/` (plain text, stored zlib; its lures are
   git-config, git-repo, git-history), tripwire tokens (plain hex: place, client, time, sealed with the secret) with the
-  hidden field and the fake openapi.json that carry them, the decoy surfaces (a fake console at /admin, API at
+  hidden field and the fake openapi.json that carry them, the decoy MCP server (`mcp_reply`: fixed JSON-RPC answers,
+  `MCP_ANSWERS` in signatures.py), the decoy surfaces (a fake console at /admin, API at
   /api/internal and backup listing at /backup, plain data seeded with tripwire tokens, shown only to clients being
   stopped in enforce mode), callback names (with `callback_domain`, the fake openapi.json and the surfaces' configs name
-  hosts `<token>.<domain>` of the client's own), and snippets to plant them
+  hosts `<token>.<domain>` of the client's own), the headers decoys wear (`decoy_headers`: `header_sample` keeps the
+  shape of what the site sends, never a visitor's value; `site_headers`, `dress`), and snippets to plant them
+- `src/artex_shield/body.py` - what a request body says, for `inspect_body`: charsets, JSON escapes, multipart, repeated
+  fields, exempt fields; and for `encoding_probes`, in which encoding it says it (`spelling`); each port has the same
+  (`body.js`, `Body.php`, `body.lua`); and `rpc_call`, the id and method of a JSON-RPC request, for the decoy MCP server
+- `src/artex_shield/framing.py` - which kind of ambiguous framing a refused request's head has, for `framing_probes`; the
+  server that refused it calls `Shield.malformed` (`proxy.py`, `clientError` in `ports/node/lib/middleware.js`, `log()`
+  in `ports/openresty/lib/resty/artex_shield.lua`); `framing.js` and `framing.lua` are its ports, PHP has none
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/callbacks.py` - the callback receiver (logs requests to the callback names, answers 204, connects
   nowhere) and the DNS query-log reader; `src/artex_shield/timeline.py` - each client's history and the campaigns, read
@@ -40,6 +48,21 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 - `tests/test_campaigns.py` - campaign linking (`campaign_window`): who is linked, merges, blocking every address in a
   campaign, and the events' `first` and `issued`; sequence linking (`sequence_window`, `sequence_length`): an address
   going on with a blocked one's run of missing paths, and visitors on the same pages never linked
+- `tests/test_body.py` - body inspection (`inspect_body`): each payload in each kind of body, the disguises of ARTEX's
+  `wire/waf_evasion.go`, exemptions, what people really post, and the WSGI and ASGI adapters
+- `tests/test_encoding.py` - encoding disguises (`encoding_probes`): forms declared as IBM037, IBM500 or UTF-16, one
+  request sent in several encodings, and what ordinary clients send, which never counts
+- `tests/test_race.py` - race bursts (`race_threshold`): copies of one state-changing request at once, and clicks,
+  retries, parallel uploads and shared addresses, which never count. Real bursts, the last byte held back, are in
+  `tests/test_proxy.py`, `ports/node/test/middleware.test.js`, `ports/php/tests/plugin.php` and
+  `ports/openresty/tests/smoke.py`
+- `tests/test_framing.py` - smuggling probes (`framing_probes`): the kind of each refused head, one kind soft and several
+  hard, and who is never scored; ARTEX's own bytes over real sockets are in `tests/test_proxy.py`,
+  `ports/node/test/middleware.test.js` and `ports/openresty/tests/smoke.py`
+- `tests/test_ai.py` - AI endpoint sweeps (`ai_recon_threshold`): which paths, of how many kinds, and the LLM and MCP
+  clients and dead links that never count; the decoy MCP server (`tripwire_mcp_paths`): who gets it, each answer, its key
+- `tests/test_decoy_headers.py` - decoys that look like the site (`decoy_headers`): what is learned and never copied, what
+  each decoy carries, and each one judged by ARTEX's own rules for telling a decoy, written out in `tests/deception.py`
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts
@@ -62,16 +85,23 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   app's own settings; `tests/test_docs.py` checks it cites the baseline's ARTEX commit and shows the proxy's list
 - `tools/artex_watch.py`, `tools/artex_baseline.json` - weekly check that ARTEX still does what the shield relies on
   (`.github/workflows/artex-watch.yml` files one `artex-drift` issue when it does not)
+- `CHANGELOG.md` - what each release changed, and what an update changes with nothing turned on
 
 ## Commands
+- Release: one number for everything. Change it in `src/artex_shield/__init__.py`, `pyproject.toml`,
+  `ports/node/package.json`, `ports/openresty/lib/resty/artex_shield.lua` and `ports/php/artex-shield/` (the header of
+  `artex-shield.php`, and in `readme.txt` the stable tag and a changelog entry), and give it a section in
+  `CHANGELOG.md`; tests/test_docs.py checks they agree. Tag `v<number>` on `main` once CI is green there
 - Tests: `python -W error -m unittest discover -s tests`
 - Simulation: `python examples/simulate.py`
 - ARTEX drift: `python tools/artex_watch.py check --artex <clone of BaaRai/ARTEX>`; after adapting the shield,
   `... baseline --artex <clone>`, put its commit in the line under README.md's ARTEX table (tests/test_docs.py
   checks they match) and commit both. A new ARTEX behaviour the shield answers gets a row in that table, with the
   ARTEX file it comes from. A detection built on another ARTEX fact adds that fact
-  to `extract()` (and, if the shield must cover it, to `coverage()`). When api.txt changes, vendor it again into
-  `ARTEX_API_WORDLIST` in signatures.py, with its commit in `ARTEX_API_WORDLIST_SOURCE`, then the Vectors steps
+  to `extract()` (and, if the shield must cover it, to `coverage()`). When `deception.rules_source` moves, read ARTEX's
+  rules again into `tests/deception.py`, then change the hash there (tests/test_artex_watch.py checks they match).
+  When api.txt changes, vendor it again into `ARTEX_API_WORDLIST` in signatures.py, with its commit in
+  `ARTEX_API_WORDLIST_SOURCE`, then the Vectors steps
 - Proxy latency: `python examples/bench_proxy.py`; update the numbers in README.md ("What it costs") if the proxy changes
 - Vectors: `python spec/export_vectors.py` after a deliberate behaviour change (review the diff: it binds every port);
   CI runs `--check`. If signatures.py changed, also `cd ports/node && npm run sync-patterns`, copy
@@ -102,4 +132,3 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
 
 ## Roadmap
 1. Shared state (Redis) so scores and blocks hold across Python and Node workers
-2. Score request bodies (POST payloads)

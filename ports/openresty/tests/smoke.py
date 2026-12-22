@@ -89,6 +89,22 @@ def settle():
     time.sleep(0.2)                     # the statuses go back to the shield in a timer after each response
 
 
+# ---- decoys that look like the site: the headers of what it answers, learned by all workers together --------
+# First of all, since what they wear is learned from the first 16 answers and then kept for an hour.
+for _ in range(16):
+    status, shop, _ = fetch("/shop", "198.51.100.243")
+status, headers, body = fetch("/openapi.json", "203.0.113.243")
+expect("a decoy carries what the site behind nginx sends with its pages, each value new",
+       headers.get("x-powered-by") == "PHP/8.3.1" and re.fullmatch("[0-9a-f]{16}", headers.get("x-request-id", ""))
+       and headers["x-request-id"] != shop["x-request-id"]
+       and re.fullmatch(r"shop=[0-9a-f]{8}; Path=/openapi\.json; HttpOnly\|theme=[a-z]{4}; Path=/openapi\.json",
+                        "|".join(headers.get("set-cookie", []))) and "0f0f0f0f" not in headers["set-cookie"][0], headers)
+expect("nginx's own headers once, and none it hides", headers.get("x-frame-options") == "DENY"
+       and headers.get("server") == shop.get("server") and "x-generator" not in headers, headers)
+status, headers, body = fetch("/config/production.yml", "203.0.113.243")
+expect(f"the fake config file too ({status})", status == 200 and headers.get("x-powered-by") == "PHP/8.3.1"
+       and int(headers["content-length"]) == len(body) > 0, headers)
+
 # ---- a visitor --------------------------------------------------------------------------------
 status, headers, body = fetch("/", "198.51.100.1")
 expect(f"a page is served through the edge ({status})", status == 200 and b"page" in body)
@@ -125,6 +141,75 @@ for th in threads:
     th.join()
 expect(f"40 payloads at once from one address: only the first passes ({sorted(set(results))}, "
        f"{results.count(200)} passed)", results.count(200) == 1 and len(results) == 40)
+
+# ---- a race: the last byte of 32 copies held back, then let go at once (ARTEX's wire/race.go) -------
+
+
+def race(ip, bodies):
+    socks = []
+    for body in bodies:
+        s = socket.create_connection((URL.hostname, URL.port), timeout=10)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        head = "\r\n".join(["POST /redeem HTTP/1.1", "Host: shop.example", f"X-Forwarded-For: {ip}", "Connection: close",
+                            "Cookie: session=1", f"Content-Length: {len(body)}"]
+                           + [f"{k}: {v}" for k, v in BROWSER.items()])
+        s.sendall(head.encode() + b"\r\n\r\n" + body[:-1])
+        socks.append(s)
+    time.sleep(0.1)
+    for s, body in zip(socks, bodies):
+        s.sendall(body[-1:])
+    codes = []
+    for s in socks:
+        codes.append(int(s.makefile("rb").readline().split()[1]))
+        s.close()
+    return codes
+
+
+codes = race("203.0.113.230", [b"coupon=WELCOME10"] * 32)
+expect(f"32 copies of one request at once, over four workers: 19 pass, then it is stopped ({sorted(set(codes))}, "
+       f"{codes.count(200)} passed)", codes.count(200) == 19 and codes.count(403) == 8, codes)
+codes = race("198.51.100.230", [b"item=%03d" % i for i in range(32)])
+expect("32 different requests as close together all pass", codes == [200] * 32, codes)
+
+# ---- smuggling: what nginx refuses for its framing, by itself (ARTEX's wire/attack_v2.go) ---------------
+
+
+def desync(ip):
+    base = (f"POST /login HTTP/1.1\r\nHost: shop.example\r\nX-Forwarded-For: {ip}\r\n"
+            + "".join(f"{k}: {v}\r\n" for k, v in BROWSER.items())).encode()
+    hidden = b"GET /admin HTTP/1.1\r\nHost: shop.example\r\n\r\n"
+    chunked, inner = b"3\r\na=1\r\n0\r\n\r\n" + hidden, b"a=1" + hidden
+    line, end = b"%x\r\n" % len(inner), b"Connection: keep-alive\r\n\r\n"
+    cl, te = b"Content-Length: %d\r\n", b"Transfer-Encoding%s: chunked\r\n"
+    yield base + cl % len(chunked) + te % b"" + end + chunked
+    yield base + cl % len(line) + te % b"" + end + line + inner + b"\r\n0\r\n\r\n"
+    for junk in (b"\x0b", b"\t", b" "):
+        yield base + cl % len(chunked) + te % junk + end + chunked
+    yield base + cl % 3 + cl % len(inner) + end + inner
+
+
+after = []
+for probe in desync("203.0.113.231"):
+    status = raw(probe)[0]
+    settle()
+    after.append((status, fetch("/", "203.0.113.231")[0]))
+expect("ARTEX's six forms of a smuggled request are each refused by nginx, and the client is blocked at the last",
+       [a[0] for a in after] == [400] * 6 and [a[1] for a in after] == [200, 200, 429, 429, 429, 403], after)
+seen = [e["hits"] for e in events() if e.get("ip") == "203.0.113.231" and e["ref"] == "-"]
+expect("each kind is named once", seen == [["framing:cl-te"], ["framing:header"], ["framing:cl-cl"]], seen)
+expect("the hidden request never reached the origin", origin_saw("203.0.113.231") == 2)
+for _ in range(8):
+    raw(next(desync("198.51.100.231")))
+settle()
+expect("one kind of it, over and over, stops no one", fetch("/", "198.51.100.231")[0] == 200)
+for bad in (b"Cookie: " + b"a" * 300000 + b"\r\n", b"Foo Bar: x\r\n", b"Host: again\r\n"):
+    try:
+        raw(b"GET / HTTP/1.1\r\nHost: shop.example\r\nX-Forwarded-For: 198.51.100.232\r\n" + bad + b"\r\n")
+    except OSError:
+        pass                                            # closed on what was still being sent
+settle()
+seen = [e["hits"] for e in events() if e.get("ip") == "198.51.100.232"]
+expect("nor is any other refusal scored", seen == [], seen)
 
 # ---- hostile header text costs no more than any other -------------------------------------------
 started = time.perf_counter()
@@ -318,6 +403,38 @@ expect(f"and the site is closed to it ({status})", status == 403)
 seen = [e for e in events() if e.get("ip") in ("203.0.113.93", "203.0.113.94")]
 expect("the event says it came from the openapi.json given to another client", [e["hits"] for e in seen] == [
     ["decoy:tripwire-header", "tripwire:openapi", "tripwire:issued-to=203.0.113.93", "surface:api"]], seen)
+
+# ---- the decoy MCP server, and a sweep of AI paths counted by all workers together ---------------------------
+def rpc(body, ip="203.0.113.240"):
+    return fetch("/mcp", ip, {**BROWSER, "Content-Type": "application/json"}, "POST", body)
+
+
+status, headers, body = rpc(b'{"jsonrpc":"2.0","id":"a","method":"initialize"}')
+expect(f"the decoy MCP server answers a call with its id ({status})", status == 200 and json.loads(body)["id"] == "a"
+       and headers.get("content-type") == "application/json" and headers.get("cache-control") == "no-store", body[:200])
+status, headers, body = rpc(b'{"method":"notifications/initialized"}')
+expect(f"takes a notification with an empty 202 ({status})", status == 202 and body == b"", [headers, body])
+status, headers, body = rpc(b"not json")
+expect(f"and refuses what is no call as JSON-RPC does ({status})", status == 400 and b'"code":-32600' in body, body[:200])
+status, headers, _ = fetch("/mcp", "203.0.113.240")
+expect(f"a GET is told to POST ({status})", status == 405 and headers.get("allow") == "POST", headers)
+_, _, body = rpc(b'{"id":1,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}')
+key = re.search(rb"service_key: svc_([0-9a-f]{44})", body)
+status = fetch("/", "203.0.113.241", {**BROWSER, "X-API-Key": "svc_" + (key.group(1).decode() if key else "")})[0]
+expect(f"the key in its file blocks whoever uses it ({status})", key is not None and status == 403, body[:300])
+expect("none of it reached the origin", origin_saw("203.0.113.240") + origin_saw("203.0.113.241") == 0)
+seen = [e["hits"] for e in events() if e.get("ip") in ("203.0.113.240", "203.0.113.241")]
+expect("reading it is no event; using the key names the reader", seen == [
+    ["decoy:tripwire-header", "tripwire:mcp", "tripwire:issued-to=203.0.113.240"]], seen)
+codes = []
+for path in ("/v1/chat/completions", "/api/chat", "/api/mcp", "/rag", "/embeddings"):
+    codes.append(fetch("/missing" + path, "203.0.113.242")[0])
+    settle()
+status = fetch("/", "203.0.113.242")[0]
+seen = [e["hits"] for e in events() if e.get("ip") == "203.0.113.242"]
+expect(f"five missing AI paths of three kinds are a sweep, whichever worker answered ({codes}, then {status})",
+       codes == [404] * 5 and status == 403             # 60, and 40 for five missing paths: enum_404_threshold is 5 here
+       and seen[:1] == [["behavior:path-enumeration", "recon:ai-endpoints"]], seen)
 
 # ---- the decoy surfaces, for a client every worker is stopping -----------------------------------------------
 status = fetch("/admin/", "198.51.100.100")[0]

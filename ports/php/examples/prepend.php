@@ -52,6 +52,30 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // web archive captured and the site no longer has or links to (artex-shield
         // archive-tripwire makes one and says how): a request for one is a hard signal.
         'archive_paths' => $list('ARCHIVE_PATHS'),
+        // Body inspection, off unless ARTEX_SHIELD_INSPECT_BODY is on: attack payloads in form,
+        // multipart and JSON bodies, in their first ARTEX_SHIELD_INSPECT_BODY_LIMIT bytes (16384).
+        // Where people write code or HTML on purpose, list the paths in
+        // ARTEX_SHIELD_BODY_EXEMPT_PATHS or the fields in ARTEX_SHIELD_BODY_EXEMPT_FIELDS.
+        'inspect_body' => $on('INSPECT_BODY'),
+        'inspect_body_limit' => $env('INSPECT_BODY_LIMIT') === '' ? 16384 : (int) $env('INSPECT_BODY_LIMIT'),
+        'body_exempt_paths' => $list('BODY_EXEMPT_PATHS'),         // e.g. /editor
+        'body_exempt_fields' => $list('BODY_EXEMPT_FIELDS'),       // e.g. content
+        // Encoding disguises, off unless ARTEX_SHIELD_ENCODING_PROBES is on: a form declared as
+        // IBM037, IBM500 or UTF-16, or one request sent in three encodings by one client within
+        // ten minutes, is a hard signal. Where the site really takes such forms, list its paths
+        // in ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES.
+        'encoding_probes' => $on('ENCODING_PROBES'),
+        'encoding_ignore_prefixes' => $list('ENCODING_IGNORE_PREFIXES'),     // e.g. /edi
+        // Race bursts, off unless ARTEX_SHIELD_RACE_THRESHOLD is set, from 8 to 32 (10 is reasonable):
+        // that many copies of one POST, PUT, PATCH or DELETE from one client within a fifth of a
+        // second is a hard signal. Where many identical requests at once are normal, list the paths
+        // in ARTEX_SHIELD_RACE_IGNORE_PREFIXES.
+        'race_threshold' => (int) $env('RACE_THRESHOLD'),
+        'race_ignore_prefixes' => $list('RACE_IGNORE_PREFIXES'),             // e.g. /graphql
+        // Sweeps of AI endpoints, off unless ARTEX_SHIELD_AI_RECON_THRESHOLD is set, from 3 to 16 (5 is
+        // reasonable): that many different chat, RAG and MCP paths the site does not have, of two kinds
+        // or more, asked for by one client within ten minutes are a hard signal.
+        'ai_recon_threshold' => (int) $env('AI_RECON_THRESHOLD'),
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard
@@ -62,6 +86,11 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         'cloud_probes' => $on('CLOUD_PROBES'),
         'cloud_ignore_prefixes' => $list('CLOUD_IGNORE_PREFIXES'),           // e.g. /storage
         'cloud_ignore_hosts' => $list('CLOUD_IGNORE_HOSTS'),                 // e.g. s3.example.com
+        // Decoys that look like the site, off unless ARTEX_SHIELD_DECOY_HEADERS is on: every
+        // decoy is sent with the headers the site's own pages have (Server, X-Powered-By, a
+        // request id, a content policy, cookies), as learned from them. Ids, nonces and
+        // cookies are made up, never a visitor's, and cookies are for the decoy's path alone.
+        'decoy_headers' => $on('DECOY_HEADERS'),
         // A tamper-evident log, off unless ARTEX_SHIELD_EVENT_CHAIN is on: each event line
         // carries the hash of the one before it (artex-shield verify-log checks them), or,
         // with ARTEX_SHIELD_EVENT_CHAIN_SECRET, an HMAC under that secret.
@@ -87,11 +116,14 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         // gets a hidden field of its own in $_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'], for
         // your forms to print. Browsers never send it back; the token in it, sent back
         // in any request, blocks the client. ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS (e.g.
-        // /openapi.json) answers a fake API description whose key is such a token; the
-        // web server must hand those paths to PHP (to the front controller) for it.
+        // /openapi.json) answers a fake API description whose key is such a token, and
+        // ARTEX_SHIELD_TRIPWIRE_MCP_PATHS (e.g. /mcp) a fake MCP server, fixed JSON whose
+        // one file holds one; the web server must hand those paths to PHP (to the front
+        // controller) for it.
         if ($on('TRIPWIRE')) {
             $settings['tripwire_secret'] = hash_hmac('sha256', 'tripwire', $secret);
             $settings['tripwire_openapi_paths'] = $list('TRIPWIRE_OPENAPI_PATHS');
+            $settings['tripwire_mcp_paths'] = $list('TRIPWIRE_MCP_PATHS');
         }
         // Decoy surfaces, off unless ARTEX_SHIELD_DECOY_SURFACES names them (admin, api,
         // backup): in enforce mode, a client the shield is stopping that asks for /admin,
@@ -105,8 +137,8 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         }
         // Callback names, off unless ARTEX_SHIELD_CALLBACK_DOMAIN names a domain of
         // yours where nothing real lives (cb.example.com), with the tripwire or the
-        // decoy surfaces on: the fake openapi.json and the decoy configs then name hosts
-        // under it, one per client. Point the domain at `artex-shield callbacks serve`,
+        // decoy surfaces on: the fake openapi.json, the fake MCP server's file and the
+        // decoy configs then name hosts under it, one per client. Point the domain at `artex-shield callbacks serve`,
         // or log its DNS queries, to see who reaches one (see the README).
         if (isset($settings['tripwire_secret']) && $env('CALLBACK_DOMAIN') !== '') {
             $settings['callback_domain'] = $env('CALLBACK_DOMAIN');
@@ -140,10 +172,11 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
     $dir = $env('DATA_DIR') ?: sys_get_temp_dir() . '/artex-shield';
     try {
         $store = new ArtexShield\Store\FileStore($dir);
-        ArtexShield\Guard::protect(new ArtexShield\Shield($settings, $store));
+        $shield = new ArtexShield\Shield($settings, $store);
+        ArtexShield\Guard::protect($shield);
         if ($lures !== null) {
             ArtexShield\Guard::serveText($env('LURE_CONFIG_PATH') ?: '/config/production.yml',
-                ArtexShield\Decoys::lureConfig($lures));
+                ArtexShield\Decoys::lureConfig($lures), null, $shield);
         }
         if (random_int(1, 1000) === 1) {
             register_shutdown_function([$store, 'prune']);     // now and then, remove expired entries

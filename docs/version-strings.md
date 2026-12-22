@@ -5,7 +5,7 @@ page's title and status (`server/target_fingerprint.go`, the `server=` in its su
 vendor's security fix into a working exploit for the builds before it: a CVE with no public exploit, or a backport a
 distribution has not picked up yet (`skills/patch-diff/SKILL.md`). A version string tells the agent which fixes your
 site lacks, and so where to start. Both were checked at ARTEX
-[`e9d4217e6778`](https://github.com/BaaRai/ARTEX/tree/e9d4217e677842ec3cf1fd36e8b981659cf98bfe).
+[`1a42d611f241`](https://github.com/BaaRai/ARTEX/tree/1a42d611f2415dbcf42896abe0bd2aab6a1568f2).
 
 Hiding the version does not patch anything: a scanner can still try every exploit it has. It takes away the shortcut,
 and it makes the agent guess, which costs it requests the shield scores. Keep patching; then hide what is left.

@@ -14,7 +14,7 @@ const { makeConfig, DEFAULTS } = require("./config");
 const decoys = require("./decoys");
 const chain = require("./chain");
 const clientCheck = require("./clientCheck");
-const { artexShield, handler, upgradeGuard } = require("./middleware");
+const { artexShield, handler, upgradeGuard, clientError } = require("./middleware");
 
 /** The <script> tag for the optional client check, for every HTML page. */
 function clientCheckTag(shieldOrOptions = {}) {
@@ -24,7 +24,7 @@ function clientCheckTag(shieldOrOptions = {}) {
 
 module.exports = {
   Shield, Decision, makeConfig, DEFAULTS,
-  artexShield, handler, upgradeGuard,
+  artexShield, handler, upgradeGuard, clientError,
   makeCanaries: decoys.makeCanaries, robotsTxtBlock: decoys.robotsTxtBlock, htmlTrap: decoys.htmlTrap, jsTrap: decoys.jsTrap,
   makeDebugBuild: decoys.makeDebugBuild, debugBuildHtml: decoys.debugBuildHtml, debugBuildJs: decoys.debugBuildJs,
   makeHoneytokens: decoys.makeHoneytokens, honeytokenJs: decoys.honeytokenJs, honeytokenHtml: decoys.honeytokenHtml,

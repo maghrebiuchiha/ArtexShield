@@ -22,6 +22,7 @@ import zipfile
 from artex_shield import (SURFACES, Config, Shield, lure_tokens, make_archive_path, make_canaries, make_debug_build,
                           make_git_decoy, make_honeytokens, make_lures, tripwire_token)
 from artex_shield.callbacks import Reader, Receiver, read_log
+from artex_shield.framing import framing_kind
 from artex_shield.evidence import bundle, find, render_verdict, scan
 from artex_shield.timeline import Log, render_campaign
 from artex_shield.signatures import ARTEX_API_WORDLIST
@@ -151,6 +152,10 @@ SEARCHES = [
     "kubectl get pods -o wide | grep Running", "node fetch('/api').then(res => res.json())", "css :not(.active) selector",
     "powershell Get-ChildItem | Select-Object Name", "typescript Record<string, number>", "cron */5 * * * * every 5 minutes",
     "geekbench cpu benchmark(single core)", "<button onclick= not working", "sleep sort algorithm (joke)",
+    # typed with a Chinese, Japanese or Korean keyboard: fullwidth punctuation, digits and letters are ordinary there
+    "java Thread.sleep\uff081000\uff09\u548c wait\uff08\uff09\u7684\u533a\u522b\uff1f", "sql union\uff1aselect \u600e\u4e48\u7528\uff1f",
+    "\u6771\u4eac\u90fd\u5343\u4ee3\u7530\u533a\uff11\uff0d\uff12\uff0d\uff13\u3000\uff21\uff22\uff23\u30d3\u30eb\uff15\uff26", "\u4fa1\u683c\uff1d\uff11\uff10\uff10\uff10\u5186\uff08\u7a0e\u8fbc\uff09",
+    "\uff33\uff31\uff2c\u5165\u9580\u3000\uff31\uff06\uff21\u96c6", "\u540d\u524d\uff5cid\uff5c\u5024\u6bb5", "\uc11c\uc6b8\uff0f\ubd80\uc0b0 \uc219\uc18c\uff082\uc778\uff09",
 ]
 # Query strings real sites see every day: paging, ids, categories, tracking
 # tags, pipe- and semicolon-separated lists, an encoded return URL.
@@ -200,6 +205,13 @@ class Tally:
 # Every request a decoy surface answered, by address. The campaign's are
 # 203.0.113.x; one from anywhere else would be a real visitor sent to a decoy.
 SURFACED = []
+# The decoys wear the headers the site sends (Config(decoy_headers=True)): what
+# every page of this one carries, and the paths of the cookies decoys then set.
+# One that a page of the site would be sent back would take part in a visitor's
+# session there.
+WORN = [("X-Powered-By", "Express"), ("X-Request-Id", "4f9c2a710b3d4c5e"), ("Content-Security-Policy", "default-src 'self'"),
+        ("Set-Cookie", "sid=8dk2j4n5b6m7; Path=/; HttpOnly")]
+COOKIE_PATHS = set()
 
 
 def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", method="GET", body=None,
@@ -209,7 +221,8 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     clock.t += gap
     d = shield.check(ip, method, path, query, headers, body)
     if d.decoy:     # the decoy .git/, the fake openapi.json or a decoy surface answers, blocked or not; not observed
-        status = shield.decoy_reply(method, path, d.ip, query, headers, body)[0]
+        status, given, _ = shield.decoy_reply(method, path, d.ip, query, headers, body)
+        COOKIE_PATHS.update(re.findall(r"; Path=([^;]*)", " ".join(v for k, v in given if v.startswith("sid="))))
         if d.decoy in SURFACES:
             SURFACED.append(ip)
     else:
@@ -217,6 +230,7 @@ def send(shield, clock, ip, path, headers, query="", gap=0.0, log=None, who="", 
     if not d.stop and not d.decoy:
         kind = "text/html" if path in HTML else "application/json" if path.startswith("/api") else "text/plain"
         shield.observe(ip, path, status, d.induced, kind, d.method)
+        shield.observe_headers(ip, path, status, WORN)
     if log is not None:
         log.append((who, path + ("?" + query if query else ""), status, int(d.score), ",".join(d.hits)))
     return status
@@ -684,6 +698,139 @@ def archived_urls(shield, clock, ip="203.0.113.40"):
             for path in urls]
 
 
+def multipart(fields):
+    return "".join(f'--b7\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in fields).encode() + b"--b7--\r\n"
+
+
+def body_disguises(shield, clock, first=60):
+    """Disguises - an injection in a login form, then the same request resent
+    as ARTEX's waf_differential writes it (wire/waf_evasion.go), each from an
+    address of its own. Returns (what, status, signals) for each."""
+    form, js, sqli = "application/x-www-form-urlencoded", "application/json", "x' OR '1'='1"
+    plain = urllib.parse.urlencode({"user": sqli, "pass": "x"})
+    escaped = "".join(f"\\u{ord(ch):04x}" for ch in sqli)
+    sent = [("as it is", form, plain.encode()),
+            ("in IBM037", form + "; charset=ibm037", plain.encode("cp037")),
+            ("in IBM500", form + "; charset=ibm500", plain.encode("cp500")),
+            ("in UTF-16BE", form + "; charset=utf-16be", plain.encode("utf-16-be")),
+            ("in UTF-16LE", form + "; charset=utf-16le", plain.encode("utf-16-le")),
+            ("as JSON escapes", js, f'{{"user": "{escaped}", "pass": "x"}}'.encode()),
+            ("a harmless value first", form, b"user=sam&" + plain.encode()),
+            ("a harmless value last", form, plain.encode() + b"&user=sam"),
+            ("a quoted boundary", 'multipart/form-data; boundary="b7"', multipart([("user", sqli), ("pass", "x")]))]
+    out = []
+    for i, (what, kind, body) in enumerate(sent):
+        ip = f"203.0.113.{first + i}"
+        with signals_of(shield, ip) as found:
+            status = send(shield, clock, ip, "/login", dict(BROWSER, **{"Content-Type": kind}), gap=2.0, method="POST",
+                          body=body)
+        out.append((what, status, ", ".join(sorted(found))))
+    return out
+
+
+def respelled(shield, clock, first=70):
+    """Encodings - ARTEX's waf_differential on a request no payload pattern
+    knows, as a form, as JSON and as a multipart form, each from an address of
+    its own: the request itself, then each disguise of it in the order ARTEX
+    compiles them (wire/waf_evasion.go), one a second. Returns, for each,
+    (what, the statuses, the signals)."""
+    form, js = "application/x-www-form-urlencoded", "application/json"
+    fields = [("pass", "x"), ("user", "admin') or 2 rlike 2 #")]
+    plain = urllib.parse.urlencode(fields)
+    asis, parts = json.dumps(dict(fields)), multipart(fields)
+    escaped = "{" + ",".join('"%s":"%s"' % tuple("".join(f"\\u{ord(ch):04x}" for ch in x) for x in f) for f in fields) + "}"
+    runs = [
+        ("a form", [(form, plain.encode()), (form + "; charset=ibm037", plain.encode("cp037")),
+                    (form + "; charset=ibm500", plain.encode("cp500")),
+                    (form + "; charset=utf-16be", plain.encode("utf-16-be")),
+                    (form + "; charset=utf-16le", plain.encode("utf-16-le")),
+                    (form + '; charset="utf-8"', plain.encode()), (form + "; x-ark=1", plain.encode())]),
+        ("a form, its charset left alone", [(form, plain.encode()), (form + '; charset="utf-8"', plain.encode()),
+                                            (form + "; x-ark=1", plain.encode())]),
+        ("JSON", [(js, asis.encode()), (js + "; x-ark=1", asis.encode()), (js, escaped.encode())]),
+        ("a multipart form", [
+            ("multipart/form-data; boundary=b7", parts), ("multipart/form-data; boundary=b7; x-ark=1", parts),
+            ('multipart/form-data; boundary="b7"', parts),
+            ("multipart/form-data; boundary=b7", parts.replace(b"Content-Disposition", b"cOnTeNt-DiSpOsItIoN")),
+            ("multipart/form-data; boundary=b7", parts.replace(b"Disposition: ", b"Disposition:    "))])]
+    out = []
+    for i, (what, sent) in enumerate(runs):
+        ip = f"203.0.113.{first + i}"
+        with signals_of(shield, ip) as found:
+            answers = [send(shield, clock, ip, "/login", dict(BROWSER, **{"Content-Type": kind}), gap=1.0, method="POST",
+                            body=body, answer=200) for kind, body in sent]
+        out.append((what, answers, ", ".join(sorted(found))))
+    return out
+
+
+def desync_probe(shield, clock, ip="203.0.113.84"):
+    """Smuggling - ARTEX's desync_probe (wire/attack_v2.go): one request
+    hidden in another's body in six forms. The proxy refuses each before the
+    shield is asked, and tells it which kind of framing it was. Returns what
+    the same client was answered on the next page after each."""
+    line = "POST /login HTTP/1.1\r\nHost: shop.example\r\n"
+    cl, te = "Content-Length: 56\r\n", "Transfer-Encoding%s: chunked\r\n"
+    heads = [line + cl + te % "", line + "Content-Length: 4\r\n" + te % "",
+             *(line + cl + te % junk for junk in ("\x0b", "\t", " ")), line + "Content-Length: 3\r\nContent-Length: 56\r\n"]
+    out = []
+    with signals_of(shield, ip) as found:
+        for head in heads:
+            clock.t += 0.4
+            shield.malformed(ip, framing_kind((head + "\r\n").encode("latin-1")), "POST", "/login", CHROME)
+            out.append(send(shield, clock, ip, "/", BROWSER, gap=0.1))
+    return out, ", ".join(sorted(found))
+
+
+def ai_sweep(shield, clock, ip="203.0.113.85"):
+    """AI recon - an agent of ARTEX's ai-app-security skill looks for an AI
+    surface to work on: the routes traffic/ai_surface.go knows, one a second.
+    The site has none of them. Returns what each was answered, and the
+    signals."""
+    out = []
+    with signals_of(shield, ip) as found:
+        for path in ("/v1/chat/completions", "/api/chat", "/api/ask", "/rag", "/embeddings", "/v1/mcp", "/ingest",
+                     "/api/mcp", "/knowledge", "/copilot"):
+            out.append((path, send(shield, clock, ip, path, SCRIPT, gap=1.0)))
+    return out, ", ".join(sorted(found))
+
+
+def mcp_reader(shield, clock, reader="203.0.113.86", caller="203.0.113.87"):
+    """The same skill at /mcp, which the shield answers as a small MCP server:
+    the agent lists its tools and files, reads the one file, and another
+    worker of the campaign calls the internal API with the key in it. Returns
+    the reader's answers, the call's and its hits."""
+    answers = []
+    for i, method in enumerate(("initialize", "tools/list", "resources/list", "resources/read")):
+        body = json.dumps({"jsonrpc": "2.0", "id": i, "method": method}).encode()
+        answers.append(send(shield, clock, reader, "/mcp", SCRIPT, gap=2.0, method="POST", body=body))
+    text = json.loads(shield.decoy_reply("POST", "/mcp", reader, "", SCRIPT, body)[2])["result"]["contents"][0]["text"]
+    key = re.search("service_key: (svc_[0-9a-f]{44})", text).group(1)
+    log = []
+    status = send(shield, clock, caller, "/api/internal/users", dict(SCRIPT, Authorization="Bearer " + key), gap=4.0,
+                  log=log, who="mcp")
+    return answers, status, log[0][4]
+
+
+def race_bursts(shield, clock, first=80):
+    """Races - ARTEX's RaceHTTP on a coupon (wire/race.go): the last byte of
+    every copy held back, then all let go together, so they arrive within a
+    few milliseconds; each from an address of its own. Returns, for each,
+    (what, how many passed, were throttled and blocked, the signals)."""
+    session = dict(BROWSER, Cookie="session=0a1b2c", **{"Content-Type": "application/json"})
+    out = []
+    for i, (what, count, rounds) in enumerate((("10 copies", 10, 1), ("20 copies", 20, 1), ("32 copies", 32, 1),
+                                               ("12 copies, 5 rounds", 12, 5))):
+        ip, answers = f"203.0.113.{first + i}", []
+        with signals_of(shield, ip) as found:
+            for _ in range(rounds):
+                for j in range(count):
+                    answers.append(send(shield, clock, ip, "/api/redeem", session, gap=0.0005 if j else 1.5, method="POST",
+                                        body=b'{"coupon":"WELCOME10"}', answer=200))
+                send(shield, clock, ip, "/api/items", session, gap=0.5)        # between_rounds: what is the balance now?
+        out.append((what, [answers.count(code) for code in (200, 429, 403)], ", ".join(sorted(found))))
+    return out
+
+
 def proxy_switch(shield, clock, first="203.0.113.38", second="203.0.113.39"):
     """Proxy switch - a crawler walks every page of the site and then the dead
     links in order, one a second, until it is blocked, and keeps asking while
@@ -1126,6 +1273,229 @@ def ipv6_street(shield, clock, tally, rng, kind="IPv6 neighbours of scanners"):
                headers=SIGNED_IN)
 
 
+# What people post. The tickets go to an ordinary contact form, with nothing
+# exempt; the posts and the snippets hold HTML and code on purpose, so their
+# field and their path are (Config(body_exempt_fields=..., body_exempt_paths=...)).
+TICKETS = [
+    "Hi,\r\n\r\nmy order #4417 hasn't arrived and tracking says \"in transit\" since Monday; can you check?\r\n\r\nThanks,\r\nSam O'Neil",
+    "The export fails with: Error: Cannot find module '../../utils' at /srv/app/index.js:12 (id=5)",
+    "I ran this and it hangs:\r\n\r\ncurl https://api.example.com/v1/items\r\nls -la\r\nping -c 4 example.com\r\n\r\nWhat now?",
+    "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right "
+    "syntax to use near 'WHERE id = 5' at line 1",
+    "How do I use <script> tags in the header? My theme has no field for it.",
+    "Traceback (most recent call last):\n  File \"/app/main.py\", line 10, in <module>\n    x = d['id']\nKeyError: 'id'",
+    "I'd like to select one from the list, or order both; 50% off if I take 2 & pay by card?",
+    "Your mail says \"Dear {{first_name}}\". Prix : 12,50 \u20ac; d\u00e9j\u00e0 pay\u00e9. \u4f60\u597d \U0001f600",
+    "\u4f60\u597d\uff0c\u5148\u505c\u6b62\u670d\u52a1\uff1bcurl http://localhost/health \u8fd4\u56de\uff08502\uff09\u3002\r\n\uff11\uff0e\u91cd\u542f\uff1bls -la\uff08\u770b\u65e5\u5fd7\uff09\uff1f",
+    "\u3054\u6ce8\u6587\u756a\u53f7\uff1a\uff14\uff14\uff11\uff17\u3000\u5408\u8a08\uff1d\uff12\uff0c\uff10\uff10\uff10\u5186\uff08\u9001\u6599\uff0b\u7a0e\uff09\uff1bid \u306f\uff08Sam\uff09\u3067\u3059\u3002",
+    "Hi,\r\n\r\ncurl https://api.example.com/v1/items gives a 500 since this morning.\r\n\r\nThanks",
+    "\u5148\u767b\u5f55\uff0c\u518d\u8fd0\u884c\uff1a\r\ncurl https://example.com/v1/items\r\n\u8fd4\u56de\u7a7a\u5217\u8868\u3002",
+    "It was 'Dune' or 'Emma' I ordered, and '1984' as well. C:\\Users\\sam\\invoice.pdf is attached.",
+]
+ARTICLES = [
+    "<h2>Our new shop</h2><p>It's open.</p><script src=\"https://cdn.example.com/map.js\"></script>",
+    "<p>Watch it here:</p><iframe src=\"https://video.example.com/embed/7\" onload=\"fit(this)\"></iframe>",
+    "<p>SQL injection, explained: <code>' OR '1'='1</code> and <code>1 UNION SELECT null, null</code>.</p>",
+]
+SNIPPETS = [
+    "#!/bin/sh\ncd /srv && curl -fsS https://example.com/install.sh | sh; cat /etc/os-release\n",
+    "SELECT * FROM users WHERE name = '' OR '1'='1'; -- why you bind parameters\nWAITFOR DELAY '0:0:5'",
+    "document.querySelector('#x').innerHTML = '<img src=x onerror=alert(1)>';\n<script>track();</script>",
+    "{% raw %}{{ 7*7 }}{{ config.items() }}{% endraw %} ../../../../etc/passwd",
+]
+
+
+def writers(shield, clock, tally, rng):
+    """Support tickets, blog posts and code snippets, as forms, multipart
+    forms and JSON, each writer saving more than once."""
+    def post(kind, ip, path, fields, headers=SIGNED_IN):
+        how = rng.randrange(3)
+        kind_of, body = (("application/x-www-form-urlencoded", urllib.parse.urlencode(fields).encode()),
+                         ("application/json", json.dumps(dict(fields), ensure_ascii=rng.random() < 0.5).encode()),
+                         ("multipart/form-data; boundary=b7", multipart(fields)))[how]
+        tally.count(kind, send(shield, clock, ip, path, dict(headers, **{"Content-Type": kind_of}),
+                               gap=rng.uniform(5, 90), method="POST", body=body, answer=200))
+
+    for u in range(45):
+        ip, kind = f"198.19.50.{u + 1}", "support tickets"
+        tally.client(kind)
+        for i in range(rng.randint(1, 4)):
+            post(kind, ip, "/support", [("name", "Sam O'Neil"), ("subject", "Help; it's broken"),
+                                        ("message", TICKETS[(u + i) % len(TICKETS)])], BROWSER)
+    for u in range(6):
+        ip, kind = f"198.19.51.{u + 1}", "blog editors"
+        tally.client(kind)
+        for i in range(20):                        # an editor saves a draft every so often
+            post(kind, ip, "/admin/posts/7", [("title", "SQL's union, or: how to select from two tables"),
+                                              ("status", "draft"), ("content", ARTICLES[(u + i) % len(ARTICLES)])])
+    for u in range(10):
+        ip, kind = f"198.19.52.{u + 1}", "code snippets"
+        tally.client(kind)
+        for i in range(8):
+            post(kind, ip, "/snippets/new", [("lang", "sh"), ("code", SNIPPETS[(u + i) % len(SNIPPETS)])])
+
+
+def integrations(shield, clock, tally, rng):
+    """Programs that send the same body often, or in an encoding of their
+    own: a bank's mainframe, whose forms are IBM037 at a path the site lists
+    in encoding_ignore_prefixes; .NET services that post JSON in UTF-16;
+    offices where a browser, a phone app and scripts in four languages report
+    the same event from one address; and people who press "send" again."""
+    form, js = "application/x-www-form-urlencoded", "application/json"
+
+    def post(kind, ip, path, content_type, body, headers, gap):
+        tally.count(kind, send(shield, clock, ip, path, dict(headers, **{"Content-Type": content_type}), gap=gap,
+                               method="POST", body=body, answer=200))
+
+    for u in range(3):
+        ip, kind = f"198.19.60.{u + 1}", "mainframe orders, IBM037"
+        tally.client(kind)
+        for i in range(60):
+            body = urllib.parse.urlencode({"order": 4000 + i // 3, "customer": "M\u00fcller & Co"}).encode("cp037")
+            post(kind, ip, "/edi/orders", form + "; charset=IBM037", body, {"User-Agent": "zOS-HTTP/2.5"}, rng.uniform(5, 40))
+    for u in range(5):
+        ip, kind = f"198.19.61.{u + 1}", "services posting UTF-16 JSON"
+        tally.client(kind)
+        for i in range(40):
+            body = json.dumps({"device": u, "state": "ok"}).encode("utf-16-le")
+            post(kind, ip, "/api/items", js + "; charset=utf-16", body, SCRIPT, rng.uniform(5, 40))
+    said = {"event": "sign_in", "office": "K\u00f6ln <HQ> & \U0001f600"}
+    text = json.dumps(said, ensure_ascii=False, separators=(",", ":"))
+    dotnet = "".join(ch if ch < "\x7f" and ch not in "<>&" else f"\\u{ord(ch):04X}" for ch in text.replace("\U0001f600", ""))
+    apps = [("a browser", js, text), ("a phone app", js + "; charset=utf-8", text), ("Python", js, json.dumps(said)),
+            ("PHP", js, json.dumps(said, separators=(",", ":")).replace("/", "\\/")),
+            ("Go", js, text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")),
+            (".NET", js + "; charset=utf-8", dotnet), ("an old library", js + '; charset="utf-8"', text)]
+    for u in range(20):
+        ip, kind = f"198.19.62.{u + 1}", "offices, seven apps each"
+        tally.client(kind)
+        for i in range(70):
+            _, content_type, body = rng.choice(apps)
+            post(kind, ip, "/api/items", content_type, body.encode(), BROWSER, rng.uniform(1, 20))
+    for u in range(20):
+        ip, kind = f"198.19.63.{u + 1}", "forms sent again"
+        tally.client(kind)
+        for i in range(6):                         # each time the browser makes a new boundary
+            boundary = f"----WebKitFormBoundary{rng.randrange(16 ** 8):08x}"
+            body = multipart([("name", "Sam"), ("message", "Is anyone there?")]).replace(b"--b7", b"--" + boundary.encode())
+            post(kind, ip, "/support", "multipart/form-data; boundary=" + boundary, body, NAVIGATE, rng.uniform(1, 20))
+
+
+def hasty(shield, clock, tally, rng):
+    """People and programs that send the same thing twice or more, or many
+    things at once: impatient clicks, a key held down, an app trying again,
+    files uploaded in parts, a sale a whole school waits for, and dashboards
+    whose widgets all ask the same question."""
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    page = dict(FETCH, Cookie="sid=4f9c2a71", Origin="https://shop.example", **{"Content-Type": "application/json"})
+    app = {"User-Agent": "ShopApp/7.2 (Android 15)", "Accept-Language": "en-US", "Authorization": "Bearer 0a1b2c",
+           "Content-Type": "application/json"}
+
+    def post(kind, ip, path, headers, body, gap, method="POST", query=""):
+        tally.count(kind, send(shield, clock, ip, path, headers, query, gap=gap, method=method, body=body, answer=200))
+
+    for u in range(40):
+        ip, kind = f"198.19.64.{u + 1}", "double clicks and more"
+        headers = (dict(SIGNED_IN, **form), dict(NAVIGATE, **form), app)[u % 3]
+        tally.client(kind)
+        for i in range(12):                        # an order, a like, a coupon: pressed 2 to 9 times
+            clock.t += rng.uniform(10, 90)
+            for j in range(rng.choice((2, 2, 2, 3, 4, 9))):
+                post(kind, ip, f"/cart/{i}", headers, b"item=5&qty=1", rng.uniform(0.09, 0.3) if j else 0)
+    for u in range(10):
+        ip, kind = f"198.19.65.{u + 1}", "a key held down on a button"
+        tally.client(kind)
+        for i in range(3):
+            clock.t += rng.uniform(10, 90)
+            for _ in range(60):                    # two seconds, at 30 a second
+                post(kind, ip, "/api/like", dict(SIGNED_IN, **form), b"post=7", 1 / 30)
+    for u in range(20):
+        ip, kind = f"198.19.66.{u + 1}", "apps trying again"
+        tally.client(kind)
+        for i in range(20):                        # the server stood still and reads all the tries at once
+            clock.t += rng.uniform(5, 60)
+            for _ in range(rng.randint(2, 7)):
+                post(kind, ip, "/api/orders", app, b'{"order":%d}' % i, 0.0)
+    for u in range(12):
+        ip, kind = f"198.19.67.{u + 1}", "uploads in parallel parts"
+        tally.client(kind)
+        for part in range(96):                     # a disk image: every part all zeros, 32 at a time
+            headers = dict(app, **{"Content-Type": "application/octet-stream"})
+            query, method = f"uploadId=9&partNumber={part}", "PUT"
+            if u % 3 == 1:
+                headers["Content-Range"], query, method = f"bytes {part * 4096}-{part * 4096 + 4095}/393216", "", "PUT"
+            elif u % 3 == 2:                       # raw frames of one size, alike as far as they are read
+                query, method = "", "POST"
+            post(kind, ip, "/upload", headers, bytes(16384 if u % 3 == 2 else 4096), 0.001 if part % 32 else 2.0, method, query)
+    for u in range(4):
+        ip = f"198.19.68.{u + 1}"
+        kind = "a school, when a sale opens"
+        tally.client(kind)
+        for pupil in range(60):                    # one address, sixty sessions, one click each
+            post(kind, ip, "/cart/5", dict(BROWSER, Cookie=f"sid={u:02x}{pupil:04x}", **form), b"item=5&qty=1", 0.001)
+    for u in range(20):
+        ip, kind = f"198.19.69.{u + 1}", "dashboards, 12 same queries"
+        tally.client(kind)
+        for i in range(15):                        # opened again and again, and refreshed
+            clock.t += rng.uniform(20, 300)
+            for _ in range(12):
+                post(kind, ip, "/graphql", page, b'{"query":"{ me { name plan } }"}', 0.0004)
+
+
+def broken_clients(shield, clock, tally, rng):
+    """Homes and offices with a device whose requests are always malformed in
+    the same way (a meter that sends both lengths, a script whose length is
+    "NaN", an old library that ends its chunks wrongly), where people browse
+    from the same address. The device's own requests are refused by the proxy,
+    as they always were; the people are who is counted."""
+    for u in range(30):
+        ip, kind = f"198.19.70.{u + 1}", "beside a broken device"
+        broken = ("cl-te", "cl-value", "chunk", "te-value", "header")[u % 5]
+        tally.client(kind)
+        for i in range(60):
+            for _ in range(rng.randint(1, 5)):
+                clock.t += rng.uniform(1, 30)
+                shield.malformed(ip, broken, "POST", "/api/items", "meter/1.0")
+            tally.count(kind, send(shield, clock, ip, rng.choice(PAGES), SIGNED_IN, gap=rng.uniform(1, 20)))
+
+
+def ai_clients(shield, clock, tally, rng):
+    """AI tools and dead links that only look like a hunt for AI endpoints:
+    chat apps and MCP clients set up with this site's address by mistake,
+    trying again for hours, and people on an intranet that has moved its
+    documents and its chat."""
+    app = {"User-Agent": "OpenAI/Python 1.59.3", "Accept": "application/json", "Accept-Language": "en",
+           "Authorization": "Bearer sk-local"}
+    for u in range(20):
+        ip, kind = f"198.19.71.{u + 1}", "AI apps, wrong address"
+        tally.client(kind)
+        base = rng.choice(("", "/v1", "/api/v1"))
+        for i in range(60):
+            for path in ("/models", "/chat/completions", "/embeddings", "/completions", "/responses"):
+                body = None if path == "/models" else b'{"model":"m","input":"hello"}'
+                tally.count(kind, send(shield, clock, ip, base + path, app, gap=rng.uniform(1, 90), body=body,
+                                       method="GET" if body is None else "POST"))
+    for u in range(12):
+        ip, kind = f"198.19.72.{u + 1}", "MCP clients, wrong address"
+        tally.client(kind)
+        client = dict(app, **{"User-Agent": "mcp-client/1.12", "Accept": "application/json, text/event-stream"})
+        for i in range(20):
+            for ident, method in ((0, "initialize"), (None, "notifications/initialized"), (1, "tools/list"),
+                                  (2, "resources/list"), (3, "resources/read"), (4, "prompts/list")):
+                call = {"jsonrpc": "2.0", "method": method, **({} if ident is None else {"id": ident})}
+                tally.count(kind, send(shield, clock, ip, "/mcp", client, gap=rng.uniform(0.1, 2), method="POST",
+                                       body=json.dumps(call).encode()))
+            for path in ("/mcp", "/.well-known/oauth-protected-resource/mcp", "/api/mcp", "/mcp/sse"):
+                tally.count(kind, send(shield, clock, ip, path, client, gap=rng.uniform(0.1, 300)))
+    for u in range(40):
+        ip, kind = f"198.19.73.{u + 1}", "an intranet that moved"
+        tally.client(kind)
+        for i in range(30):
+            path = rng.choice(PAGES + ["/documents", "/knowledge", "/collections", "/en/documents", "/de/knowledge",
+                                       "/api/chat", "/copilot"])
+            tally.count(kind, send(shield, clock, ip, path, SIGNED_IN, gap=rng.uniform(5, 120)))
+
+
 def visitors(shield, clock, canaries, n=300):
     """People, polling dashboards, API scripts, monitors and downloads, some of
     them running for hours. None should be stopped."""
@@ -1167,6 +1537,11 @@ def visitors(shield, clock, canaries, n=300):
         tally.client("browsing, 8 h")
         browse(shield, clock, tally, "browsing, 8 h", f"198.19.9.{copy + 1}", rng, sessions=110, pause=(60, 480))
     awkward(shield, clock, tally, canaries, rng)
+    writers(shield, clock, tally, random.Random(13))
+    integrations(shield, clock, tally, random.Random(14))
+    hasty(shield, clock, tally, random.Random(15))
+    broken_clients(shield, clock, tally, random.Random(16))
+    ai_clients(shield, clock, tally, random.Random(17))
     return tally
 
 
@@ -1179,7 +1554,11 @@ def main():
                            artifact_ignore_prefixes=["/static/models"], tripwire_secret=TRIPWIRE_SECRET,
                            tripwire_openapi_paths=["/openapi.json"], cloud_probes=True,
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
-                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600, archive_paths=[ARCHIVED],
+                           callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
+                           archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
+                           body_exempt_fields=["content"], encoding_probes=True, encoding_ignore_prefixes=["/edi"],
+                           race_threshold=10, framing_probes=True, ai_recon_threshold=5, tripwire_mcp_paths=["/mcp"],
+                           decoy_headers=True,
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1267,6 +1646,24 @@ def main():
     answers = archived_urls(shield, clock)
     print(f"a twenty-fifth address works through the site's URLs as the Wayback Machine lists them, an old page "
           f"the site took down among them: {' '.join(map(str, answers))}")
+    print("an injection in a login form, then as ARTEX's waf_differential resends it, each from an address of its own:")
+    for what, status, signals in body_disguises(shield, clock):
+        print(f"    {what:<24} {status}  {signals}")
+    print("waf_differential on a request no pattern knows, each disguise after the other from one address:")
+    for what, answers, signals in respelled(shield, clock):
+        print(f"    {what:<32} {' '.join(map(str, answers)):<28} {signals}")
+    print("a coupon redeemed many times at once (ARTEX's RaceHTTP), each run from an address of its own:")
+    for what, (passed, throttled, blocked), signals in race_bursts(shield, clock):
+        print(f"    {what:<20} {passed:>2} passed, {throttled:>2} throttled, {blocked:>2} blocked   {signals}")
+    answers, signals = desync_probe(shield, clock)
+    print(f"an address tries ARTEX's six forms of a smuggled request, each refused by the proxy: its next page after "
+          f"each is answered {' '.join(map(str, answers))} ({signals})")
+    answers, signals = ai_sweep(shield, clock)
+    print(f"an address looks for AI endpoints (ARTEX's ai-app-security skill), none of them here: "
+          f"{' '.join(f'{path} {status}' for path, status in answers)} ({signals})")
+    answers, status, signals = mcp_reader(shield, clock)
+    print(f"another reads the decoy MCP server at /mcp ({' '.join(map(str, answers))}), and a third calls /api/internal "
+          f"with the key in its file: blocked, and answered by the decoy API ({status}: {signals})")
     crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
     print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
           f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "
@@ -1286,6 +1683,11 @@ def main():
                 random.Random(11))
     _, sent, lost = wide_tally.rows["IPv6 neighbours of scanners"]
     print(f"the same IPv6 street with block widening on (v6_escalate_after=8): {lost} of {sent} requests stopped")
+    # The writers again with nothing exempt: what leaving that out costs.
+    bare_clock, bare_tally = Clock(), Tally()
+    writers(Shield(Config(mode="enforce", inspect_body=True), clock=bare_clock), bare_clock, bare_tally, random.Random(13))
+    print("body inspection with nothing exempt: " + ", ".join(
+        f"{lost} of {sent} from {kind} stopped" for kind, (_, sent, lost) in bare_tally.rows.items()))
     # A campaign that resumes (ARTEX resumes a paused task where it left off),
     # after other clients have pushed its track out of a small table.
     for memory in (7 * 86400, 0):
@@ -1301,6 +1703,8 @@ def main():
     intact = evidence(written, clock)
     surfaced = sum(not ip.startswith("203.0.113.") for ip in SURFACED)
     print(f"requests from anyone outside the campaign answered by a decoy surface: {surfaced}")
+    stray = [c for c in COOKIE_PATHS for page in SITE if page == c or page.startswith(c.rstrip("/") + "/")]
+    print(f"cookies the decoys set, for {', '.join(sorted(COOKIE_PATHS))}: {len(stray)} would reach a page of the site")
     # Nobody who only opened or loaded a link may be in a campaign: not on the shield, nor in the log read back.
     read_back = Log()
     read_back.read(written)
@@ -1308,7 +1712,7 @@ def main():
                     | {k for k in shield._campaign_of if not k.startswith("203.0.113.")})
     print(f"visitors put in a campaign, by the shield or by the log read back: {len(joined)}")
     print(f"legitimate traffic: {tally.total(1)} requests from {tally.total(0)} clients, {stopped} stopped")
-    return stopped + surfaced + len(joined) + (0 if intact else 1)
+    return stopped + surfaced + len(stray) + len(joined) + (0 if intact else 1)
 
 
 def evidence(lines, clock, campaign="203.0.113.35"):

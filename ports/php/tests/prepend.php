@@ -292,6 +292,37 @@ check('tripwire: off unless ARTEX_SHIELD_TRIPWIRE is on; on, a token sent back b
     }
 });
 
+check('the fake MCP server and sweeps of AI paths: each off unless its variable is set', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $body = '{"jsonrpc":"2.0","id":7,"method":"resources/read"}';
+    $post = BROWSER + ['Content-Type' => 'application/json'];
+    [$port] = server('mcp-off', $env + ['TRIPWIRE' => '1'], true);
+    same('<html><body>page</body></html>', http($port, 'POST', '/mcp', from('203.0.113.104', $post), $body)[2], 'off by default');
+    [$port, $site, $errors] = server('mcp-on', $env + ['TRIPWIRE' => '1', 'TRIPWIRE_MCP_PATHS' => '/mcp', 'AI_RECON_THRESHOLD' => '5'], true);
+    [$status, $headers, $json] = http($port, 'POST', '/mcp', from('203.0.113.105', $post), $body);
+    same([200, 'application/json', 0], [$status, $headers['content-type'] ?? null, served($site, '203.0.113.105')]);
+    truthy(preg_match('~service_key: svc_([0-9a-f]{44})\\\\n~', $json, $key) === 1, $json);
+    same(403, http($port, 'GET', '/api/internal/users', from('203.0.113.105', BROWSER + ['X-API-Key' => "svc_$key[1]"]))[0]);
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"tripwire:mcp"'), 'the event names it');
+});
+
+check('decoy headers: off unless ARTEX_SHIELD_DECOY_HEADERS is on; on, the decoys carry those of the site\'s pages', function () {
+    $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32', 'TRIPWIRE' => '1',
+        'TRIPWIRE_OPENAPI_PATHS' => '/openapi.json', 'LURES' => '1'];
+    foreach (['off' => [], 'on' => ['DECOY_HEADERS' => '1']] as $name => $more) {
+        [$port] = server("headers-$name", $env + $more, true);
+        $page = http($port, 'GET', '/shop', from('203.0.113.106'))[1];
+        foreach (['/openapi.json', '/config/production.yml'] as $path) {
+            [$status, $h] = http($port, 'GET', $path, from('203.0.113.107'));
+            same(200, $status);
+            same($more ? $page['content-security-policy'] : null, $h['content-security-policy'] ?? null, "$path, $name");
+            same((bool) $more, str_contains($h['set-cookie'] ?? '', "; Path=$path"), "$path, $name");
+            truthy(($h['x-request-id'] ?? '') !== $page['x-request-id'], 'never the one of a page');
+        }
+    }
+});
+
 check('decoy surfaces: off unless ARTEX_SHIELD_DECOY_SURFACES names them; on, a stopped client gets a fake console', function () {
     $env = ['MODE' => 'enforce', 'SECRET' => SECRET, 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     $scanner = ['User-Agent' => 'sqlmap/1.8.4#stable'];
@@ -377,6 +408,54 @@ check('campaigns: off unless ARTEX_SHIELD_CAMPAIGN_WINDOW is set; on, a token fr
     same(200, http($port, 'GET', '/', BROWSER)[0], 'a bad window leaves the site up');
     usleep(100000);
     truthy(str_contains((string) @file_get_contents($errors), 'campaign_window must be 0 (off) or positive'), 'and says why');
+});
+
+check('request bodies: off unless ARTEX_SHIELD_INSPECT_BODY is on; on, a payload is stopped, except in an exempt field', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $ask = static function (int $port, string $ip, string $name, string $value): array {
+        $form = ['Content-Type' => 'application/x-www-form-urlencoded'];
+        $multi = ['Content-Type' => 'multipart/form-data; boundary=b'];
+        $part = "--b\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n--b--\r\n";
+        return [http($port, 'POST', '/login', from("$ip.1", BROWSER + $form), http_build_query([$name => $value]))[0],
+            http($port, 'POST', '/login', from("$ip.2", BROWSER + $multi), $part)[0]];
+    };
+    [$port] = server('body-off', $env, true);
+    same([200, 200], $ask($port, '198.51.101', 'id', "1' OR '1'='1"), 'off');
+    [$port, , $errors] = server('body-on', $env + ['INSPECT_BODY' => '1', 'BODY_EXEMPT_FIELDS' => 'content, code',
+        'INSPECT_BODY_LIMIT' => '2000'], true);
+    same([429, 429], $ask($port, '198.51.102', 'id', "1' OR '1'='1"), 'on');
+    same([200, 200], $ask($port, '198.51.103', 'post[code]', "1' OR '1'='1"), 'an exempt field');
+    same([200, 200], $ask($port, '198.51.104', 'id', str_repeat('x', 2000) . "1' OR '1'='1"), 'past the limit');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"body:field=id"'), 'the field is named in the log');
+});
+
+check('encoding disguises: off unless ARTEX_SHIELD_ENCODING_PROBES is on; on, a form in another charset is stopped', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $utf16 = implode("\0", str_split('user=sam&pass=x')) . "\0";
+    $kind = ['Content-Type' => 'application/x-www-form-urlencoded; charset=utf-16le'];
+    $ask = static fn (int $port, string $ip, string $path = '/login'): int
+        => http($port, 'POST', $path, from($ip, BROWSER + $kind), $utf16)[0];
+    [$port] = server('encoding-off', $env, true);
+    same(200, $ask($port, '198.51.105.1'), 'off');
+    [$port, , $errors] = server('encoding-on', $env + ['ENCODING_PROBES' => '1', 'ENCODING_IGNORE_PREFIXES' => '/edi'], true);
+    same([429, 403], [$ask($port, '198.51.105.2'), $ask($port, '198.51.105.2')], 'on');
+    same([200, 200], [$ask($port, '198.51.105.3', '/edi'), $ask($port, '198.51.105.3', '/edi')], 'a path that takes them');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"encoding:form-utf-16"'), 'named in the log');
+});
+
+check('race bursts: off unless ARTEX_SHIELD_RACE_THRESHOLD is set; on, copies of one request at once are named and stopped', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $ask = static fn (int $port, string $ip, string $path = '/login'): array => array_map(static fn (): int
+        => http($port, 'POST', $path, from($ip, BROWSER + ['Cookie' => 'session=1']), 'coupon=WELCOME10')[0], range(1, 24));
+    [$port] = server('race-off', $env, true);
+    same(array_fill(0, 24, 200), $ask($port, '198.51.106.1'), 'off');
+    [$port, , $errors] = server('race-on', $env + ['RACE_THRESHOLD' => '8', 'RACE_IGNORE_PREFIXES' => '/graphql'], true);
+    truthy(in_array(429, $ask($port, '198.51.106.2'), true), 'on');
+    same(array_fill(0, 24, 200), $ask($port, '198.51.106.3', '/graphql'), 'a path where it is normal');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"behavior:race-burst"'), 'named in the log');
 });
 
 check('archive paths: off unless ARTEX_SHIELD_ARCHIVE_PATHS lists them; listed, a request for one blocks', function () {
@@ -489,16 +568,18 @@ check('decoys.php prints what to plant, from the same secret', function () use (
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'lure:git-config, lure:git-repo and lure:git-history'), 'the decoy .git/ is mentioned');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_TRIPWIRE=1 '
-        . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
+        . 'ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS=/openapi.json ARTEX_SHIELD_TRIPWIRE_MCP_PATHS=/mcp ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, "#   <?= \$_SERVER['ARTEX_SHIELD_TRIPWIRE_FIELD'] ?? '' ?>\n")
-        && str_contains($out, 'answered by prepend.php at /openapi.json'), 'the tripwire: where to print the field');
+        && str_contains($out, 'answered by prepend.php at /openapi.json')
+        && str_contains($out, 'answered by prepend.php at /mcp')
+        && str_contains($out, 'var __apiDocs = "/openapi.json";') && str_contains($out, 'var __mcpEndpoint = "/mcp";'), 'the tripwire: where to print the field');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup,admin '
         . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
     truthy(str_contains($out, 'answered by prepend.php at /admin, /backup,'), 'the decoy surfaces: where they answer');
     truthy(!str_contains($out, 'Callback names'), 'callback names only when asked for');
     $out = (string) shell_exec('ARTEX_SHIELD_SECRET=' . escapeshellarg(SECRET) . ' ARTEX_SHIELD_DECOY_SURFACES=backup '
         . 'ARTEX_SHIELD_CALLBACK_DOMAIN=CB.Example.COM ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$root/examples/decoys.php"));
-    truthy(str_contains($out, "# name hosts <token>.cb.example.com, each made for one client."), 'the callback names');
+    truthy(str_contains($out, "name hosts <token>.cb.example.com, each made for one client."), 'the callback names');
 });
 
 foreach ($servers as $s) {

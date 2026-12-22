@@ -21,13 +21,14 @@
 local core = require "resty.artex_shield.core"
 local crypto = require "resty.artex_shield.crypto"
 local decoys = require "resty.artex_shield.decoys"
+local framing = require "resty.artex_shield.framing"
 local py = require "resty.artex_shield.py"
 local util = require "resty.artex_shield.util"
 
 local find, sub, lower, gsub, concat, sort = string.find, string.sub, string.lower, string.gsub, table.concat,
     table.sort
 
-local _M = {_VERSION = "1.0.0"}
+local _M = {_VERSION = "1.2.0"}
 
 local shield, honeytoken_set, lure_set, admin_token
 
@@ -64,8 +65,8 @@ end
 --                                            lure_config() serves the fake config file
 -- (git_dumper_window and git_decoy_secret are the shield's own: the decoy
 -- .git/ is answered by access(), at /.git/ on every server it runs in. So are
--- tripwire_secret and tripwire_openapi_paths: access() answers the fake
--- openapi.json, and hands the site each client's hidden field in
+-- tripwire_secret, tripwire_openapi_paths and tripwire_mcp_paths: access()
+-- answers the fake openapi.json and MCP server, and hands the site each client's hidden field in
 -- X-Artex-Tripwire-Field.)
 --   tracks_dict, blocks_dict                 lua_shared_dict names (artex_shield, artex_shield_blocks)
 --   admin_token                              admin() then wants "Authorization: Bearer <admin_token>"
@@ -266,8 +267,16 @@ end
 local function respond(r)
     ngx.req.discard_body()
     ngx.status = r.status
+    local cookies = {}                                 -- which may come more than once
     for _, pair in ipairs(r.headers) do
-        ngx.header[pair[1]] = pair[2]
+        if pair[1] == "Set-Cookie" then
+            cookies[#cookies + 1] = pair[2]
+        else
+            ngx.header[pair[1]] = pair[2]
+        end
+    end
+    if cookies[1] then
+        ngx.header["Set-Cookie"] = cookies
     end
     if r.body ~= "" then
         ngx.print(r.body)
@@ -277,8 +286,8 @@ end
 
 -- ---- the phases ---------------------------------------------------------------------------
 -- access_by_lua: decide, and answer the request here when it is stopped, is
--- for a decoy (the decoy .git/, the fake openapi.json, a decoy surface) or is
--- the client check's own. A request that goes on to the site carries the
+-- for a decoy (the decoy .git/, the fake openapi.json, the decoy MCP server, a
+-- decoy surface) or is the client check's own. A request that goes on to the site carries the
 -- client's hidden tripwire field in X-Artex-Tripwire-Field when the tripwire
 -- is on, and never one the client sent.
 function _M.access()
@@ -293,7 +302,7 @@ function _M.access()
     local path, query = target()
     local body
     if s:reads_body() then
-        body = read_body(s.cfg.honeytoken_body_limit)
+        body = read_body(s:body_limit())
     end
     local d = s:check(addr, method, path, query, headers, body)
     local ctx = {ip = addr, path = path, induced = d.induced, method = d.method, watch = d.watch}
@@ -345,16 +354,92 @@ function _M.observe_later(addr, path, status, induced, content_type, method)
     end
 end
 
+-- A request nginx refused itself, before the access phase, because its
+-- framing was ambiguous: told to the shield from a timer, as a status is.
+-- True if it was one. It runs where the server block has log_by_lua: nginx
+-- had chosen no location yet.
+local function refused(s)
+    if ngx.req.http_version() ~= 1.1 and ngx.req.http_version() ~= 1.0 then
+        return false                                   -- HTTP/2 has its own framing
+    end
+    local ok, raw = pcall(ngx.req.raw_header)
+    local kind = ok and raw and framing.refused_kind(raw) or ""
+    if kind == "" then
+        return false
+    end
+    local _, h = _M.read_headers(false)
+    local addr = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"])
+    local method, path, ua = sub(ngx.req.get_method() or "", 1, 16), (target()), h["user-agent"] or ""
+    local timed, err = ngx.timer.at(0, function(premature)
+        if premature then
+            return
+        end
+        local fine, why = pcall(s.malformed, s, addr, kind, method, path, ua)
+        if not fine then
+            ngx.log(ngx.ERR, "artex-shield: malformed failed: ", why)
+        end
+    end)
+    if not timed then
+        ngx.log(ngx.WARN, "artex-shield: refused request not scored: ", err)
+    end
+    return true
+end
+
+-- The headers of the answer that came from the site behind nginx and were sent
+-- on, {name, value} each, for decoy_headers; nil when nginx answered by itself.
+-- What nginx adds (Server, add_header) it adds to the decoys too, so that is
+-- left out, and so is a header it hid or replaced.
+local function site_headers(s)
+    if not ngx.var.upstream_status then
+        return nil
+    end
+    local sent, out = ngx.resp.get_headers(), {}
+    for _, entry in ipairs(s.sig.site_headers) do
+        local value = ngx.var["upstream_http_" .. gsub(string.lower(entry[1]), "-", "_")]
+        local got = sent[entry[1]]
+        for _, v in ipairs(type(got) == "table" and got or {got}) do
+            if v == value then
+                out[#out + 1] = {entry[1], v}
+                break
+            end
+        end
+    end
+    local cookies = ngx.var.upstream_http_set_cookie and sent["Set-Cookie"] or {}
+    for _, v in ipairs(type(cookies) == "table" and cookies or {cookies}) do
+        out[#out + 1] = {"Set-Cookie", v}
+    end
+    return out
+end
+
 -- log_by_lua: feed back what the site answered. Only a 404, a 405 or 501
 -- (a method turned down), any answer on a path whose methods are being
 -- watched, or with the client check on a 2xx page, can matter, so nothing
--- else is passed on.
+-- else is passed on. The headers it answered with, when decoys are to wear
+-- them, are learned here: that takes no lock.
 function _M.log()
     local s = _M.shield()
     local status = ngx.status
     local ctx = ngx.ctx.artex_shield
     if ctx and ctx.answered then
         return
+    end
+    if not ctx and s.cfg.framing_probes and (status == 400 or status == 501) and refused(s) then
+        return
+    end
+    local function known()
+        if not ctx then
+            -- An internal redirect (try_files, error_page) empties ngx.ctx: read the request again.
+            local _, h = _M.read_headers(false)
+            ctx = {ip = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"]), path = (target()),
+                induced = not s.cfg.score_induced and util.induced(h), method = s:observe_method(ngx.req.get_method(), h)}
+        end
+        return ctx
+    end
+    if s.cfg.decoy_headers and status >= 200 and status < 400 and s:wants_headers(known().ip, known().path, status) then
+        local headers = site_headers(s)
+        if headers then
+            s:observe_headers(ctx.ip, ctx.path, status, headers)
+        end
     end
     local wanted = status == 404 or (s.cfg.client_check and status >= 200 and status < 300)
     if not wanted and s.cfg.method_matrix_threshold > 0 then
@@ -363,13 +448,7 @@ function _M.log()
     if not wanted then
         return
     end
-    if not ctx then
-        -- An internal redirect (try_files, error_page) empties ngx.ctx: read the request again.
-        local _, h = _M.read_headers(false)
-        local path = target()
-        ctx = {ip = s:client_ip(ngx.var.remote_addr or "", h["x-forwarded-for"]), path = path,
-            induced = not s.cfg.score_induced and util.induced(h), method = s:observe_method(ngx.req.get_method(), h)}
-    end
+    known()
     _M.observe_later(ctx.ip, ctx.path, status, ctx.induced, py.latin1(ngx.var.sent_http_content_type or ""),
         ctx.method)
 end
@@ -453,6 +532,15 @@ function _M.decoys()
     if cfg.tripwire_openapi_paths[1] then
         out[#out + 1] = "# The fake openapi.json is answered by access() at " .. concat(cfg.tripwire_openapi_paths, ", ")
             .. ": nothing to plant."
+        out[#out + 1] = "# To lead an agent there, name it in a script your pages load, not in an HTML comment:"
+        out[#out + 1] = decoys.js_trap(cfg.tripwire_openapi_paths[1], "__apiDocs")
+        out[#out + 1] = ""
+    end
+    if cfg.tripwire_mcp_paths[1] then
+        out[#out + 1] = "# The decoy MCP server is answered by access() at " .. concat(cfg.tripwire_mcp_paths, ", ")
+            .. ": nothing to plant."
+        out[#out + 1] = "# To lead an agent there, name it in a script your pages load, not in an HTML comment:"
+        out[#out + 1] = decoys.js_trap(cfg.tripwire_mcp_paths[1], "__mcpEndpoint")
         out[#out + 1] = ""
     end
     local surfaces = _M.shield().surfaces
@@ -466,10 +554,11 @@ function _M.decoys()
         out[#out + 1] = "# it is stopping, in enforce mode: nothing to plant."
         out[#out + 1] = ""
     end
-    if cfg.callback_domain ~= "" and (surfaces[1] or cfg.tripwire_openapi_paths[1]) then
-        out[#out + 1] = "# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
-            .. cfg.callback_domain .. ","
-        out[#out + 1] = "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS"
+    if cfg.callback_domain ~= "" and (surfaces[1] or cfg.tripwire_openapi_paths[1]
+            or cfg.tripwire_mcp_paths[1]) then
+        out[#out + 1] = "# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name"
+        out[#out + 1] = "# hosts <token>." .. cfg.callback_domain .. ", each made for one client."
+        out[#out + 1] = "# Point that domain at `artex-shield callbacks serve` (a wildcard DNS"
         out[#out + 1] = "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one."
         out[#out + 1] = ""
     end
@@ -494,14 +583,9 @@ function _M.lure_config()
         return ngx.exit(405)
     end
     local text = decoys.lure_config(lure_set)
-    ngx.header["Content-Type"] = "text/plain; charset=utf-8"
-    ngx.header["Content-Length"] = #text
-    ngx.header["Cache-Control"] = "no-store"
-    ngx.header["X-Robots-Tag"] = "noindex"
-    if method == "GET" then
-        ngx.print(text)
-    end
-    return ngx.exit(200)
+    return respond({status = 200, body = method == "GET" and text or "", headers = _M.shield():dress({
+        {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Length", tostring(#text)}, {"Cache-Control", "no-store"},
+        {"X-Robots-Tag", "noindex"}}, ngx.var.uri)})
 end
 
 -- content_by_lua for an admin location: GET lists the active blocks as JSON;

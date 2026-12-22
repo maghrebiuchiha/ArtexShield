@@ -85,6 +85,63 @@ local DEFAULTS = {
     client_check_points = 20,
     honeytokens = list(),
     honeytoken_body_limit = 65536,
+    -- Body inspection, off by default: attack payloads in form, multipart and
+    -- JSON bodies, matched as those in the URL are, in the first
+    -- inspect_body_limit bytes. The body is read as the app would read it
+    -- first: IBM037, IBM500 and UTF-16 decoded, JSON escapes undone, repeated
+    -- fields joined; the contents of uploaded files are not looked at. The
+    -- first kind of payload in a body scores 50 (body:sqli, body:xss, ...) and
+    -- any other 0, so one body never blocks on its own; body:field=<name> says
+    -- where it was. Where people write code or HTML on purpose, list the path
+    -- in body_exempt_paths or the field in body_exempt_fields: the whole name,
+    -- or any part between dots and brackets, and any key above it in JSON.
+    inspect_body = false,
+    inspect_body_limit = 16384,
+    body_exempt_paths = list(),
+    body_exempt_fields = list(),
+    -- Encoding disguises, off by default: two hard signals, 60 points each. A
+    -- form (application/x-www-form-urlencoded or multipart/form-data) whose
+    -- Content-Type declares the charset IBM037, IBM500 or UTF-16
+    -- (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one. And one
+    -- request sent in three different encodings by one client within ten
+    -- minutes (encoding:variants), told by what its body says: the charset,
+    -- quoted or added Content-Type parameters, letters written as JSON escapes,
+    -- odd multipart headers. The first 16 KB of a body are read for it. A site
+    -- that does take such forms lists where in encoding_ignore_prefixes:
+    -- neither counts there.
+    encoding_probes = false,
+    encoding_ignore_prefixes = list(),
+    -- Race bursts, off unless set: how many times a client may send one and the
+    -- same POST, PUT, PATCH or DELETE within a fifth of a second before it
+    -- counts as an attempt to win a race (behavior:race-burst, 40, hard). The
+    -- same means everything is: path, query, headers (cookies too) and body;
+    -- one whose body is not seen whole, or is 16 KB or longer, never counts.
+    -- From 8 to 32: people clicking, clients trying again and uploads in
+    -- parallel stay well below that; 10 is a reasonable setting. One burst
+    -- stops no one by itself, and what a page of the site says it sent is soft
+    -- evidence only. This sees a race; it does not prevent one: that takes
+    -- idempotency keys and locking in the app. Where many identical requests at
+    -- once are normal, list the path in race_ignore_prefixes.
+    race_threshold = 0,
+    race_ignore_prefixes = list(),
+    -- Smuggling probes, off by default: requests that the server refused
+    -- because two servers could read where they end in two ways (Content-Length
+    -- beside Transfer-Encoding, two lengths, a disguised header name). nginx
+    -- answers them itself; log() sees them and tells the shield. The first kind
+    -- from a client is a soft signal, 20, however often it comes: a broken
+    -- client is always broken the same way. Each other kind within ten minutes
+    -- of it is hard, 60. Nothing changes in what is refused.
+    framing_probes = false,
+    -- Sweeps of AI endpoints, off unless set: a client told 404 for this many
+    -- different paths of an AI surface (patterns.json's ai_paths, from ARTEX's
+    -- traffic/ai_surface.go) within ten minutes scores 60, a hard signal, when
+    -- they are of at least two of its kinds (an LLM API, RAG, an MCP server)
+    -- and at least two of them mean nothing else. From 3 to 16; 5 is a
+    -- reasonable setting. An LLM or MCP client set up with your address by
+    -- mistake asks for one kind; dead links to /documents or /collections are
+    -- of no kind for sure. Paths the site serves never count, nor those under
+    -- enum_ignore_prefixes; those of the decoy MCP server do.
+    ai_recon_threshold = 0,
     -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
@@ -119,6 +176,13 @@ local DEFAULTS = {
     -- service key is a token of the client's own (shield:decoy_reply()), such
     -- as /openapi.json. Fetching it scores nothing; presenting the key blocks.
     tripwire_openapi_paths = list(),
+    -- With tripwire_secret: paths where the shield answers as a small MCP
+    -- server, never the site: ones the site does not serve, such as /mcp. Fixed
+    -- JSON: it runs no tool and opens no file. The one file it shows holds a
+    -- service key, the asking client's own tripwire token, so whoever uses it
+    -- is blocked (tripwire:mcp). Given to and kept from the same clients as the
+    -- fake openapi.json.
+    tripwire_mcp_paths = list(),
     -- Decoy surfaces (decoys.surface_reply), off unless listed: "admin" (a
     -- staff sign-in at /admin/login and a console behind it), "api" (the
     -- internal API at /api/internal that the fake openapi.json describes) and
@@ -129,6 +193,17 @@ local DEFAULTS = {
     -- and text, seeded with tripwire tokens made for that client; a credential
     -- the shield planted signs in. Needs tripwire_secret.
     decoy_surfaces = list(),
+    -- Decoys that look like the site, off by default. ARTEX calls an answer a
+    -- trap when its path was only seen where a browser shows nothing and it
+    -- lacks the headers the site's other answers carry (traffic/deception.go).
+    -- With this on, every decoy the shield answers carries them (patterns.json's
+    -- site_headers, and cookies), learned from what the site behind nginx
+    -- answers: 16 answers, then again an hour later; nginx puts its own headers
+    -- (Server, add_header) on the decoys by itself. Request ids, nonces and
+    -- cookie values are never copied: a decoy gets new ones of the same shape,
+    -- and its cookies are for its own path alone, so they never reach the site.
+    -- The decoy surfaces set none of the site's.
+    decoy_headers = false,
     -- Callback names, off unless set: a domain of yours where nothing real
     -- lives, such as cb.example.com. The fake openapi.json and the configs
     -- among the decoy surfaces then name hosts under it, <token>.<domain>,
@@ -183,7 +258,7 @@ local DEFAULTS = {
 -- lure_tokens as git-config, git-repo and git-history. tripwire_secret: the
 -- hidden-field tripwire (shield:tripwire_field()), off unless set, at least
 -- 16 bytes; a token it sealed, found anywhere in a request, is an instant
--- block, named tripwire:<place> (form, openapi, or the decoy surface that
+-- block, named tripwire:<place> (form, openapi, mcp, or the decoy surface that
 -- showed it), and tripwire:issued-to=<client> when it was given to another
 -- client.
 local OPTIONAL = {tls_header = true, soft_cap = true, client_check_secret = true, on_event = true,
@@ -196,8 +271,8 @@ local NUMBERS = {"throttle_score", "block_score", "half_life", "block_ttl", "max
     "strike_memory", "git_dumper_window", "campaign_window", "induced_window", "sequence_window"}
 local WHOLE = {"retry_after", "enum_404_threshold", "rate_limit", "cadence_samples", "max_tracks", "max_blocks",
     "v6_escalate_after", "slow_enum_budget", "wordlist_threshold", "method_matrix_threshold", "param_guess_threshold",
-    "honeytoken_body_limit", "max_strike_memory", "induced_budget", "script_rate_limit", "event_budget",
-    "sequence_length"}
+    "honeytoken_body_limit", "inspect_body_limit", "race_threshold", "ai_recon_threshold",
+    "max_strike_memory", "induced_budget", "script_rate_limit", "event_budget", "sequence_length"}
 local LEAST = {rate_limit = 1, cadence_samples = 2, enum_404_threshold = 1, max_tracks = 1, max_blocks = 1,
     max_strike_memory = 1,
     v6_escalate_after = 0, slow_enum_budget = 0, wordlist_threshold = 0, method_matrix_threshold = 0,
@@ -358,6 +433,14 @@ function _M.make(options)
     c.enum_ignore_prefixes = prefixes(c.enum_ignore_prefixes, "enum_ignore_prefixes")
     c.artifact_ignore_prefixes = prefixes(c.artifact_ignore_prefixes, "artifact_ignore_prefixes")
     c.cloud_ignore_prefixes = prefixes(c.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+    c.encoding_ignore_prefixes = prefixes(c.encoding_ignore_prefixes, "encoding_ignore_prefixes")
+    c.race_ignore_prefixes = prefixes(c.race_ignore_prefixes, "race_ignore_prefixes")
+    if c.race_threshold ~= 0 and (c.race_threshold < 8 or c.race_threshold > 32) then
+        fail("race_threshold must be 0 (off) or from 8 to 32: fewer can be a person clicking or a client trying again")
+    end
+    if c.ai_recon_threshold ~= 0 and (c.ai_recon_threshold < 3 or c.ai_recon_threshold > 16) then
+        fail("ai_recon_threshold must be 0 (off) or from 3 to 16: fewer can be a client set up with the wrong address")
+    end
     c.cloud_ignore_hosts = hosts(c.cloud_ignore_hosts, "cloud_ignore_hosts")
     local lures = c.lure_tokens
     if type(lures) ~= "table" then
@@ -398,6 +481,10 @@ function _M.make(options)
     c.tripwire_openapi_paths = prefixes(c.tripwire_openapi_paths, "tripwire_openapi_paths")
     if c.tripwire_openapi_paths[1] and (wire == nil or wire == "") then
         fail("tripwire_openapi_paths needs tripwire_secret")
+    end
+    c.tripwire_mcp_paths = prefixes(c.tripwire_mcp_paths, "tripwire_mcp_paths")
+    if c.tripwire_mcp_paths[1] and (wire == nil or wire == "") then
+        fail("tripwire_mcp_paths needs tripwire_secret")
     end
     local surfaces = c.decoy_surfaces
     if type(surfaces) == "string" then
@@ -470,6 +557,16 @@ function _M.make(options)
     if c.honeytoken_body_limit < 0 then
         fail("honeytoken_body_limit must not be negative")
     end
+    if c.inspect_body_limit < 1 then
+        fail("inspect_body_limit must be at least 1")
+    end
+    c.body_exempt_paths = prefixes(c.body_exempt_paths, "body_exempt_paths")
+    check_list(c, "body_exempt_fields")
+    for _, name in ipairs(c.body_exempt_fields) do
+        if type(name) ~= "string" or not find(name, "%S") then
+            fail("body_exempt_fields: each must be a field's name")
+        end
+    end
     c.client_check_api_prefixes = prefixes(c.client_check_api_prefixes, "client_check_api_prefixes")
     prefixes({c.client_check_path}, "client_check_path")
     if type(c.client_check_cookie) ~= "string" or not find(c.client_check_cookie, "^[A-Za-z0-9_-]+$")
@@ -521,7 +618,8 @@ function _M.make(options)
             ["end"] = seconds(e["end"])}
     end
     c.engagements = engagements
-    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain"}) do
+    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain",
+            "inspect_body", "encoding_probes", "framing_probes", "decoy_headers"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

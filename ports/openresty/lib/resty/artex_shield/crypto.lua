@@ -27,11 +27,7 @@ end
 
 local pads = setmetatable({}, {__mode = "k"})
 
-local function keyed(key)
-    local p = pads[key]
-    if p then
-        return p
-    end
+local function made(key)
     local k = #key > 64 and _M.sha256(key) or key
     k = k .. rep("\0", 64 - #k)
     local inner, outer = {}, {}
@@ -40,8 +36,13 @@ local function keyed(key)
         inner[i] = char(bxor(b, 0x36))
         outer[i] = char(bxor(b, 0x5c))
     end
-    p = {concat(inner), concat(outer)}
-    if #pads < 64 then
+    return {concat(inner), concat(outer)}
+end
+
+local function keyed(key)
+    local p = pads[key]
+    if not p then
+        p = made(key)
         pads[key] = p
     end
     return p
@@ -50,6 +51,12 @@ end
 -- HMAC-SHA256(key, msg), raw bytes.
 function _M.hmac(key, msg)
     local p = keyed(key)
+    return _M.sha256(p[2] .. _M.sha256(p[1] .. msg))
+end
+
+-- The same for a key used once, which is not remembered: secrets are few and kept, random keys are not.
+function _M.hmac_once(key, msg)
+    local p = made(key)
     return _M.sha256(p[2] .. _M.sha256(p[1] .. msg))
 end
 

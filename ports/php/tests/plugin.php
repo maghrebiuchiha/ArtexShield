@@ -279,6 +279,56 @@ check("the tripwire is off unless turned on; on, wp-login.php's forms carry a fi
     truthy(str_contains($log(), '"decoy:tripwire-header"') && str_contains($log(), '"tripwire:openapi"'), 'the event names it');
 });
 
+check('the fake MCP server is the tripwire\'s, and a sweep of AI paths is hard, each off unless turned on', function () use ($content) {
+    $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
+    $call = static fn (string $method): array => http('POST', '/mcp', BROWSER + ['Content-Type' => 'application/json'],
+        '{"jsonrpc":"2.0","id":1,"method":"' . $method . '"}');
+    $sweep = static function (): void {
+        foreach (['/v1/chat/completions', '/api/chat', '/api/mcp', '/rag', '/embeddings'] as $path) {
+            same(404, http('GET', $path)[0], $path);
+        }
+    };
+    site(['mode' => 'enforce', 'tripwire_mcp_paths' => ['/mcp']]);
+    same(404, $call('initialize')[0], 'off with the tripwire');
+    $sweep();
+    same(200, http('GET', '/')[0], 'and no sweep counts');
+    site(['mode' => 'enforce', 'tripwire' => true, 'tripwire_mcp_paths' => ['/mcp']]);
+    [$status, $headers, $json] = $call('resources/read');
+    same([200, ['application/json']], [$status, $headers['content-type'] ?? null]);
+    truthy(preg_match('~service_key: svc_([0-9a-f]{44})\\\\n~', $json, $key) === 1, $json);
+    same(405, http('GET', '/mcp')[0]);
+    same(200, http('GET', '/')[0], 'reading it is not counted');
+    same(403, http('GET', '/wp-json/wp/v2/users', BROWSER + ['Authorization' => "Bearer svc_$key[1]"])[0], 'its key is');
+    truthy(str_contains($log(), '"tripwire:mcp"'), 'the event names it');
+    site(['mode' => 'enforce', 'ai_recon' => true]);
+    $sweep();
+    same(429, http('GET', '/')[0], 'the fifth throttles');
+    truthy(str_contains($log(), '"recon:ai-endpoints"'), 'and says why');
+});
+
+check('the decoys carry the headers of the site\'s own pages when told to, and no visitor\'s cookie', function () {
+    $worn = static function (string $path): array {
+        $h = http('GET', $path)[1];
+        return [$h['x-request-id'][0] ?? '', $h['content-security-policy'][0] ?? '', $h['set-cookie'] ?? []];
+    };
+    $on = ['mode' => 'enforce', 'tripwire' => true, 'tripwire_openapi_paths' => ['/openapi.json'], 'lures' => true];
+    site($on);
+    http('GET', '/shop');
+    same(['', '', []], $worn('/openapi.json'), 'off by default');
+    site($on + ['decoy_headers' => true]);
+    same(['', '', []], $worn('/openapi.json'), 'nothing to learn from yet');
+    [$id, $policy, $cookies] = $worn('/shop');
+    foreach (['/openapi.json', '/config/production.yml'] as $path) {
+        [$fresh, $same, $own] = $worn($path);
+        truthy(preg_match('/^[0-9a-f]{16}$/', $fresh) === 1 && $fresh !== $id, "$path: $fresh");
+        same($policy, $same);
+        same(2, count($own), implode(' | ', $own));
+        truthy(preg_match('~^shop_session=([a-z0-9]{19}); Path=' . $path . '; HttpOnly$~', $own[0], $m) === 1
+            && !str_contains($cookies[0], $m[1]), $own[0]);
+        truthy(preg_match("~^theme=[a-z]{4}; Path=$path$~", $own[1]) === 1, $own[1]);
+    }
+});
+
 check('decoy surfaces are off unless turned on; on, a stopped client explores a fake console, API and backups', function () use ($content) {
     $log = static fn (): string => implode('', array_map('file_get_contents', glob("$content/artex-shield-data/*.php") ?: []));
     $post = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded'];
@@ -325,6 +375,87 @@ check('a planted key in a chunked JSON body, and in a multipart form, is blocked
     site(['mode' => 'enforce']);
     $form = "--b\r\nContent-Disposition: form-data; name=\"key\"\r\n\r\n{$tokens['api_keys'][1]}\r\n--b--\r\n";
     same(403, http('POST', '/echo', BROWSER + ['Content-Type' => 'multipart/form-data; boundary=b'], $form)[0]);
+});
+
+check('request bodies: off unless turned on; on, a payload is stopped in a form, JSON and multipart, but not in the editor', function () {
+    $sqli = "1' OR '1'='1";
+    $code = "<script>track();</script>";
+    $multi = static fn (string $name, string $value): array => [['Content-Type' => 'multipart/form-data; boundary="b"'],
+        "--b\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n--b--\r\n"];
+    $form = ['Content-Type' => 'application/x-www-form-urlencoded'];
+    $json = ['Content-Type' => 'application/json'];
+    $ask = static fn (array $kind, string $body): int => http('POST', '/echo', BROWSER + $kind, $body)[0];
+    site(['mode' => 'enforce']);
+    same(200, $ask($form, http_build_query(['id' => $sqli])), 'off');
+    foreach ([[$form, http_build_query(['id' => $sqli])], [$json, json_encode(['a' => [['id' => $sqli]]])], $multi('meta[id]', $sqli),
+                 [['Content-Type' => 'application/x-www-form-urlencoded; charset=utf-16le'],
+                     implode("\0", str_split(http_build_query(['id' => $sqli]))) . "\0"]] as [$kind, $body]) {
+        site(['mode' => 'enforce', 'inspect_body' => true]);
+        same(429, $ask($kind, $body), $body);
+    }
+    site(['mode' => 'enforce', 'inspect_body' => true]);
+    same(200, $ask($form, http_build_query(['post_title' => "It's here", 'content' => $code])), 'the editor');
+    same(200, $ask(...$multi('content', $code)));
+    same(200, $ask($json, json_encode(['content' => ['raw' => $code]])));
+    same(429, $ask($form, http_build_query(['author' => $code])), 'any other field');
+});
+
+check('encoding disguises: a form in another charset, or one request in three encodings, is stopped', function () {
+    $form = 'application/x-www-form-urlencoded';
+    $body = 'user=sam&pass=x';
+    $utf16 = implode("\0", str_split($body)) . "\0";
+    $ask = static fn (string $kind, string $body): int => http('POST', '/echo', BROWSER + ['Content-Type' => $kind], $body)[0];
+    site(['mode' => 'enforce']);
+    same(200, $ask("$form; charset=utf-16le", $utf16), 'off');
+    site(['mode' => 'enforce', 'encodings' => true]);
+    same([429, 403], [$ask("$form; charset=utf-16le", $utf16), $ask("$form; charset=utf-16le", $utf16)]);
+    site(['mode' => 'enforce', 'encodings' => true]);
+    same([200, 200, 429], [$ask($form, $body), $ask("$form; charset=\"utf-8\"", $body), $ask("$form; x-ark=1", $body)]);
+    site(['mode' => 'enforce', 'encodings' => true]);
+    $multi = "--b\r\nContent-Disposition: form-data; name=\"user\"\r\n\r\nsam\r\n--b--\r\n";       // PHP parses it first
+    same([200, 200, 429], [$ask('multipart/form-data; boundary=b', $multi), $ask('multipart/form-data; boundary="b"', $multi),
+        $ask('multipart/form-data; boundary=b; x-ark=1', $multi)]);
+    site(['mode' => 'enforce', 'encodings' => true, 'encoding_ignore_prefixes' => ['/echo']]);
+    same([200, 200], [$ask("$form; charset=utf-16le", $utf16), $ask("$form; charset=utf-16le", $utf16)], 'a path that takes them');
+});
+
+check('race bursts: copies of one request at once are counted by when they came, and stopped in the end', function () {
+    $form = BROWSER + ['Content-Type' => 'application/x-www-form-urlencoded', 'Cookie' => 'session=0a1b2c'];
+    $race = static function (int $n, array $headers, ?callable $body = null): array {
+        global $port;
+        $sockets = [];
+        for ($i = 0; $i < $n; $i++) {                       // as ARTEX does: everything but the last byte, then all of those
+            $sent = $body === null ? 'coupon=WELCOME10' : $body($i);
+            $head = "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: " . strlen($sent) . "\r\n";
+            foreach ($headers as $k => $v) {
+                $head .= "$k: $v\r\n";
+            }
+            $sockets[$i] = stream_socket_client("tcp://127.0.0.1:$port", $errno, $error, 5);
+            fwrite($sockets[$i], "$head\r\n" . substr($sent, 0, -1));
+            $last[$i] = substr($sent, -1);
+        }
+        foreach ($sockets as $i => $socket) {
+            fwrite($socket, $last[$i]);
+        }
+        return array_count_values(array_map(static function ($socket): int {
+            $status = (int) explode(' ', (string) fgets($socket))[1];
+            fclose($socket);
+            return $status;
+        }, $sockets));
+    };
+    site(['mode' => 'enforce']);
+    same([200 => 32], $race(32, $form), 'off');
+    site(['mode' => 'enforce', 'races' => true]);
+    $got = $race(32, $form);
+    truthy(($got[200] ?? 0) <= 19 && array_sum($got) === 32 && isset($got[403]), json_encode($got));
+    site(['mode' => 'enforce', 'races' => true]);
+    same([200 => 32], $race(32, $form, static fn (int $i): string => sprintf('item=%03d', $i)), 'different requests');
+    // Uploads in parallel, their files the same size: PHP has taken the files out, so the body is not seen whole.
+    $multi = ['Content-Type' => 'multipart/form-data; boundary=b'] + $form;
+    same([200 => 32], $race(32, $multi, static fn (int $i): string => "--b\r\nContent-Disposition: form-data; name=\"n\"\r\n\r\n1"
+        . "\r\n--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"p\"\r\n\r\n" . str_repeat(chr(65 + $i), 99) . "\r\n--b--\r\n"));
+    site(['mode' => 'enforce', 'races' => true, 'race_ignore_prefixes' => ['/echo']]);
+    same([200 => 32], $race(32, $form), 'a path where it is normal');
 });
 
 check('the site still reads every body whole', function () {
@@ -478,9 +609,13 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'trusted_proxies' => "10.0.0.0/8\nnot-a-network", 'allow_cidrs' => "192.0.2.0/24  # monitoring\n\n2001:db8::/32",
         'exempt_paths' => "/healthz\n/status/", 'artifact_ignore_prefixes' => "/static/models/\n/ml", 'store' => 'files',
         'tripwire' => '1', 'tripwire_openapi_paths' => "/openapi.json\n/api/v2/swagger.json",
+        'tripwire_mcp_paths' => "/mcp/\n/api/mcp", 'ai_recon' => '1', 'decoy_headers' => '1',
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
-        'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/"]);
+        'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/",
+        'inspect_body' => '1', 'body_exempt_fields' => "content\n my_code # ours", 'body_exempt_paths' => "/editor/",
+        'encodings' => '1', 'encoding_ignore_prefixes' => "/edi/",
+        'races' => '1', 'race_ignore_prefixes' => "/graphql\n/wp-json/batch/"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -488,10 +623,14 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same(['/healthz', '/status'], $out['exempt_paths']);
     same(['/static/models', '/ml'], $out['artifact_ignore_prefixes']);
     same(['/openapi.json', '/api/v2/swagger.json'], $out['tripwire_openapi_paths']);
+    same([true, ['/mcp', '/api/mcp'], true], [$out['ai_recon'], $out['tripwire_mcp_paths'], $out['decoy_headers']]);
     same(['/storage', '/api/sigv4'], $out['cloud_ignore_prefixes']);
     same(['s3.media.example', 'localhost'], $out['cloud_ignore_hosts']);
     same('cb.example.net', $out['callback_domain']);
     same(['/legacy/admin-0123456789/login', '/old/staff/'], $out['archive_paths']);     // kept as given
+    same([true, ['content', 'my_code'], ['/editor']], [$out['inspect_body'], $out['body_exempt_fields'], $out['body_exempt_paths']]);
+    same([true, ['/edi']], [$out['encodings'], $out['encoding_ignore_prefixes']]);
+    same([true, ['/graphql', '/wp-json/batch']], [$out['races'], $out['race_ignore_prefixes']]);
     same([true, false, false, false, false, false, true, true, true, true, true, true], [$out['decoys'],
         $out['honeytokens'], $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'],
         $out['tripwire'], $out['cloud'], $out['decoy_surfaces'], $out['campaigns'], $out['sequences'],

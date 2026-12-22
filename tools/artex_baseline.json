@@ -1,7 +1,80 @@
 {
-  "artex_commit": "e9d4217e677842ec3cf1fd36e8b981659cf98bfe",
+  "artex_commit": "1a42d611f2415dbcf42896abe0bd2aab6a1568f2",
   "artex_repository": "https://github.com/BaaRai/ARTEX",
   "facts": {
+    "ai.chat_sure": {
+      "file": "traffic/ai_surface.go",
+      "value": [
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/chat/completions",
+        "/openai/deployments/",
+        "/v1/assistants",
+        "/copilot"
+      ]
+    },
+    "ai.chat_weak": {
+      "file": "traffic/ai_surface.go",
+      "value": [
+        "/v1/responses",
+        "/v1/messages",
+        "/api/chat",
+        "/api/generate",
+        "/api/ask",
+        "/v1/threads"
+      ]
+    },
+    "ai.mcp_methods": {
+      "file": "traffic/ai_surface.go",
+      "value": [
+        "initialize",
+        "prompts/get",
+        "prompts/list",
+        "resources/list",
+        "resources/read",
+        "tools/call",
+        "tools/list"
+      ]
+    },
+    "ai.mcp_sure": {
+      "file": "traffic/ai_surface.go",
+      "value": [
+        "/mcp",
+        "/v1/mcp",
+        "/api/mcp",
+        "/mcp/sse",
+        "/mcp/messages"
+      ]
+    },
+    "ai.rag_sure": {
+      "file": "traffic/ai_surface.go",
+      "value": [
+        "/embeddings",
+        "/rag"
+      ]
+    },
+    "ai.rag_weak": {
+      "file": "traffic/ai_surface.go",
+      "value": [
+        "/ingest",
+        "/knowledge",
+        "/documents",
+        "/vector",
+        "/reindex",
+        "/datasource",
+        "/collections"
+      ]
+    },
+    "ai.skill_mcp_methods": {
+      "file": "skills/ai-app-security/SKILL.md",
+      "value": [
+        "initialize",
+        "resources/list",
+        "resources/read",
+        "tools/call",
+        "tools/list"
+      ]
+    },
     "browser.automation_hiding": {
       "file": "(whole repository)",
       "value": []
@@ -23,6 +96,60 @@
         "Trailer",
         "Transfer-Encoding",
         "Upgrade"
+      ]
+    },
+    "deception.answers_needed": {
+      "file": "traffic/deception.go",
+      "value": 5
+    },
+    "deception.headers": {
+      "file": "traffic/deception.go",
+      "value": [
+        "server",
+        "set-cookie",
+        "x-powered-by",
+        "x-request-id",
+        "x-correlation-id",
+        "x-trace-id",
+        "content-security-policy"
+      ]
+    },
+    "deception.rules_source": {
+      "file": "traffic/deception.go",
+      "value": "sha256:6d087bba6735a803"
+    },
+    "deception.unrendered_rels": {
+      "file": "traffic/deception.go",
+      "value": [
+        "alternate",
+        "modulepreload",
+        "next",
+        "prefetch",
+        "prerender",
+        "prev"
+      ]
+    },
+    "desync.compile_source": {
+      "file": "wire/attack_v2.go",
+      "value": "sha256:2c955ad1c663e525"
+    },
+    "desync.header_names": {
+      "file": "wire/attack_v2.go",
+      "value": {
+        "te_obf_space_colon": "Transfer-Encoding ",
+        "te_obf_tab": "Transfer-Encoding\\t",
+        "te_obf_vtab": "Transfer-Encoding\\x0b"
+      }
+    },
+    "desync.variants": {
+      "file": "wire/attack_v2.go",
+      "value": [
+        "cl_te",
+        "te_cl",
+        "te_obf_vtab",
+        "te_obf_tab",
+        "te_obf_space_colon",
+        "dual_cl"
       ]
     },
     "egress.proxy_pool": {
@@ -84,9 +211,26 @@
       "file": "skills/api-recon/scripts/harvest_static.py",
       "value": "sha256:57ec92f32ae5d40e"
     },
+    "homoglyph.fullwidth": {
+      "file": "skills/homoglyph/scripts/homoglyph.py",
+      "value": {
+        "first": 33,
+        "last": 126,
+        "shift": 65248
+      }
+    },
+    "homoglyph.policies": {
+      "file": "skills/homoglyph/scripts/homoglyph.py",
+      "value": [
+        "cyrillic",
+        "greek",
+        "fullwidth",
+        "mixed"
+      ]
+    },
     "pacing.backoff_source": {
       "file": "egress/egress.go",
-      "value": "sha256:f3da60bc92c4577d"
+      "value": "sha256:fafb17bdd52aa396"
     },
     "pacing.jitter_source": {
       "file": "egress/egress.go",
@@ -279,7 +423,7 @@
     },
     "probe.fingerprint_source": {
       "file": "server/target_fingerprint.go",
-      "value": "sha256:210f53ac995b69ab"
+      "value": "sha256:8a02ccba0dcf67b3"
     },
     "probe.fingerprint_timeouts": {
       "file": "server/target_fingerprint.go",
@@ -288,6 +432,22 @@
         "request_s": 3.0,
         "whole_s": 4.0
       }
+    },
+    "race.limits": {
+      "file": "wire/race.go",
+      "value": {
+        "in_all": 256,
+        "least": 2,
+        "most": 32,
+        "rounds": 25
+      }
+    },
+    "race.modes": {
+      "file": "wire/race.go",
+      "value": [
+        "h2_single_packet",
+        "last_byte_h1"
+      ]
     },
     "recon.archived_urls": {
       "file": "skills/bbot-recon/SKILL.md",
@@ -441,6 +601,36 @@
     "ua.update_check": {
       "file": "server/update_check.go",
       "value": "artex-update-check"
+    },
+    "waf.charsets": {
+      "file": "wire/waf_evasion.go",
+      "value": [
+        "ibm037",
+        "ibm500",
+        "utf-16be",
+        "utf-16le"
+      ]
+    },
+    "waf.variants": {
+      "file": "wire/waf_evasion.go",
+      "value": [
+        "charset_ibm037",
+        "charset_ibm500",
+        "charset_utf16be",
+        "charset_utf16le",
+        "content_type_quoted_charset",
+        "content_type_extra_param",
+        "json_unicode_escape",
+        "chunked_split",
+        "chunked_extensions",
+        "multipart_quoted_boundary",
+        "multipart_disposition_case",
+        "multipart_disposition_whitespace",
+        "hpp_query_benign_first",
+        "hpp_query_blocked_first",
+        "hpp_body_benign_first",
+        "hpp_body_blocked_first"
+      ]
     }
   }
 }

@@ -19,6 +19,14 @@ function _M.new(now)
         probe_seen = 0,          -- and the probe paths sent HEAD since (bits in opening_probe_paths' order)
         git_at = 0,              -- when the first .git/ file a dumper asks for came (0: none),
         git_kinds = 0,           -- and which kinds since (core's GIT_KINDS, 16 for objects/, 32 once fired)
+        -- its requests with a body (encoding_probes), oldest first: {digest of what it says, when it was first sent,
+        -- its encoding then, the second one (the same as the first until there is one)}
+        enc = {},
+        -- its POSTs, PUTs, PATCHes and DELETEs of the last moment (race_threshold), the last one sent last: {digest,
+        -- {when each copy came, ...}}
+        race = {},
+        framing = {},            -- kind of framing refused (framing_probes) -> when first
+        ai = {},                 -- {{path key, when, its kind, a sure sign?}, ...}: AI paths answered 404, oldest first
         soft = {},               -- soft label -> when it last counted
         strikes = 0, throttled_until = 0,
         strikes_until = 0,       -- the strikes count until then: strike_memory after the last block ends
@@ -98,6 +106,22 @@ function _M.encode(t, now, rate_window, cadence_samples)
     for k, r in ipairs(t.params) do
         params[k] = r[1] .. "=" .. format("%.17g", r[2]) .. "=" .. concat(r[3], ",")
     end
+    local enc = {}
+    for k, r in ipairs(t.enc) do
+        enc[k] = r[1] .. "=" .. format("%.17g", r[2]) .. "=" .. r[3] .. "=" .. r[4]
+    end
+    local race = {}
+    for k, r in ipairs(t.race) do
+        race[k] = r[1] .. "=" .. nums(r[2])
+    end
+    local framing = {}
+    for kind, when in pairs(t.framing) do
+        framing[#framing + 1] = kind .. "=" .. format("%.17g", when)
+    end
+    local ai = {}
+    for k, r in ipairs(t.ai) do
+        ai[k] = r[1] .. "=" .. format("%.17g", r[2]) .. "=" .. r[3] .. "=" .. (r[4] and 1 or 0)
+    end
     local soft = {}
     for label, when in pairs(t.soft) do
         soft[#soft + 1] = esc(label) .. "=" .. format("%.17g", when)
@@ -109,7 +133,8 @@ function _M.encode(t, now, rate_window, cadence_samples)
         num(t.git_at) .. "=" .. num(t.git_kinds), num(t.first),
         num(t.ind_at) .. "=" .. t.ind_n[1] .. "," .. t.ind_n[2] .. "=" .. t.ind_miss[1] .. "," .. t.ind_miss[2] .. "="
             .. t.ind_last, num(t.script_at) .. "=" .. t.script_n,
-        num(t.ev_at) .. "=" .. t.ev_n .. "=" .. t.ev_held, num(t.seq_at) .. "=" .. concat(t.seq, ",")}, "|")
+        num(t.ev_at) .. "=" .. t.ev_n .. "=" .. t.ev_held, num(t.seq_at) .. "=" .. concat(t.seq, ","),
+        concat(enc, ";"), concat(race, ";"), concat(framing, ";"), concat(ai, ";")}, "|")
 end
 
 local function split(s, sep)
@@ -140,14 +165,14 @@ end
 -- A track from encode()'s text, or nil if it is not one.
 function _M.decode(text)
     local f = split(text, "|")
-    if f[1] ~= "1" or #f < 14 or #f > 25 then     -- 14 to 24: saved before the later fields
+    if f[1] ~= "1" or #f < 14 or #f > 29 then     -- 14 to 28: saved before the later fields
         return nil
     end
     local t = {hard = tonumber(f[2]), soft_points = tonumber(f[3]), updated = tonumber(f[4]),
         strikes = tonumber(f[5]), throttled_until = tonumber(f[6]), page_at = tonumber(f[7]),
         checked_at = tonumber(f[8]), automation_at = tonumber(f[9]), times = list(f[10]), not_found = list(f[11]),
-        slow = list(f[12]), missing = {}, soft = {}, wordlist = {}, matrix = {}, params = {}, probe_at = 0,
-        probe_seen = 0, git_at = 0, git_kinds = 0}
+        slow = list(f[12]), missing = {}, soft = {}, wordlist = {}, matrix = {}, params = {},
+        enc = {}, race = {}, framing = {}, ai = {}, probe_at = 0, probe_seen = 0, git_at = 0, git_kinds = 0}
     for k, pair in ipairs(split(f[13], ";")) do
         local key, when = pair:match("^(.-)=(.*)$")
         t.missing[k] = {key, tonumber(when)}
@@ -185,6 +210,22 @@ function _M.decode(text)
     t.ev_at, t.ev_n, t.ev_held = tonumber(ea) or 0, tonumber(en) or 0, tonumber(eh) or 0
     local qa, seq = (f[25] or ""):match("^(.-)=(.*)$")
     t.seq_at, t.seq = tonumber(qa) or 0, split(seq or "", ",")
+    for k, item in ipairs(split(f[26] or "", ";")) do
+        local key, began, a, b = item:match("^(.-)=(.-)=(.-)=(.*)$")
+        t.enc[k] = {key, tonumber(began), tonumber(a), tonumber(b)}
+    end
+    for k, item in ipairs(split(f[27] or "", ";")) do
+        local key, times = item:match("^(.-)=(.*)$")
+        t.race[k] = {key, list(times)}
+    end
+    for _, pair in ipairs(split(f[28] or "", ";")) do
+        local kind, when = pair:match("^(.-)=(.*)$")
+        t.framing[kind] = tonumber(when)
+    end
+    for k, item in ipairs(split(f[29] or "", ";")) do
+        local key, when, kind, sure = item:match("^(.-)=(.-)=(.-)=(.*)$")
+        t.ai[k] = {key, tonumber(when), kind, sure == "1"}
+    end
     return t
 end
 

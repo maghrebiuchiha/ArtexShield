@@ -5,6 +5,7 @@
 --   resty --shdict 'artex_shield 64m' --shdict 'artex_shield_blocks 8m' -I lib -I tests tests/cost.lua
 
 local t = require "check"
+local body_ = require "resty.artex_shield.body"
 local core = require "resty.artex_shield.core"
 local signatures = require "resty.artex_shield.signatures"
 
@@ -167,6 +168,35 @@ t.check("hostile header text is trimmed and split in linear time", function()
     for _, c in ipairs(cases) do
         local took = timed(c[2])
         t.truthy(took < BUDGET, string.format("%s: %.2f s", c[1], took))
+    end
+end)
+
+t.check("hostile bodies are read in linear time", function()
+    fresh()
+    local s = core.new({inspect_body = true, inspect_body_limit = 65536, encoding_probes = true, on_event = function() end})
+    local form, js, multi = "application/x-www-form-urlencoded", "application/json", "multipart/form-data; boundary=B"
+    local every = "x=1'+or+'1'%3d'1&y=<script>a()</script>&z=../../../etc&w=;cat+/x&v={{7*7}}&u=${jndi:a}"
+    local cases = {{form, "", "a&", ""}, {form, "", "%27&", ""}, {form, "", "a=1&", every}, {form, "m=", "' or ", ""},
+        {js, "", '{"a":', ""}, {js, "", "[", ""}, {js, "", '"a",', ""}, {js, '"', "\\u0027", ""}, {js, '"', "\\", ""},
+        {multi, "--B\nA: b", "\n c", "\n\n1"}, {multi, "", "\n--B\n\n", ""},
+        {multi, "", "\n--B\nContent-Disposition: form-data; name=a\n\n1", ""},
+        {js .. string.rep(";", 60000) .. "a=b", "", "{}", ""}, {js .. ';a="' .. string.rep("\\", 60000), "", "{}", ""},
+        {js, '"', "\\\\", ""}, {js, "", '"b","a",', ""}, {multi, "", "\ncontent-disposition ", ""},
+        {multi, "", "\nContent-Disposition:" .. string.rep(" ", 99), ""}, {js .. string.rep("; charset =", 5000), "", "{}", ""},
+        {js .. string.rep(" ", 60000) .. "x", "", "{}", ""}, {form .. "; charset=utf-16", "", "a&", ""}}
+    for _, atom in ipairs({'{"a":', "[", '"a",', '"id":', " ", '"\\', '"method":'}) do
+        local text = "{" .. string.rep(atom, math.floor(65535 / #atom))
+        t.truthy(timed(function() body_.rpc_call(text) end) < BUDGET, "rpc_call " .. atom)
+    end
+    for _, c in ipairs(cases) do
+        local kind, lead, atom, tail = c[1], c[2], c[3], c[4]
+        local body = lead .. string.rep(atom, math.floor((65536 - #lead - #tail) / #atom)) .. tail
+        local headers = {{"Content-Type", kind}}
+        for _, h in ipairs(BROWSER) do
+            headers[#headers + 1] = h
+        end
+        local took = timed(function() s:check("192.0.2.99", "POST", "/", "", headers, body) end)
+        t.truthy(took < 2 * BUDGET, string.format("%s %q: %.2f s", string.sub(kind, 1, 60), lead .. atom, took))
     end
 end)
 

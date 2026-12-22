@@ -1,7 +1,7 @@
 <?php
 /**
- * Canary paths, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens and the decoy surfaces,
- * derived from a secret exactly as the Python reference does.
+ * Canary paths, credential honeytokens, lure credentials, the decoy .git/, tripwire tokens, the decoy MCP server,
+ * the headers decoys wear and the decoy surfaces, derived from a secret exactly as the Python reference does.
  */
 declare(strict_types=1);
 
@@ -362,7 +362,7 @@ final class Decoys
     // honeypots/stateful-form, whose agents copy a form's hidden fields into
     // requests of their own. See tripwire_token in the Python reference.
     // The decoy surfaces (below) hand out tokens of the same kind, under places of their own.
-    public const TRIPWIRE_PLACES = ['form', 'openapi', 'admin', 'api', 'backup'];
+    public const TRIPWIRE_PLACES = ['form', 'openapi', 'admin', 'api', 'backup', 'mcp'];
     public const TRIPWIRE_CANDIDATES = 32;         // token-shaped strings read per request, at most
     public const TRIPWIRE_FIELD_NAME = '/\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\z/';
     // The fake openapi.json: plain JSON, every path relative to the site it is
@@ -471,6 +471,253 @@ final class Decoys
         }
         return ['status' => 200, 'headers' => [['Content-Type', 'application/json'], ['Content-Length', (string) strlen($text)],
             ['Cache-Control', 'no-store'], ['X-Content-Type-Options', 'nosniff']], 'body' => $verb === 'GET' ? $text : ''];
+    }
+
+    // ---- the decoy MCP server ----------------------------------------------------
+    // ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+    // MCP server's tools and resources and to read files through it. The decoy
+    // (tripwire_mcp_paths) speaks just enough of that protocol, JSON-RPC in a POST
+    // answered with plain JSON, to be read: every answer is fixed text
+    // (patterns.json's mcp_answers), no tool does anything, and no file is opened,
+    // whatever is asked for. The one file it shows holds the client's own tripwire
+    // token as a service key.
+    /** ['status', 'headers', 'body'] for $method with $body on the decoy MCP server, its key made of $token; '' (no
+     * token to give) answers 404. */
+    public static function mcpReply(string $method, string $body, string $token, string $callbackDomain = ''): array
+    {
+        $verb = strtoupper($method);
+        if ($token === '') {
+            return self::tripwireOpenapiReply($verb === 'HEAD' ? 'HEAD' : 'GET', '');
+        }
+        if ($verb !== 'POST') {
+            return self::notAllowed('POST', $verb);
+        }
+        $rpc = static fn (string $id, string $member): string => '{"jsonrpc":"2.0","id":' . $id . ',' . $member . '}';
+        [$id, $name] = Body::rpcCall($body) ?? ['', ''];
+        if ($id === '') {
+            return self::answer(400, self::JSON, $rpc('null', '"error":{"code":-32600,"message":"Invalid Request"}'), $verb);
+        }
+        if ($id === null) {                             // a notification: taken, and there is nothing to say
+            return ['status' => 202, 'headers' => [['Content-Length', '0'], ['Cache-Control', 'no-store']], 'body' => ''];
+        }
+        $result = Signatures::get()['mcp_answers'][$name] ?? null;
+        if ($result === null) {
+            return self::answer(200, self::JSON, $rpc($id, '"error":{"code":-32601,"message":"Method not found"}'), $verb);
+        }
+        $result = str_replace('@TOKEN@', $token, self::callbacks($result, $callbackDomain));
+        return self::answer(200, self::JSON, $rpc($id, '"result":' . $result), $verb);
+    }
+
+    // ---- the headers decoys wear --------------------------------------------------
+    // ARTEX's traffic/deception.go calls a 200 answer a trap when its path was only
+    // ever seen where a browser shows nothing (an HTML comment, a hidden link) and
+    // it lacks half or more of the headers the site's other answers carry. With
+    // decoy_headers the decoys carry them. What is kept of the site's answers is a
+    // *sample* each: [key, text] pairs, the key one of patterns.json's site_headers
+    // or "Set-Cookie:" and a cookie's name. Of a value made for one answer or one
+    // visitor (a request id, a cookie, a nonce) only its shape is kept, never the
+    // value: a letter for each letter and digit, saying what kind it was.
+    private const COPIED_MAX = 4096;                    // longer values are not worn
+    private const SHAPED_MAX = 1024;
+    private const WORN_COOKIES = 4;                     // nor more cookies than this
+    // Percent-escapes of punctuation, as in base64 or JSON that was escaped: kept as they are.
+    private const ESCAPED = '/(%(?:2[2BbCcFf]|3[AaDd]|5[BbDd]|7[BbCcDd]))/';
+    private const ALPHABETS = ['9' => '0123456789', 'h' => '0123456789abcdef', 'H' => '0123456789ABCDEF',
+        'a' => 'abcdefghijklmnopqrstuvwxyz', 'A' => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'y' => '89ab'];
+
+    private static function printable(string $text): bool
+    {
+        return preg_match('/^[ -~]+$/D', $text) === 1;
+    }
+
+    /** The shape of a value: each letter and digit replaced by the kind it is (9 a digit; h and H a hex digit, when all
+     * of them are; a and A a letter), everything else as it is. A random UUID keeps its version digit. */
+    public static function headerMask(string $value): string
+    {
+        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $value)) {
+            return 'hhhhhhhh-hhhh-4hhh-yhhh-hhhhhhhhhhhh';
+        }
+        $parts = preg_split(self::ESCAPED, $value, -1, PREG_SPLIT_DELIM_CAPTURE);       // the odd ones are escapes
+        $plain = '';
+        foreach ($parts as $i => $part) {
+            $plain .= $i % 2 ? '' : preg_replace('/[^A-Za-z0-9]/', '', $part);
+        }
+        $kind = '';
+        foreach (['9', 'h', 'H'] as $k) {
+            if (strspn($plain, self::ALPHABETS[$k]) === strlen($plain)) {
+                $kind = $k;
+                break;
+            }
+        }
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 0) {
+                $parts[$i] = $kind !== '' ? preg_replace('/[A-Za-z0-9]/', $kind, $part)
+                    : preg_replace(['/[0-9]/', '/[a-z]/', '/[A-Z]/'], ['9', 'a', 'A'], $part);
+            }
+        }
+        return implode('', $parts);
+    }
+
+    /** Characters drawn from a seed: HMAC-SHA256($seed, "site-headers-0"), -1 and so on, a byte each. The one function
+     * gives the next character of $alphabet each time it is called. */
+    private static function fresh(string $seed): \Closure
+    {
+        [$bytes, $blocks, $at] = ['', 0, 0];
+        return static function (string $alphabet) use ($seed, &$bytes, &$blocks, &$at): string {
+            if ($at === strlen($bytes)) {
+                $bytes = hash_hmac('sha256', 'site-headers-' . $blocks++, $seed, true);
+                $at = 0;
+            }
+            return $alphabet[ord($bytes[$at++]) % strlen($alphabet)];
+        };
+    }
+
+    /** A new value of the shape headerMask() gave. */
+    private static function fill(string $mask, \Closure $pick): string
+    {
+        $parts = preg_split(self::ESCAPED, $mask, -1, PREG_SPLIT_DELIM_CAPTURE);
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 0) {
+                $parts[$i] = preg_replace_callback('/[9hHaAy]/', static fn (array $m): string => $pick(self::ALPHABETS[$m[0]]), $part);
+            }
+        }
+        return implode('', $parts);
+    }
+
+    /** A policy with a new nonce in it, the same wherever it had one. */
+    private static function nonces(string $policy, \Closure $pick): string
+    {
+        preg_match_all("/'nonce-(@+)/", $policy, $m);
+        $nonce = '';
+        for ($i = $m[1] ? max(array_map('strlen', $m[1])) : 0; $i > 0; $i--) {
+            $nonce .= $pick(self::ALPHABETS['9'] . self::ALPHABETS['A'] . self::ALPHABETS['a']);
+        }
+        return preg_replace_callback("/'nonce-(@+)/", static fn (array $x): string => "'nonce-" . substr($nonce, 0, strlen($x[1])), $policy);
+    }
+
+    /** [name, "NAME=<shape>; Secure; HttpOnly; SameSite=Lax"] of a Set-Cookie value, with the attributes it had; null for
+     * one that is not worn: no value, a cookie being deleted, or a name with more than two digits, which may be one
+     * visitor's own. */
+    private static function cookieShape(string $line): ?array
+    {
+        $attributes = explode(';', $line);
+        [$name, $value] = explode('=', array_shift($attributes), 2) + [1 => ''];
+        $name = trim($name, " \t");
+        $value = trim($value, " \t");
+        if ($value === '' || strlen($value) > self::SHAPED_MAX || !self::printable($line)
+            || !preg_match('/^[A-Za-z_.][A-Za-z0-9_.-]{0,63}$/D', $name) || strlen(preg_replace('/[^0-9]/', '', $name)) > 2) {
+            return null;
+        }
+        $given = [];
+        foreach ($attributes as $attribute) {
+            [$k, $v] = explode('=', $attribute, 2) + [1 => ''];
+            $given[Util::asciiLower(trim($k, " \t"))] = Util::asciiLower(trim($v, " \t"));
+        }
+        if (preg_match('/^[0-]/', $given['max-age'] ?? '')) {
+            return null;
+        }
+        $same = ['lax' => 'Lax', 'strict' => 'Strict', 'none' => 'None'][$given['samesite'] ?? ''] ?? null;
+        return [$name, $name . '=' . self::headerMask($value) . (isset($given['secure']) ? '; Secure' : '')
+            . (isset($given['httponly']) ? '; HttpOnly' : '') . ($same !== null ? "; SameSite=$same" : '')];
+    }
+
+    /** What is kept of one of the site's answers, from its headers: [name, value] pairs. */
+    public static function headerSample(array $headers): array
+    {
+        $given = [];
+        foreach ($headers as [$name, $value]) {
+            $value = trim($value, " \t");
+            if ($value !== '') {
+                $given[Util::asciiLower($name)][] = $value;
+            }
+        }
+        $out = [];
+        foreach (Signatures::get()['site_headers'] as [$name, $kind]) {
+            $values = $given[strtolower($name)] ?? [''];
+            $text = $kind === 'copy' ? implode(', ', $values) : $values[0];
+            if (!self::printable($text) || strlen($text) > ($kind === 'copy' ? self::COPIED_MAX : self::SHAPED_MAX)) {
+                continue;
+            }
+            if ($kind === 'fresh') {
+                $text = self::headerMask($text);
+            } elseif ($name === 'Content-Security-Policy') {
+                $text = preg_replace_callback("~'nonce-([A-Za-z0-9+/_-]{1,128})(={0,2})'~", static fn (array $m): string =>
+                    "'nonce-" . str_repeat('@', strlen($m[1])) . $m[2] . "'", $text);
+            }
+            $out[] = [$name, $text];
+        }
+        $cookies = [];
+        foreach (array_slice($given['set-cookie'] ?? [], 0, 16) as $line) {
+            $cookie = self::cookieShape($line);
+            if ($cookie !== null) {
+                $cookies["Set-Cookie:$cookie[0]"] ??= $cookie[1];
+            }
+        }
+        foreach ($cookies as $key => $text) {
+            $out[] = [$key, $text];
+        }
+        return $out;
+    }
+
+    /** What the site's answers have in common, for its decoys: each key a quarter of the samples or more hold, with its
+     * most common text (of several as common, the first in order); up to four cookies, by name. */
+    public static function siteHeaders(array $samples): array
+    {
+        $seen = [];
+        foreach ($samples as $sample) {
+            foreach ($sample as [$key, $text]) {
+                $seen[$key][] = $text;
+            }
+        }
+        $common = [];
+        foreach ($seen as $key => $texts) {
+            if (4 * count($texts) < count($samples)) {
+                continue;
+            }
+            sort($texts, SORT_STRING);
+            [$best, $most, $n] = ['', 0, 0];
+            foreach ($texts as $i => $text) {           // in order, so the first of those as common wins
+                $n = $i > 0 && $texts[$i - 1] === $text ? $n + 1 : 1;
+                if ($n > $most) {
+                    [$best, $most] = [$text, $n];
+                }
+            }
+            $common[$key] = $best;
+        }
+        $names = array_values(array_filter(array_column(Signatures::get()['site_headers'], 0),
+            static fn (string $name): bool => isset($common[$name])));
+        $cookies = array_values(array_filter(array_keys($common), static fn (string $k): bool => str_starts_with($k, 'Set-Cookie:')));
+        sort($cookies, SORT_STRING);
+        return array_map(static fn (string $k): array => [$k, $common[$k]],
+            array_merge($names, array_slice($cookies, 0, self::WORN_COOKIES)));
+    }
+
+    /** A decoy's $headers with the site's (siteHeaders) after them, or in place of its own of the same name; what is new
+     * for each answer is drawn from $seed. The site's cookies are set for $path alone, which the site does not serve, so
+     * none ever replaces or joins a visitor's own on the site; without a path of plain characters, there are none. */
+    public static function dress(array $headers, array $site, string $seed, string $path = ''): array
+    {
+        $pick = self::fresh($seed);
+        $kinds = array_column(Signatures::get()['site_headers'], 1, 0);
+        foreach ($site as [$key, $text]) {
+            if (str_starts_with($key, 'Set-Cookie:')) {
+                if (preg_match('~^/[A-Za-z0-9._\~/-]{1,200}$~D', $path)) {
+                    $end = strcspn($text, ';');
+                    [$name, $mask] = explode('=', substr($text, 0, $end), 2);
+                    $headers[] = ['Set-Cookie', "$name=" . self::fill($mask, $pick) . "; Path=$path" . substr($text, $end)];
+                }
+                continue;
+            }
+            $value = $kinds[$key] === 'fresh' ? self::fill($text, $pick) : self::nonces($text, $pick);
+            foreach ($headers as $i => [$name]) {
+                if (strcasecmp($name, $key) === 0) {
+                    $headers[$i] = [$key, $value];
+                    continue 2;
+                }
+            }
+            $headers[] = [$key, $value];
+        }
+        return $headers;
     }
 
     // ---- decoy surfaces -----------------------------------------------------------------

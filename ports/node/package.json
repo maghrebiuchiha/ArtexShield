@@ -1,6 +1,6 @@
 {
   "name": "artex-shield",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Detection and blocking for ARTEX-style automated penetration-testing traffic: Express / Connect middleware and a wrapper for plain http servers. No dependencies.",
   "main": "lib/index.js",
   "files": [

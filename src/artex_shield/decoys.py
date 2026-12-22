@@ -2,9 +2,11 @@
 harvester, a crawler or someone reading your source looks; archive paths,
 planted only in a web archive; an inert decoy
 .git/ for repository dumpers; tripwire tokens, one per client, in a hidden
-form field and a fake openapi.json; decoy surfaces, a fake console, API and
-backup listing for clients the shield is stopping; and callback names in
-their configs, hosts under a domain you own that a client may later reach."""
+form field, a fake openapi.json and a fake MCP server; decoy surfaces, a fake
+console, API and backup listing for clients the shield is stopping; and
+callback names in their configs, hosts under a domain you own that a client
+may later reach; and the headers of the site's own pages, for its decoys to
+wear."""
 from __future__ import annotations
 
 import hashlib
@@ -19,8 +21,11 @@ import struct
 import time
 import zlib
 from dataclasses import dataclass
-from typing import Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
+
+from .body import rpc_call
+from .signatures import MCP_ANSWERS, SITE_HEADERS
 
 
 def make_canaries(secret: str, count: int = 3) -> List[str]:
@@ -486,7 +491,7 @@ def _callbacks(template: str, domain: str) -> str:
 # tracked: an IPv4 address or an IPv6 /64) and when, sealed with your secret,
 # so it can be neither read nor forged. The decoy surfaces (below) hand out
 # tokens of the same kind, under places of their own.
-TRIPWIRE_PLACES = ("form", "openapi", "admin", "api", "backup")
+TRIPWIRE_PLACES = ("form", "openapi", "admin", "api", "backup", "mcp")
 TRIPWIRE_CANDIDATES = 32             # token-shaped strings (signatures.TRIPWIRE_TOKEN) read per request, at most
 TRIPWIRE_FIELD_NAME = re.compile(r"\A[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}\Z")
 # The fake openapi.json: plain JSON, every path relative to the site it is
@@ -596,6 +601,208 @@ def tripwire_openapi_reply(method: str, body: str) -> Tuple[int, List[Tuple[str,
     data = body.encode()
     return 200, [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
                  ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")], data if verb == "GET" else b""
+
+
+# ---- the decoy MCP endpoint --------------------------------------------------------
+# ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+# MCP server's tools and resources and to read files through it. The decoy
+# (Config.tripwire_mcp_paths) speaks just enough of that protocol, JSON-RPC in
+# a POST answered with plain JSON, to be read: every answer is fixed text
+# (signatures.MCP_ANSWERS), no tool does anything, and no file is opened,
+# whatever is asked for. The one file it shows holds the client's own tripwire
+# token as a service key.
+def mcp_reply(method: str, body: bytes, token: str,
+              callback_domain: str = "") -> Tuple[int, List[Tuple[str, str]], bytes]:
+    """(status, headers, body) for `method` with `body` on the decoy MCP
+    endpoint, its key made of `token`; "" (no token to give) answers 404."""
+    verb = method.upper()
+    if not token:
+        return tripwire_openapi_reply("HEAD" if verb == "HEAD" else "GET", "")
+    if verb != "POST":
+        return _not_allowed("POST", verb)
+    call = rpc_call(body)
+    if call is None or call[0] == "":
+        return _answer(400, _JSON, _rpc("null", '"error":{"code":-32600,"message":"Invalid Request"}'), verb)
+    ident, name = call
+    if ident is None:                               # a notification: taken, and there is nothing to say
+        return 202, [("Content-Length", "0"), ("Cache-Control", "no-store")], b""
+    result = MCP_ANSWERS.get(name)
+    if result is None:
+        return _answer(200, _JSON, _rpc(ident, '"error":{"code":-32601,"message":"Method not found"}'), verb)
+    result = _callbacks(result, callback_domain).replace("@TOKEN@", token)
+    return _answer(200, _JSON, _rpc(ident, '"result":' + result), verb)
+
+
+def _rpc(ident: str, member: str) -> str:
+    return '{"jsonrpc":"2.0","id":%s,%s}' % (ident, member)
+
+
+# ---- the headers decoys wear ---------------------------------------------------------
+# ARTEX's traffic/deception.go calls a 200 answer a trap when its path was only
+# ever seen where a browser shows nothing (an HTML comment, a hidden link) and
+# it lacks half or more of the headers the site's other answers carry. With
+# Config.decoy_headers the decoys carry them. What is kept of the site's
+# answers is a *sample* each: [key, text] pairs, the key one of SITE_HEADERS or
+# "Set-Cookie:" and a cookie's name. Of a value made for one answer or one
+# visitor (a request id, a cookie, a nonce) only its shape is kept, never the
+# value: a letter for each letter and digit, saying what kind it was.
+_PRINTABLE = re.compile(r"[ -~]+")
+_COPIED_MAX, _SHAPED_MAX = 4096, 1024        # longer values are not worn
+_WORN_COOKIES = 4                            # nor more cookies than this
+_UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+# Percent-escapes of punctuation (" + , / : = [ ] { | }), as in base64 or JSON that was escaped: kept as they are.
+_ESCAPED = re.compile(r"%(?:2[2BbCcFf]|3[AaDd]|5[BbDd]|7[BbCcDd])")
+_NONCE = re.compile(r"'nonce-([A-Za-z0-9+/_-]{1,128})(={0,2})'")
+_COOKIE_NAME = re.compile(r"[A-Za-z_.][A-Za-z0-9_.-]{0,63}")
+_COOKIE_PATH = re.compile(r"/[A-Za-z0-9._~/-]{1,200}")
+_DIGITS, _HEX, _HEX_UP = "0123456789", "0123456789abcdef", "0123456789ABCDEF"
+_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+_ALPHABETS = {"9": _DIGITS, "h": _HEX, "H": _HEX_UP, "a": _LETTERS, "A": _LETTERS.upper(), "y": "89ab"}
+_BASE62_ALL = _DIGITS + _LETTERS.upper() + _LETTERS
+
+
+def header_mask(value: str) -> str:
+    """The shape of a value: each letter and digit replaced by the kind it is
+    (9 a digit; h and H a hex digit, when all of them are; a and A a letter),
+    everything else as it is. A random UUID keeps its version digit."""
+    if _UUID4.fullmatch(value):
+        return "hhhhhhhh-hhhh-4hhh-yhhh-hhhhhhhhhhhh"
+    plain = [c for c in _ESCAPED.sub("", value) if c.isalnum()]
+    kind = next((k for k in "9hH" if all(c in _ALPHABETS[k] for c in plain)), "")
+    out, i = [], 0
+    while i < len(value):
+        kept = _ESCAPED.match(value, i)
+        if kept:
+            out.append(kept.group())
+            i = kept.end()
+            continue
+        c = value[i]
+        out.append(c if not c.isalnum() else kind or ("9" if c in _DIGITS else "a" if c in _LETTERS else "A"))
+        i += 1
+    return "".join(out)
+
+
+class _Fresh:
+    """Characters drawn from a seed: HMAC-SHA256(seed, "site-headers-0"), -1
+    and so on, a byte each."""
+
+    def __init__(self, seed: bytes):
+        self._seed, self._block, self._bytes = seed, 0, iter(b"")
+
+    def pick(self, alphabet: str) -> str:
+        b = next(self._bytes, None)
+        if b is None:
+            self._bytes = iter(hmac.new(self._seed, b"site-headers-%d" % self._block, hashlib.sha256).digest())
+            self._block += 1
+            b = next(self._bytes)
+        return alphabet[b % len(alphabet)]
+
+    def fill(self, mask: str) -> str:
+        """A new value of the shape header_mask() gave."""
+        out, i = [], 0
+        while i < len(mask):
+            kept = _ESCAPED.match(mask, i)
+            alphabet = None if kept else _ALPHABETS.get(mask[i])
+            out.append(kept.group() if kept else self.pick(alphabet) if alphabet else mask[i])
+            i = kept.end() if kept else i + 1
+        return "".join(out)
+
+    def nonces(self, policy: str) -> str:
+        """A policy with a new nonce in it, the same wherever it had one."""
+        spans = re.findall(r"'nonce-(@+)", policy)
+        nonce = "".join(self.pick(_BASE62_ALL) for _ in range(max(map(len, spans), default=0)))
+        return re.sub(r"'nonce-(@+)", lambda m: "'nonce-" + nonce[:len(m.group(1))], policy)
+
+
+def _cookie_shape(line: str) -> Optional[Tuple[str, str]]:
+    """(name, "NAME=<shape>; Secure; HttpOnly; SameSite=Lax") of a Set-Cookie
+    value, with the attributes it had; None for one that is not worn: no value,
+    a cookie being deleted, or a name with more than two digits, which may be
+    one visitor's own."""
+    pair, *attributes = line.split(";")
+    name, _, value = pair.partition("=")
+    name, value = name.strip(" \t"), value.strip(" \t")
+    if (not value or len(value) > _SHAPED_MAX or not _PRINTABLE.fullmatch(line) or not _COOKIE_NAME.fullmatch(name)
+            or sum(c in _DIGITS for c in name) > 2):
+        return None
+    given = {}
+    for attribute in attributes:
+        k, _, v = attribute.partition("=")
+        given[k.strip(" \t").lower()] = v.strip(" \t").lower()
+    if given.get("max-age", "1")[:1] in ("0", "-"):
+        return None
+    text = f"{name}={header_mask(value)}"
+    text += "; Secure" if "secure" in given else ""
+    text += "; HttpOnly" if "httponly" in given else ""
+    if given.get("samesite") in ("lax", "strict", "none"):
+        text += "; SameSite=" + given["samesite"].capitalize()
+    return name, text
+
+
+def header_sample(headers: Iterable[Tuple[str, str]]) -> List[List[str]]:
+    """What is kept of one of the site's answers, from its headers."""
+    given: Dict[str, List[str]] = {}
+    for name, value in headers:
+        value = value.strip(" \t")
+        if value:
+            given.setdefault(name.lower(), []).append(value)
+    out = []
+    for name, kind in SITE_HEADERS:
+        values = given.get(name.lower())
+        text = "" if not values else ", ".join(values) if kind == "copy" else values[0]
+        if not _PRINTABLE.fullmatch(text) or len(text) > (_COPIED_MAX if kind == "copy" else _SHAPED_MAX):
+            continue
+        if kind == "fresh":
+            text = header_mask(text)
+        elif name == "Content-Security-Policy":
+            text = _NONCE.sub(lambda m: "'nonce-" + "@" * len(m.group(1)) + m.group(2) + "'", text)
+        out.append([name, text])
+    cookies: Dict[str, str] = {}
+    for line in given.get("set-cookie", [])[:16]:
+        cookie = _cookie_shape(line)
+        if cookie:
+            cookies.setdefault(*cookie)
+    return out + [["Set-Cookie:" + name, text] for name, text in cookies.items()]
+
+
+def site_headers(samples: Sequence[Sequence[Sequence[str]]]) -> List[List[str]]:
+    """What the site's answers have in common, for its decoys: each key a
+    quarter of the samples or more hold, with its most common text (of several
+    as common, the first in order); up to four cookies, by name."""
+    seen: Dict[str, Dict[str, int]] = {}
+    for sample in samples:
+        for key, text in sample:
+            texts = seen.setdefault(key, {})
+            texts[text] = texts.get(text, 0) + 1
+    common = {key: min(texts, key=lambda t: (-texts[t], t)) for key, texts in seen.items()
+              if 4 * sum(texts.values()) >= len(samples)}
+    cookies = sorted(key for key in common if key.startswith("Set-Cookie:"))[:_WORN_COOKIES]
+    return [[key, common[key]] for key in [name for name, _ in SITE_HEADERS if name in common] + cookies]
+
+
+def dress(headers: Sequence[Tuple[str, str]], site: Sequence[Sequence[str]], seed: bytes,
+          path: str = "") -> List[Tuple[str, str]]:
+    """A decoy's `headers` with the site's (site_headers) after them, or in
+    place of its own of the same name; what is new for each answer is drawn
+    from `seed`. The site's cookies are set for `path` alone, which the site
+    does not serve, so none ever replaces or joins a visitor's own on the
+    site; without a path of plain characters, there are none."""
+    out, fresh = list(headers), _Fresh(seed)
+    kinds = dict(SITE_HEADERS)
+    for key, text in site:
+        if key.startswith("Set-Cookie:"):
+            if _COOKIE_PATH.fullmatch(path):
+                pair, _, flags = text.partition(";")
+                name, _, mask = pair.partition("=")
+                out.append(("Set-Cookie", f"{name}={fresh.fill(mask)}; Path={path}" + (";" + flags if flags else "")))
+            continue
+        value = fresh.fill(text) if kinds[key] == "fresh" else fresh.nonces(text)
+        at = next((i for i, (name, _) in enumerate(out) if name.lower() == key.lower()), None)
+        if at is None:
+            out.append((key, value))
+        else:
+            out[at] = key, value
+    return out
 
 
 # ---- decoy surfaces --------------------------------------------------------------

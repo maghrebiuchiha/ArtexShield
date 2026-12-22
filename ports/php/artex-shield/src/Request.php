@@ -69,16 +69,36 @@ final class Request
     }
 
     /**
-     * The first $limit bytes of the body, for the honeytoken check. PHP keeps
+     * The first $limit bytes of the body, for the shield. PHP keeps
      * php://input readable afterwards, so WordPress still gets the whole body.
      * A multipart form is not in php://input (PHP has parsed it into $_POST),
-     * so its fields are given instead, form-encoded.
+     * so its fields are written out again with the boundary it came with.
      */
     public function body(int $limit, array $post): string
     {
         $body = (string) @file_get_contents('php://input', false, null, 0, $limit);
         if ($body === '' && $post) {
-            $body = substr(http_build_query($post), 0, $limit);
+            $boundary = Body::headerParams($this->headers['content-type'] ?? '')[1]['boundary'] ?? '';
+            $write = static function (array $fields, string $under) use (&$write, &$body, $boundary, $limit): void {
+                foreach ($fields as $name => $value) {
+                    if (strlen($body) >= $limit) {
+                        return;
+                    }
+                    $name = $under === '' ? (string) $name : "{$under}[$name]";
+                    if (is_array($value)) {
+                        $write($value, $name);
+                        continue;
+                    }
+                    $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"" . addcslashes($name, '"\\')
+                        . "\"\r\n\r\n$value\r\n";
+                }
+            };
+            $write($post, '');
+            if ($_FILES && !isset($this->headers['content-length'])) {
+                // Uploads are not here, and nothing else says so: end the form, and let no two be taken for copies.
+                $body .= "--$boundary--\r\n" . bin2hex(random_bytes(8));
+            }
+            $body = substr($body, 0, $limit);
         }
         return $body;
     }

@@ -70,6 +70,7 @@ t.check("tripwire_secret: off unless set; on, the field and the fake openapi.jso
     t.same({false, "", 404}, {s:reads_body(), s:tripwire_field("203.0.113.70"), s:decoy_reply("GET", "/openapi.json").status})
     t.truthy(not edge.decoys():find("X-Artex-Tripwire-Field", 1, true), "nothing about the tripwire")
     s = edge.configure({tripwire_secret = "tripwire-secret-0123", tripwire_openapi_paths = {"/openapi.json"},
+        tripwire_mcp_paths = {"/mcp"},
         honeytoken_body_limit = 4096, on_event = function() end})
     t.truthy(s:reads_body(), "the body is read for tripwire tokens")
     local token = s:tripwire_field("203.0.113.70"):match('value="(%x+)"')
@@ -77,13 +78,37 @@ t.check("tripwire_secret: off unless set; on, the field and the fake openapi.jso
         decoys.read_tripwire("tripwire-secret-0123", token).client})
     local r = s:decoy_reply("GET", "/openapi.json", "203.0.113.70")
     t.same({200, "application/json"}, {r.status, r.headers[1][2]})
+    r = s:decoy_reply("POST", "/mcp", "203.0.113.70", "", {}, '{"id":1,"method":"resources/read"}')
+    t.same({200, "application/json"}, {r.status, r.headers[1][2]})
+    t.same("mcp", decoys.read_tripwire("tripwire-secret-0123", r.body:match("svc_(%x+)")).place)
     local text = edge.decoys()
+    t.truthy(text:find("The decoy MCP server is answered by access() at /mcp: nothing to plant.", 1, true), text)
+    t.truthy(text:find('\nvar __apiDocs = "/openapi.json";\n', 1, true)
+        and text:find('\nvar __mcpEndpoint = "/mcp";', 1, true), text)
     t.truthy(text:find("in X-Artex-Tripwire-Field; one a client sends itself is", 1, true), text)
     t.truthy(text:find("The fake openapi.json is answered by access() at /openapi.json: nothing to plant.", 1, true), text)
     for _, bad in ipairs({{tripwire_secret = "short"}, {tripwire_openapi_paths = {"/openapi.json"}},
+                          {tripwire_mcp_paths = {"/mcp"}}, {ai_recon_threshold = 2}, {ai_recon_threshold = 17},
                           {tripwire_secret = "tripwire-secret-0123", tripwire_openapi_paths = "/openapi.json"}}) do
         t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))
     end
+    edge.configure({on_event = function() end})
+end)
+
+t.check("decoy_headers: off unless set; on, learned once an hour, and what is drawn is never the site's", function()
+    fresh()
+    local s = edge.configure({on_event = function() end})
+    t.same(false, s:wants_headers("203.0.113.70", "/", 200))
+    s = edge.configure({decoy_headers = true, on_event = function() end})
+    local own = {{"X-Request-Id", "0123456789abcdef"}, {"Set-Cookie", "sid=0123456789abcdef; Path=/"}}
+    for _ = 1, 16 do
+        t.truthy(s:wants_headers("203.0.113.70", "/", 200))
+        s:observe_headers("203.0.113.70", "/", 200, own)
+    end
+    t.same(false, s:wants_headers("203.0.113.70", "/", 200), "settled")
+    local a, b = s:dress({}, "/x"), s:dress({}, "/x")
+    t.truthy(a[1][2] ~= b[1][2] and a[1][2]:find("^%x+$") and #a[1][2] == 16, t.show(a))
+    t.truthy(not t.show(ngx.shared.artex_shield:get("dh")):find("0123", 1, true), "only shapes are kept")
     edge.configure({on_event = function() end})
 end)
 
@@ -127,7 +152,7 @@ t.check("callback_domain: off unless set; set, the decoy configs name hosts, and
     t.truthy(token and #token == 44, body)
     local w = decoys.read_tripwire(wire, token)
     t.same({"backup", "203.0.113.91"}, {w and w.place, w and w.client})
-    t.truthy(edge.decoys():find("name hosts <token>.cb.example.net,", 1, true), edge.decoys())
+    t.truthy(edge.decoys():find("hosts <token>.cb.example.net, each", 1, true), edge.decoys())
     for _, bad in ipairs({{callback_domain = "cb.example.net"},
                           {tripwire_secret = wire, callback_domain = "https://cb.example.net/"}}) do
         t.truthy(not pcall(edge.configure, bad), "accepted " .. t.show(bad))

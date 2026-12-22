@@ -264,13 +264,26 @@ function _M.get()
     end
     c.amz_header_prefix = p.amz_header_prefix       -- header names, and AWS's own that never count
     c.amz_header_skip = p.amz_header_skip
-    for _, name in ipairs({"odd_methods", "soft_methods"}) do
+    c.body_charsets = p.body_charsets               -- what a client may call each -> the charset
+    c.ebcdic = {}                                   -- code page -> {byte -> character}, for gsub
+    for name, chars in pairs(p.ebcdic) do
+        local map, b = {}, 0
+        for ch in chars:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            map[string.char(b)] = ch
+            b = b + 1
+        end
+        c.ebcdic[name] = map
+    end
+    for _, name in ipairs({"odd_methods", "soft_methods", "race_methods", "relay_headers", "framing_kinds"}) do
         c[name] = {}
         for _, m in ipairs(p[name]) do
             c[name][m] = true
         end
     end
     c.matrix_methods = p.matrix_methods
+    c.ai_paths = p.ai_paths              -- {how it ends, its kind, whether a sure sign}
+    c.site_headers = p.site_headers      -- {name, "copy" or "fresh"}, for decoy_headers
+    c.mcp_answers = p.mcp_answers        -- JSON-RPC method -> the text of "result"
     c.opening_probe_paths = {}           -- path -> its bit
     for k, path in ipairs(p.opening_probe_paths) do
         c.opening_probe_paths[path] = bit.lshift(1, k - 1)

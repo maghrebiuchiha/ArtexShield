@@ -18,6 +18,25 @@
 --   ARTEX_SHIELD_ARCHIVE_PATHS      paths a web archive captured and the site no longer has or links to,
 --                                   separated by commas or spaces (artex-shield archive-tripwire makes one
 --                                   and says how): a request for one is a hard signal. Unset: off
+--   ARTEX_SHIELD_INSPECT_BODY       1 to look for attack payloads in form, multipart and JSON bodies: hard
+--   ARTEX_SHIELD_INSPECT_BODY_LIMIT how many bytes of the start of a body (16384)
+--   ARTEX_SHIELD_BODY_EXEMPT_PATHS  where people write code or HTML on purpose, paths separated by commas or
+--                                   spaces
+--   ARTEX_SHIELD_BODY_EXEMPT_FIELDS and fields: the whole name, or any part between dots and brackets
+--   ARTEX_SHIELD_ENCODING_PROBES    1 to make a form declared as IBM037, IBM500 or UTF-16, or one request sent in
+--                                   three encodings by one client within ten minutes, a hard signal
+--   ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES  where the site really takes such forms, paths separated by commas or
+--                                   spaces: neither counts there
+--   ARTEX_SHIELD_RACE_THRESHOLD     how many copies of one POST, PUT, PATCH or DELETE from one client within a fifth
+--                                   of a second count as a race, from 8 to 32 (10): hard. Unset: off
+--   ARTEX_SHIELD_RACE_IGNORE_PREFIXES  where many identical requests at once are normal, paths separated by commas
+--                                   or spaces
+--   ARTEX_SHIELD_FRAMING_PROBES     1 to score a client whose requests nginx refuses for ambiguous framing (both a
+--                                   Content-Length and a Transfer-Encoding, say) in more than one way within ten
+--                                   minutes: hard. One way, however often: soft
+--   ARTEX_SHIELD_AI_RECON_THRESHOLD how many different chat, RAG and MCP paths the site does not have, of two kinds or
+--                                   more, asked for by one client within ten minutes are a sweep, from 3 to 16 (5):
+--                                   hard. Unset: off
 --   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
 --                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
 --                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
@@ -30,13 +49,19 @@
 --                                   gets carries the client's own hidden field in X-Artex-Tripwire-Field
 --   ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS  where the edge answers with the fake openapi.json, paths separated by
 --                                   commas or spaces (/openapi.json); needs ARTEX_SHIELD_TRIPWIRE_SECRET
+--   ARTEX_SHIELD_TRIPWIRE_MCP_PATHS where the edge answers as a small fake MCP server, fixed JSON with a key of the
+--                                   client's own in the one file it shows, paths separated by commas or spaces
+--                                   (/mcp); needs ARTEX_SHIELD_TRIPWIRE_SECRET
 --   ARTEX_SHIELD_DECOY_SURFACES     decoy surfaces, separated by commas or spaces (admin, api, backup): in
 --                                   enforce mode, a client the edge is stopping that asks for /admin,
 --                                   /api/internal or /backup gets a fake console, API or backup listing instead
 --                                   of the 403; needs ARTEX_SHIELD_TRIPWIRE_SECRET
+--   ARTEX_SHIELD_DECOY_HEADERS      1 to send every decoy with the headers the site behind nginx sends with its pages
+--                                   (X-Powered-By, a request id, a content policy, cookies), so none stands out.
+--                                   Ids, nonces and cookies are made up, never a visitor's
 --   ARTEX_SHIELD_CALLBACK_DOMAIN    a domain of yours where nothing real lives (cb.example.com): the fake
---                                   openapi.json and the decoy configs then name hosts under it, one per
---                                   client; needs ARTEX_SHIELD_TRIPWIRE_SECRET. See "Callback names" in the
+--                                   openapi.json, the fake MCP server's file and the decoy configs then name
+--                                   hosts under it, one per client; needs ARTEX_SHIELD_TRIPWIRE_SECRET. See "Callback names" in the
 --                                   main README for the receiver and the DNS log
 --   ARTEX_SHIELD_CAMPAIGN_WINDOW    seconds (86400 is reasonable): a tripwire token given to one client that
 --                                   comes back from another address within it links the two into one
@@ -84,18 +109,42 @@ function _M.from_env()
         artifact_probes = on("ARTEX_SHIELD_ARTIFACT_PROBES"),
         artifact_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ARTIFACT_IGNORE_PREFIXES")),
         archive_paths = list(os.getenv("ARTEX_SHIELD_ARCHIVE_PATHS")),
+        inspect_body = on("ARTEX_SHIELD_INSPECT_BODY"),
+        body_exempt_paths = list(os.getenv("ARTEX_SHIELD_BODY_EXEMPT_PATHS")),
+        body_exempt_fields = list(os.getenv("ARTEX_SHIELD_BODY_EXEMPT_FIELDS")),
+        encoding_probes = on("ARTEX_SHIELD_ENCODING_PROBES"),
+        encoding_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES")),
+        race_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_RACE_IGNORE_PREFIXES")),
+        framing_probes = on("ARTEX_SHIELD_FRAMING_PROBES"),
         cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
         cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),
         tripwire_secret = set("ARTEX_SHIELD_TRIPWIRE_SECRET"),
         tripwire_openapi_paths = list(os.getenv("ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS")),
+        tripwire_mcp_paths = list(os.getenv("ARTEX_SHIELD_TRIPWIRE_MCP_PATHS")),
         decoy_surfaces = list(os.getenv("ARTEX_SHIELD_DECOY_SURFACES")),
+        decoy_headers = on("ARTEX_SHIELD_DECOY_HEADERS"),
         callback_domain = set("ARTEX_SHIELD_CALLBACK_DOMAIN"),
         admin_token = set("ARTEX_SHIELD_ADMIN_TOKEN"),
     }
     local window = set("ARTEX_SHIELD_GIT_DUMPER_WINDOW")
     if window then
         settings.git_dumper_window = tonumber(window) or error("ARTEX_SHIELD_GIT_DUMPER_WINDOW: seconds, not " .. window, 0)
+    end
+    local races = set("ARTEX_SHIELD_RACE_THRESHOLD")
+    if races then
+        settings.race_threshold = tonumber(races)
+            or error("ARTEX_SHIELD_RACE_THRESHOLD: a number of copies, not " .. races, 0)
+    end
+    local ai = set("ARTEX_SHIELD_AI_RECON_THRESHOLD")
+    if ai then
+        settings.ai_recon_threshold = tonumber(ai)
+            or error("ARTEX_SHIELD_AI_RECON_THRESHOLD: a number of paths, not " .. ai, 0)
+    end
+    local body_limit = set("ARTEX_SHIELD_INSPECT_BODY_LIMIT")
+    if body_limit then
+        settings.inspect_body_limit = tonumber(body_limit)
+            or error("ARTEX_SHIELD_INSPECT_BODY_LIMIT: bytes, not " .. body_limit, 0)
     end
     local campaigns = set("ARTEX_SHIELD_CAMPAIGN_WINDOW")
     if campaigns then

@@ -64,8 +64,9 @@ final class Admin
         } else {
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
-        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'cloud', 'tripwire', 'decoy_surfaces',
-                     'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
+        $out['body_exempt_fields'] = self::lines($in['body_exempt_fields'] ?? '');
+        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'inspect_body', 'encodings', 'races',
+                     'ai_recon', 'cloud', 'tripwire', 'decoy_surfaces', 'decoy_headers', 'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
         foreach (['trusted_proxies' => 'Trusted proxies', 'allow_cidrs' => 'Allowlist'] as $name => $label) {
@@ -78,8 +79,12 @@ final class Admin
             }
         }
         foreach (['exempt_paths' => 'Exempt paths', 'artifact_ignore_prefixes' => 'Paths that serve such files',
+                     'body_exempt_paths' => 'Paths whose bodies are not inspected',
+                     'encoding_ignore_prefixes' => 'Paths that take forms in other charsets',
+                     'race_ignore_prefixes' => 'Paths where many identical requests are normal',
                      'cloud_ignore_prefixes' => 'Paths that take AWS requests',
-                     'tripwire_openapi_paths' => 'Fake openapi.json'] as $field => $label) {
+                     'tripwire_openapi_paths' => 'Fake openapi.json',
+                     'tripwire_mcp_paths' => 'Fake MCP server'] as $field => $label) {
             try {
                 $out[$field] = Util::prefixes(self::lines($in[$field] ?? ''), $label);
             } catch (\InvalidArgumentException $e) {
@@ -179,12 +184,22 @@ final class Admin
             . esc_html__('Decoy .git/: answer /.git/ with a fake repository of plain text files holding lure credentials (git-config, git-repo, git-history), even to a blocked client. Your web server must pass /.git/ to WordPress', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[artifacts]" value="1"' . $checked((bool) $s['artifacts']) . '> '
             . esc_html__('Serialized and bytecode artifacts: a "not found" for a pickle, a joblib bundle or a compiled Python module (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc), or for a listing of /backup/, /debug/ or /static/models/, is a hard signal', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[inspect_body]" value="1"' . $checked((bool) $s['inspect_body']) . '> '
+            . esc_html__('Request bodies: an attack payload in a form or JSON field is a hard signal, also in another charset, as JSON escapes or in a repeated field. The contents of uploads are not read. The log names the field (body:field=<name>): if it is one where people write HTML or code, add it to the exempt fields below', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[encodings]" value="1"' . $checked((bool) $s['encodings']) . '> '
+            . esc_html__('Encoding disguises: a form declared as IBM037, IBM500 or UTF-16, which no browser sends, or the same request from one address in three different encodings within ten minutes, is a hard signal', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[races]" value="1"' . $checked((bool) $s['races']) . '> '
+            . esc_html__('Race bursts: one and the same POST, PUT, PATCH or DELETE from one address ten times within a fifth of a second is a hard signal, or a soft one when a page of your site sent it. One burst stops no one by itself. This sees a race, it does not prevent one: the plugin that handles the coupon, stock or balance has to', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[ai_recon]" value="1"' . $checked((bool) $s['ai_recon']) . '> '
+            . esc_html__('AI endpoints: five different chat, RAG and MCP paths your site does not have, of two kinds or more, asked for by one address within ten minutes are a hard signal: an agent looking for AI features to attack', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[cloud]" value="1"' . $checked((bool) $s['cloud']) . '> '
             . esc_html__('Cloud credentials: a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header, or addressed to an S3 endpoint (Host s3.<domain> or <bucket>.s3.<domain>) is a hard signal. The headers CloudFront, SNS and Firehose send never count, nor does your site\'s own address. Leave it off if AWS signs requests to your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
             . esc_html__('Hidden-field tripwire: put a hidden field of each visitor\'s own in the login, registration and lost-password forms. Browsers never send it; whoever sends it back is blocked', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[decoy_surfaces]" value="1"' . $checked((bool) $s['decoy_surfaces']) . '> '
             . esc_html__('Decoy surfaces: in enforce mode, a client the shield is stopping that asks for /admin, /api/internal or /backup gets a fake staff console, internal API or backup listing instead of the 403: plain pages and data, seeded with fake credentials of its own. Using one blocks whoever does, and what it does in the fake console is logged. Visitors who are not stopped always get your site', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[decoy_headers]" value="1"' . $checked((bool) $s['decoy_headers']) . '> '
+            . esc_html__('Decoys that look like your site: the fake files, API and server above are sent with the same headers as your own pages, so they do not stand out. Request ids, nonces and cookies in them are made up, never a visitor\'s, and the cookies stay on the decoy\'s own address', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[campaigns]" value="1"' . $checked((bool) $s['campaigns']) . '> '
             . esc_html__('Campaigns: with the tripwire or the decoy surfaces on, a token given to one address and sent back from another within a day links the two, and every address linked is blocked, as long as the one that sent it. The log names the campaign (campaign:c-<address>); artex-shield timeline shows each address\'s history', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[sequences]" value="1"' . $checked((bool) $s['sequences']) . '> '
@@ -204,11 +219,16 @@ final class Admin
         $area('artifact_ignore_prefixes', __('Paths that serve such files', 'artex-shield'), __('Where your site really serves pickles, joblib bundles, compiled modules or those listings, one per line, such as /static/models: a "not found" there never counts.', 'artex-shield'));
         $area('cloud_ignore_prefixes', __('Paths that take AWS requests', 'artex-shield'), __('With cloud credentials on: where your site really takes requests signed for AWS or carrying X-Amz-* headers, one per line, such as /storage. They never count there.', 'artex-shield'));
         $area('cloud_ignore_hosts', __('Host names that take AWS requests', 'artex-shield'), __('With cloud credentials on: host names, with the names under them, that really serve such requests, one per line, such as s3.example.com.', 'artex-shield'));
+        $area('body_exempt_fields', __('Fields not inspected', 'artex-shield'), __('With request bodies on: fields where people write HTML or code, one per line. The whole name, or any part between dots and brackets; in JSON, everything under a key. The first four are WordPress\'s own editors.', 'artex-shield'));
+        $area('body_exempt_paths', __('Paths whose bodies are not inspected', 'artex-shield'), __('With request bodies on: paths, with everything under them, one per line, such as /wp-json/my-editor.', 'artex-shield'));
+        $area('encoding_ignore_prefixes', __('Paths that take forms in other charsets', 'artex-shield'), __('With encoding disguises on: where your site really takes forms in IBM037, IBM500 or UTF-16, from a mainframe say, one per line, such as /edi. Neither signal counts there.', 'artex-shield'));
+        $area('race_ignore_prefixes', __('Paths where many identical requests are normal', 'artex-shield'), __('With race bursts on: where programs send the same request many times at once, one per line, such as /graphql. They never count there.', 'artex-shield'));
         $area('archive_paths', __('Archive paths', 'artex-shield'), __('Paths a web archive captured and your site no longer has or links to, one per line (artex-shield archive-tripwire makes one and says how to get it archived). Only someone reading the archive\'s list of your URLs knows them, so a request for one blocks the address at once. Add a path only once the archive lists it and the page is gone.', 'artex-shield'));
         $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
+        $area('tripwire_mcp_paths', __('Fake MCP server', 'artex-shield'), __('With the tripwire on: paths where the shield answers as a small MCP server (tools for AI assistants), one per line, such as /mcp. Fixed JSON: it runs nothing and opens no file, and the one file it shows holds a key of the visitor\'s own. Whoever uses the key is blocked. Leave it empty where your site has a real one.', 'artex-shield'));
         echo '<tr><th scope="row"><label for="artex-callback-domain">' . esc_html__('Callback domain', 'artex-shield') . '</label></th><td>'
             . '<input type="text" class="regular-text code" id="artex-callback-domain" name="' . esc_attr($name) . '[callback_domain]" value="' . esc_attr((string) $s['callback_domain']) . '">'
-            . '<p class="description">' . esc_html__('With the tripwire or the decoy surfaces on: a domain of yours where nothing real lives, such as cb.example.com. The fake openapi.json and the decoy configs then name hosts under it, one per visitor. Point the domain at artex-shield callbacks serve, or log its DNS queries and read them with artex-shield callbacks read, to see who reaches one (see the README). Empty: off.', 'artex-shield') . '</p></td></tr>';
+            . '<p class="description">' . esc_html__('With the tripwire or the decoy surfaces on: a domain of yours where nothing real lives, such as cb.example.com. The fake openapi.json, the fake MCP server\'s file and the decoy configs then name hosts under it, one per visitor. Point the domain at artex-shield callbacks serve, or log its DNS queries and read them with artex-shield callbacks read, to see who reaches one (see the README). Empty: off.', 'artex-shield') . '</p></td></tr>';
         echo '<tr><th scope="row">' . esc_html__('State', 'artex-shield') . '</th><td><select name="' . esc_attr($name) . '[store]">';
         foreach (['auto' => __('Automatic: the object cache if it is persistent, else files', 'artex-shield'),
                      'files' => __('Files', 'artex-shield'), 'cache' => __('The object cache', 'artex-shield')] as $value => $label) {

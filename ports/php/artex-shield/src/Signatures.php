@@ -41,11 +41,22 @@ final class Signatures
         }
         $c['amz_header_prefix'] = $p['amz_header_prefix'];         // header names, and AWS's own that never count
         $c['amz_header_skip'] = $p['amz_header_skip'];
+        $c['body_charsets'] = $p['body_charsets'];                  // what a client may call each -> the charset
+        foreach ($p['ebcdic'] as $name => $table) {                 // byte -> character, for strtr
+            $chars = preg_split('//u', $table, -1, PREG_SPLIT_NO_EMPTY);
+            $c['ebcdic'][$name] = array_combine(array_map('chr', range(0, 255)), $chars);
+        }
         $c['odd_methods'] = array_flip($p['odd_methods']);
         $c['soft_methods'] = array_flip($p['soft_methods']);
         $c['wordlist_paths'] = array_flip($p['wordlist_paths']);     // path -> place
         $c['matrix_methods'] = $p['matrix_methods'];
+        $c['framing_kinds'] = array_flip($p['framing_kinds']);
+        $c['race_methods'] = array_flip($p['race_methods']);
+        $c['relay_headers'] = array_flip($p['relay_headers']);      // a proxy on the way writes these anew each time
         $c['opening_probe_paths'] = array_flip($p['opening_probe_paths']);   // path -> place
+        $c['ai_paths'] = $p['ai_paths'];                            // [how it ends, its kind, whether a sure sign]
+        $c['site_headers'] = $p['site_headers'];                    // [name, "copy" or "fresh"], for decoy_headers
+        $c['mcp_answers'] = $p['mcp_answers'];                      // JSON-RPC method -> the text of "result"
         $c['tracking_param_prefixes'] = $p['tracking_param_prefixes'];
         foreach (['tracking_params', 'cache_buster_params', 'search_params'] as $name) {
             $c[$name] = array_flip($p[$name]);                      // name -> place

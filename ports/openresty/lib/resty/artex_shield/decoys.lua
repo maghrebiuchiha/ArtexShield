@@ -1,10 +1,12 @@
 -- Canary paths, credential honeytokens, lure credentials, the decoy .git/,
--- tripwire tokens, callback names and the decoy surfaces, derived from a
--- secret exactly as the Python reference does, and the snippets that plant them.
+-- tripwire tokens, the decoy MCP server, callback names, the headers decoys
+-- wear and the decoy surfaces, derived from a secret exactly as the Python reference does, and the snippets that plant them.
 
+local body_ = require "resty.artex_shield.body"
 local crypto = require "resty.artex_shield.crypto"
 local ip = require "resty.artex_shield.ip"
 local py = require "resty.artex_shield.py"
+local signatures = require "resty.artex_shield.signatures"
 local bit = require "bit"
 
 local byte, char, rep, sub, gsub, find, format, concat, floor, min, max = string.byte, string.char, string.rep,
@@ -449,9 +451,9 @@ end
 -- holds where it was planted, the client it was given to (an IPv4 address or
 -- an IPv6 /64) and when, sealed with the secret, so it can be neither read
 -- nor forged.
-_M.TRIPWIRE_PLACES = {"form", "openapi", "admin", "api", "backup"}     -- the byte each is sealed under: 1 to 5
+_M.TRIPWIRE_PLACES = {"form", "openapi", "admin", "api", "backup", "mcp"}  -- the byte each is sealed under: 1 to 6
 _M.TRIPWIRE_CANDIDATES = 32           -- token-shaped strings read per request, at most
-local TRIPWIRE_PLACE = {form = 1, openapi = 2, admin = 3, api = 4, backup = 5}
+local TRIPWIRE_PLACE = {form = 1, openapi = 2, admin = 3, api = 4, backup = 5, mcp = 6}
 -- The fake openapi.json: plain JSON, every path relative to the site it is
 -- served from. Each @TOKEN@ is the requesting client's token. With a callback
 -- domain it also names a staging server on that domain (see callback names).
@@ -563,6 +565,258 @@ function _M.tripwire_openapi_reply(method, text)
     end
     return {status = 200, headers = {{"Content-Type", "application/json"}, {"Content-Length", tostring(#text)},
         {"Cache-Control", "no-store"}, {"X-Content-Type-Options", "nosniff"}}, body = verb == "GET" and text or ""}
+end
+
+-- ---- the headers decoys wear --------------------------------------------------
+-- ARTEX's traffic/deception.go calls a 200 answer a trap when its path was only
+-- ever seen where a browser shows nothing (an HTML comment, a hidden link) and
+-- it lacks half or more of the headers the site's other answers carry. With
+-- decoy_headers the decoys carry them. What is kept of the site's answers is a
+-- *sample* each: {key, text} pairs, the key one of patterns.json's site_headers
+-- or "Set-Cookie:" and a cookie's name. Of a value made for one answer or one
+-- visitor (a request id, a cookie, a nonce) only its shape is kept, never the
+-- value: a letter for each letter and digit, saying what kind it was.
+local COPIED_MAX, SHAPED_MAX = 4096, 1024          -- longer values are not worn
+local WORN_COOKIES = 4                             -- nor more cookies than this
+local ALPHABETS = {["9"] = "0123456789", h = "0123456789abcdef", H = "0123456789ABCDEF",
+    a = "abcdefghijklmnopqrstuvwxyz", A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", y = "89ab"}
+local HEX4 = "%x%x%x%x"
+local UUID = "^" .. HEX4 .. HEX4 .. "%-" .. HEX4 .. "%-4%x%x%x%-[89ab]%x%x%x%-" .. HEX4 .. HEX4 .. HEX4 .. "$"
+-- Percent-escapes of punctuation, as in base64 or JSON that was escaped: kept as they are.
+local ESCAPED = {["%22"] = true, ["%2B"] = true, ["%2C"] = true, ["%2F"] = true, ["%3A"] = true, ["%3D"] = true,
+    ["%5B"] = true, ["%5D"] = true, ["%7B"] = true, ["%7C"] = true, ["%7D"] = true}
+
+local function printable(text)
+    return text ~= "" and not find(text, "[^ -~]")
+end
+
+-- text with change made to each part of it between those escapes.
+local function between(text, change)
+    local out, from, at = {}, 1, find(text, "%", 1, true)
+    while at do
+        local escape = sub(text, at, at + 2)
+        if ESCAPED[string.upper(escape)] then
+            out[#out + 1] = change(sub(text, from, at - 1))
+            out[#out + 1] = escape
+            from = at + 3
+        end
+        at = find(text, "%", math.max(at + 1, from), true)
+    end
+    out[#out + 1] = change(sub(text, from))
+    return concat(out)
+end
+
+-- The shape of a value: each letter and digit replaced by the kind it is (9 a
+-- digit; h and H a hex digit, when all of them are; a and A a letter),
+-- everything else as it is. A random UUID keeps its version digit.
+function _M.header_mask(value)
+    if find(value, UUID) and not find(value, "[A-F]") then
+        return "hhhhhhhh-hhhh-4hhh-yhhh-hhhhhhhhhhhh"
+    end
+    local kind = "9"
+    between(value, function(part)
+        if kind and find(part, "[0-9A-Za-z]") then
+            local lower, upper = find(part, "[a-z]"), find(part, "[A-Z]")
+            if find(part, "[g-zG-Z]") or (lower and (upper or kind == "H")) or (upper and kind == "h") then
+                kind = nil
+            elseif lower or upper then
+                kind = lower and "h" or "H"
+            end
+        end
+        return ""
+    end)
+    return between(value, function(part)
+        if kind then
+            return (gsub(part, "[0-9A-Za-z]", kind))
+        end
+        return (gsub(gsub(gsub(part, "[0-9]", "9"), "[a-z]", "a"), "[A-Z]", "A"))
+    end)
+end
+
+-- Characters drawn from a seed: HMAC-SHA256(seed, "site-headers-0"), -1 and so
+-- on, a byte each. The one function gives the next character of alphabet each
+-- time it is called.
+local function fresh(seed)
+    local bytes, blocks, at = "", 0, 0
+    return function(alphabet)
+        if at == #bytes then
+            bytes = crypto.hmac_once(seed, "site-headers-" .. blocks)
+            blocks, at = blocks + 1, 0
+        end
+        at = at + 1
+        local n = byte(bytes, at) % #alphabet + 1
+        return sub(alphabet, n, n)
+    end
+end
+
+-- A new value of the shape header_mask() gave.
+local function fill(mask, pick)
+    return between(mask, function(part)
+        return (gsub(part, "[9hHaAy]", function(c)
+            return pick(ALPHABETS[c])
+        end))
+    end)
+end
+
+-- A policy with a new nonce in it, the same wherever it had one.
+local function nonces(policy, pick)
+    local longest, nonce = 0, {}
+    for at in string.gmatch(policy, "'nonce%-(@+)") do
+        longest = math.max(longest, #at)
+    end
+    for i = 1, longest do
+        nonce[i] = pick(ALPHABETS["9"] .. ALPHABETS.A .. ALPHABETS.a)
+    end
+    nonce = concat(nonce)
+    return (gsub(policy, "'nonce%-(@+)", function(at)
+        return "'nonce-" .. sub(nonce, 1, #at)
+    end))
+end
+
+local function split(s)
+    local at = find(s, "=", 1, true)
+    if not at then
+        return py.trim_bytes(s, py.OWS), ""
+    end
+    return py.trim_bytes(sub(s, 1, at - 1), py.OWS), py.trim_bytes(sub(s, at + 1), py.OWS)
+end
+
+-- A Set-Cookie value's name and "NAME=<shape>; Secure; HttpOnly; SameSite=Lax",
+-- with the attributes it had; nil for one that is not worn: no value, a cookie
+-- being deleted, or a name with more than two digits, which may be one
+-- visitor's own.
+local function cookie_shape(line)
+    local pair = string.match(line, "^[^;]*")
+    local name, value = split(pair)
+    if value == "" or #value > SHAPED_MAX or not printable(line) or not find(name, "^[A-Za-z_.][A-Za-z0-9_.-]*$")
+        or #name > 64 or #gsub(name, "[^0-9]", "") > 2 then
+        return nil
+    end
+    local given = {}
+    for attribute in string.gmatch(sub(line, #pair + 1), ";([^;]*)") do
+        local k, v = split(attribute)
+        given[string.lower(k)] = string.lower(v)
+    end
+    if find(given["max-age"] or "", "^[0-]") then
+        return nil
+    end
+    local same = ({lax = "Lax", strict = "Strict", none = "None"})[given.samesite or ""]
+    return name, name .. "=" .. _M.header_mask(value) .. (given.secure and "; Secure" or "")
+        .. (given.httponly and "; HttpOnly" or "") .. (same and "; SameSite=" .. same or "")
+end
+
+-- What is kept of one of the site's answers, from its headers: {name, value}
+-- pairs.
+function _M.header_sample(headers)
+    local given, out = {}, {}
+    for _, pair in ipairs(headers) do
+        local name, value = string.lower(pair[1]), py.trim_bytes(pair[2], py.OWS)
+        if value ~= "" then
+            given[name] = given[name] or {}
+            given[name][#given[name] + 1] = value
+        end
+    end
+    for _, entry in ipairs(signatures.get().site_headers) do
+        local name, kind = entry[1], entry[2]
+        local values = given[string.lower(name)] or {""}
+        local text = kind == "copy" and concat(values, ", ") or values[1]
+        if printable(text) and #text <= (kind == "copy" and COPIED_MAX or SHAPED_MAX) then
+            if kind == "fresh" then
+                text = _M.header_mask(text)
+            elseif name == "Content-Security-Policy" then
+                text = gsub(text, "'nonce%-([A-Za-z0-9+/_-]+)(=?=?)'", function(nonce, last)
+                    if #nonce <= 128 then
+                        return "'nonce-" .. rep("@", #nonce) .. last .. "'"
+                    end
+                end)
+            end
+            out[#out + 1] = {name, text}
+        end
+    end
+    local seen = {}
+    for k = 1, min(#(given["set-cookie"] or {}), 16) do
+        local name, text = cookie_shape(given["set-cookie"][k])
+        if name and not seen[name] then
+            seen[name] = true
+            out[#out + 1] = {"Set-Cookie:" .. name, text}
+        end
+    end
+    return out
+end
+
+-- What the site's answers have in common, for its decoys: each key a quarter of
+-- the samples or more hold, with its most common text (of several as common,
+-- the first in order); up to four cookies, by name.
+function _M.site_headers(samples)
+    local seen, common, out, cookies = {}, {}, {}, {}
+    for _, sample in ipairs(samples) do
+        for _, pair in ipairs(sample) do
+            local texts = seen[pair[1]] or {total = 0, of = {}}
+            seen[pair[1]] = texts
+            texts.total = texts.total + 1
+            texts.of[pair[2]] = (texts.of[pair[2]] or 0) + 1
+        end
+    end
+    for key, texts in pairs(seen) do
+        if 4 * texts.total >= #samples then
+            local best, most = nil, 0
+            for text, n in pairs(texts.of) do
+                if n > most or (n == most and text < best) then
+                    best, most = text, n
+                end
+            end
+            common[key] = best
+            if sub(key, 1, 11) == "Set-Cookie:" then
+                cookies[#cookies + 1] = key
+            end
+        end
+    end
+    for _, entry in ipairs(signatures.get().site_headers) do
+        if common[entry[1]] then
+            out[#out + 1] = {entry[1], common[entry[1]]}
+        end
+    end
+    table.sort(cookies)
+    for k = 1, min(#cookies, WORN_COOKIES) do
+        out[#out + 1] = {cookies[k], common[cookies[k]]}
+    end
+    return out
+end
+
+-- A decoy's headers with the site's (site_headers) after them, or in place of
+-- its own of the same name; what is new for each answer is drawn from seed. The
+-- site's cookies are set for path alone, which the site does not serve, so none
+-- ever replaces or joins a visitor's own on the site; without a path of plain
+-- characters, there are none.
+function _M.dress(headers, site, seed, path)
+    local out, kinds, pick = {}, {}, fresh(seed)
+    for k, h in ipairs(headers) do
+        out[k] = h
+    end
+    for _, entry in ipairs(signatures.get().site_headers) do
+        kinds[entry[1]] = entry[2]
+    end
+    path = path or ""
+    local plain = #path > 1 and #path <= 201 and find(path, "^/[A-Za-z0-9._~/-]+$")
+    for _, entry in ipairs(site) do
+        local key, text = entry[1], entry[2]
+        if sub(key, 1, 11) ~= "Set-Cookie:" then
+            local at, value = #out + 1, kinds[key] == "fresh" and fill(text, pick) or nonces(text, pick)
+            for k, h in ipairs(out) do
+                if string.lower(h[1]) == string.lower(key) then
+                    at = k
+                    break
+                end
+            end
+            out[at] = {key, value}
+        elseif plain then
+            local pair = string.match(text, "^[^;]*")
+            local eq = find(pair, "=", 1, true)
+            out[#out + 1] = {"Set-Cookie", sub(pair, 1, eq) .. fill(sub(pair, eq + 1), pick) .. "; Path=" .. path
+                .. sub(text, #pair + 1)}
+        end
+    end
+    return out
 end
 
 -- ---- decoy surfaces --------------------------------------------------------------
@@ -723,6 +977,44 @@ local function not_allowed(allow, verb)
     local body = "Method not allowed\n"
     return {status = 405, headers = {{"Content-Type", TEXT}, {"Content-Length", tostring(#body)}, {"Allow", allow},
         {"Cache-Control", "no-store"}}, body = verb == "HEAD" and "" or body}
+end
+
+-- ---- the decoy MCP server --------------------------------------------------------
+-- ARTEX's skills/ai-app-security/SKILL.md sends its agents to /mcp to list an
+-- MCP server's tools and resources and to read files through it. The decoy
+-- (tripwire_mcp_paths) speaks just enough of that protocol, JSON-RPC in a POST
+-- answered with plain JSON, to be read: every answer is fixed text
+-- (patterns.json's mcp_answers), no tool does anything, and no file is opened,
+-- whatever is asked for. The one file it shows holds the client's own tripwire
+-- token as a service key.
+local function rpc(id, member)
+    return '{"jsonrpc":"2.0","id":' .. id .. "," .. member .. "}"
+end
+
+-- The answer to method with body on the decoy MCP server, its key made of
+-- token: {status, headers = {{name, value}, ...}, body}. "" (no token to give)
+-- answers 404.
+function _M.mcp_reply(method, body, token, callback_domain)
+    local verb = py.upper(method)
+    if token == "" then
+        return _M.tripwire_openapi_reply(verb == "HEAD" and "HEAD" or "GET", "")
+    end
+    if verb ~= "POST" then
+        return not_allowed("POST", verb)
+    end
+    local id, name = body_.rpc_call(body)
+    if not name or id == "" then
+        return answer(400, JSON, rpc("null", '"error":{"code":-32600,"message":"Invalid Request"}'), verb)
+    end
+    if not id then                                     -- a notification: taken, and there is nothing to say
+        return {status = 202, headers = {{"Content-Length", "0"}, {"Cache-Control", "no-store"}}, body = ""}
+    end
+    local result = signatures.get().mcp_answers[name]
+    if not result then
+        return answer(200, JSON, rpc(id, '"error":{"code":-32601,"message":"Method not found"}'), verb)
+    end
+    result = gsub(_M.callbacks(result, callback_domain), "@TOKEN@", token)
+    return answer(200, JSON, rpc(id, '"result":' .. result), verb)
 end
 
 -- The listing, as nginx's autoindex writes one: the files dated the night

@@ -73,6 +73,50 @@ final class Config
         'client_check_points' => 20.0,
         'honeytokens' => [],
         'honeytoken_body_limit' => 65536,
+        // Body inspection, off by default: attack payloads in form, multipart and JSON bodies, matched as those in the
+        // URL are, in the first inspect_body_limit bytes. The body is read as the app would read it first: IBM037,
+        // IBM500 and UTF-16 decoded, JSON escapes undone, repeated fields joined; the contents of uploaded files are
+        // not looked at. The first kind of payload in a body scores 50 (body:sqli, body:xss, ...) and any other 0, so
+        // one body never blocks on its own; body:field=<name> says where it was. Where people write code or HTML on
+        // purpose, list the path in body_exempt_paths or the field in body_exempt_fields: the whole name, or any part
+        // between dots and brackets, and any key above it in JSON.
+        'inspect_body' => false,
+        'inspect_body_limit' => 16384,
+        'body_exempt_paths' => [],
+        'body_exempt_fields' => [],
+        // Encoding disguises, off by default: two hard signals, 60 points each. A form
+        // (application/x-www-form-urlencoded or multipart/form-data) whose Content-Type declares the charset IBM037,
+        // IBM500 or UTF-16 (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one. And one request sent in
+        // three different encodings by one client within ten minutes (encoding:variants), told by what its body says:
+        // the charset, quoted or added Content-Type parameters, letters written as JSON escapes, odd multipart
+        // headers. The first 16 KB of a body are read for it. A site that does take such forms lists where in
+        // encoding_ignore_prefixes: neither counts there.
+        'encoding_probes' => false,
+        'encoding_ignore_prefixes' => [],
+        // Race bursts, off unless set: how many times a client may send one and the same POST, PUT, PATCH or DELETE
+        // within a fifth of a second before it counts as an attempt to win a race (behavior:race-burst, 40, hard). The
+        // same means everything is: path, query, headers (cookies too) and body; one whose body is not seen whole, or
+        // is 16 KB or longer, never counts. From 8 to 32: people clicking, clients trying again and uploads in
+        // parallel stay well below that; 10 is a reasonable setting. One burst stops no one by itself, and what a page
+        // of the site says it sent is soft evidence only. This sees a race; it does not prevent one: that takes
+        // idempotency keys and locking in the app. Where many identical requests at once are normal, list the path in
+        // race_ignore_prefixes.
+        'race_threshold' => 0,
+        'race_ignore_prefixes' => [],
+        // Smuggling probes, off by default: requests that the server refused because two servers could read where they
+        // end in two ways (Content-Length beside Transfer-Encoding, two lengths, a disguised header name). A web
+        // server answers them before PHP runs, so this is for PHP application servers that can say so, with
+        // Shield::malformed(). The first kind from a client is a soft signal, 20, however often it comes: a broken
+        // client is always broken the same way. Each other kind within ten minutes of it is hard, 60. Nothing changes
+        // in what is refused.
+        'framing_probes' => false,
+        // Sweeps of AI endpoints, off unless set: a client told 404 for this many different paths of an AI surface
+        // (patterns.json's ai_paths, from ARTEX's traffic/ai_surface.go) within ten minutes scores 60, a hard signal,
+        // when they are of at least two of its kinds (an LLM API, RAG, an MCP server) and at least two of them mean
+        // nothing else. From 3 to 16; 5 is a reasonable setting. An LLM or MCP client set up with your address by
+        // mistake asks for one kind; dead links to /documents or /collections are of no kind for sure. Paths the site
+        // serves never count, nor those under enum_ignore_prefixes; those of the decoy MCP server do.
+        'ai_recon_threshold' => 0,
         // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
         // each planted value => the place it was planted. They are honeytokens
         // too; a request presenting one also gets `lure:<place>` among its hits.
@@ -109,6 +153,11 @@ final class Config
         // never the site: ones the site does not serve, such as /openapi.json.
         // Needs tripwire_secret.
         'tripwire_openapi_paths' => [],
+        // Paths where the shield answers as a small MCP server, never the site: ones the site does not serve, such as
+        // /mcp. Fixed JSON: it runs no tool and opens no file. The one file it shows holds a service key, the asking
+        // client's own tripwire token, so whoever uses it is blocked (tripwire:mcp). Needs tripwire_secret; given to
+        // and kept from the same clients as the fake openapi.json.
+        'tripwire_mcp_paths' => [],
         // Cloud-credential misuse, off unless true: for a site that is no cloud
         // service. A request whose Authorization holds an AWS signature
         // (AWS4-HMAC-SHA256, AWS4-ECDSA-P256-SHA256, or the older "AWS <key
@@ -142,6 +191,13 @@ final class Config
         // which links it back to that client. Letters are lower-cased and
         // trailing dots dropped. Needs tripwire_secret.
         'callback_domain' => '',
+        // Decoys that look like the site, off by default. ARTEX calls an answer a trap when its path was only seen where
+        // a browser shows nothing and it lacks the headers the site's other answers carry (traffic/deception.go). With
+        // this on, every decoy the shield answers carries them (patterns.json's site_headers, and cookies), learned
+        // from what PHP answers: 16 answers, then again an hour later. Request ids, nonces and cookie values are never
+        // copied: a decoy gets new ones of the same shape, and its cookies are for its own path alone, so they never
+        // reach the site. The decoy surfaces set none of the site's.
+        'decoy_headers' => false,
         // Campaign linking, off unless set: a number of seconds. A tripwire
         // token given to one client that comes back from another address
         // within this long of being given puts both in one campaign, and every
@@ -190,8 +246,8 @@ final class Config
         'strike_memory', 'git_dumper_window', 'campaign_window', 'induced_window', 'sequence_window'];
     private const INTS = ['retry_after', 'enum_404_threshold', 'rate_limit', 'cadence_samples', 'max_tracks', 'max_blocks',
         'v6_escalate_after', 'slow_enum_budget', 'wordlist_threshold', 'method_matrix_threshold',
-        'param_guess_threshold', 'honeytoken_body_limit', 'max_strike_memory', 'induced_budget',
-        'script_rate_limit', 'event_budget', 'sequence_length'];
+        'param_guess_threshold', 'honeytoken_body_limit', 'inspect_body_limit', 'race_threshold', 'ai_recon_threshold',
+        'max_strike_memory', 'induced_budget', 'script_rate_limit', 'event_budget', 'sequence_length'];
 
     /** A complete, checked config. Throws \InvalidArgumentException on anything the reference refuses. */
     public static function make(array $options = []): array
@@ -262,6 +318,16 @@ final class Config
         $c['enum_ignore_prefixes'] = Util::prefixes($c['enum_ignore_prefixes'], 'enum_ignore_prefixes');
         $c['artifact_ignore_prefixes'] = Util::prefixes($c['artifact_ignore_prefixes'], 'artifact_ignore_prefixes');
         $c['cloud_ignore_prefixes'] = Util::prefixes($c['cloud_ignore_prefixes'], 'cloud_ignore_prefixes');
+        $c['encoding_ignore_prefixes'] = Util::prefixes($c['encoding_ignore_prefixes'], 'encoding_ignore_prefixes');
+        $c['race_ignore_prefixes'] = Util::prefixes($c['race_ignore_prefixes'], 'race_ignore_prefixes');
+        if ($c['race_threshold'] !== 0 && ($c['race_threshold'] < 8 || $c['race_threshold'] > 32)) {
+            throw new \InvalidArgumentException('race_threshold must be 0 (off) or from 8 to 32: fewer can be a person '
+                . 'clicking or a client trying again');
+        }
+        if ($c['ai_recon_threshold'] !== 0 && ($c['ai_recon_threshold'] < 3 || $c['ai_recon_threshold'] > 16)) {
+            throw new \InvalidArgumentException('ai_recon_threshold must be 0 (off) or from 3 to 16: fewer can be a '
+                . 'client set up with the wrong address');
+        }
         $c['cloud_ignore_hosts'] = Util::hosts($c['cloud_ignore_hosts'], 'cloud_ignore_hosts');
         if (is_string($c['honeytokens'])) {
             throw new \InvalidArgumentException('honeytokens must be a list of values, not one string');
@@ -287,6 +353,10 @@ final class Config
         $c['tripwire_openapi_paths'] = Util::prefixes($c['tripwire_openapi_paths'], 'tripwire_openapi_paths');
         if ($c['tripwire_openapi_paths'] && ($tripwire === null || $tripwire === '')) {
             throw new \InvalidArgumentException('tripwire_openapi_paths needs tripwire_secret');
+        }
+        $c['tripwire_mcp_paths'] = Util::prefixes($c['tripwire_mcp_paths'], 'tripwire_mcp_paths');
+        if ($c['tripwire_mcp_paths'] && ($tripwire === null || $tripwire === '')) {
+            throw new \InvalidArgumentException('tripwire_mcp_paths needs tripwire_secret');
         }
         if (is_string($c['decoy_surfaces'])) {
             throw new \InvalidArgumentException('decoy_surfaces must be a list of names (admin, api, backup), not one string');
@@ -327,6 +397,19 @@ final class Config
         }
         if ($c['honeytoken_body_limit'] < 0) {
             throw new \InvalidArgumentException('honeytoken_body_limit must not be negative');
+        }
+        if ($c['inspect_body_limit'] < 1) {
+            throw new \InvalidArgumentException('inspect_body_limit must be at least 1');
+        }
+        $c['body_exempt_paths'] = Util::prefixes($c['body_exempt_paths'], 'body_exempt_paths');
+        if (is_string($c['body_exempt_fields'])) {
+            throw new \InvalidArgumentException('body_exempt_fields must be a list, not one string');
+        }
+        $c['body_exempt_fields'] = array_values((array) $c['body_exempt_fields']);
+        foreach ($c['body_exempt_fields'] as $name) {
+            if (!is_string($name) || trim($name) === '') {
+                throw new \InvalidArgumentException("body_exempt_fields: each must be a field's name");
+            }
         }
         $c['client_check_api_prefixes'] = Util::prefixes($c['client_check_api_prefixes'], 'client_check_api_prefixes');
         Util::prefixes([$c['client_check_path']], 'client_check_path');

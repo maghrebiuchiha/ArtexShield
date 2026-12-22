@@ -23,8 +23,9 @@ def _content_type(hdrs) -> str:
     return ""
 
 
-_STATUS = {200: "200 OK", 204: "204 No Content", 301: "301 Moved Permanently", 303: "303 See Other",
-           401: "401 Unauthorized", 404: "404 Not Found", 405: "405 Method Not Allowed"}
+_STATUS = {200: "200 OK", 202: "202 Accepted", 204: "204 No Content", 301: "301 Moved Permanently",
+           303: "303 See Other", 400: "400 Bad Request", 401: "401 Unauthorized", 404: "404 Not Found",
+           405: "405 Method Not Allowed"}
 
 
 def _reply(d: Decision) -> Tuple[int, str, List[Tuple[str, str]], bytes]:
@@ -101,7 +102,7 @@ class _Replay:
 
 
 def _wsgi_body(environ, limit: int) -> bytes:
-    """Read the start of the request body for the honeytoken check and leave
+    """Read the start of the request body for the shield and leave
     the whole body in place for the app. Never reads a body of unknown length
     from a server that does not mark its end: that read could block."""
     stream = environ.get("wsgi.input")
@@ -133,8 +134,10 @@ class ShieldWSGI:
         s = self.shield
         ip = s.client_ip(environ.get("REMOTE_ADDR", ""), environ.get("HTTP_X_FORWARDED_FOR"))
         headers = {k[5:].replace("_", "-"): v for k, v in environ.items() if k.startswith("HTTP_")}
+        if environ.get("CONTENT_TYPE"):             # WSGI keeps this one apart from the rest
+            headers["CONTENT-TYPE"] = environ["CONTENT_TYPE"]
         path = environ.get("PATH_INFO", "/")
-        body = _wsgi_body(environ, s.cfg.honeytoken_body_limit) if s.reads_body else None
+        body = _wsgi_body(environ, s.body_limit) if s.reads_body else None
         method, query = environ.get("REQUEST_METHOD", "GET"), environ.get("QUERY_STRING", "")
         d = s.check(ip, method, path, query, headers, body)
         if d.decoy:                                 # a decoy answers, whatever the decision
@@ -159,7 +162,10 @@ class ShieldWSGI:
 
         def watching(status, hdrs, exc_info=None):
             try:
-                s.observe(ip, path, int(status.split(" ", 1)[0]), d.induced, _content_type(hdrs), d.method)
+                code = int(status.split(" ", 1)[0])
+                s.observe(ip, path, code, d.induced, _content_type(hdrs), d.method)
+                if s.cfg.decoy_headers:
+                    s.observe_headers(ip, path, code, hdrs)
             except Exception:
                 s.log.exception("observe failed")
             return start_response(status, hdrs, exc_info) if exc_info else start_response(status, hdrs)
@@ -168,7 +174,7 @@ class ShieldWSGI:
 
 
 async def _asgi_body(receive, limit: int):
-    """Read the start of the request body for the honeytoken check; return it
+    """Read the start of the request body for the shield; return it
     and a receive that hands the app every message again, then the rest."""
     held, size = [], 0
     while size < limit:
@@ -209,7 +215,7 @@ class ShieldASGI:
         body = None
         if kind == "http" and s.reads_body and (
                 headers.get("content-length", "0").strip() not in ("", "0") or "transfer-encoding" in headers):
-            body, receive = await _asgi_body(receive, s.cfg.honeytoken_body_limit)
+            body, receive = await _asgi_body(receive, s.body_limit)
         method, query = scope.get("method", "GET"), (scope.get("query_string") or b"").decode("latin-1")
         d = s.check(ip, method, path, query, headers, body)
         if kind == "websocket":
@@ -243,8 +249,11 @@ class ShieldASGI:
         async def watching(message):
             if message.get("type") == "http.response.start":
                 try:
-                    s.observe(ip, path, int(message.get("status", 200)), d.induced,
-                              _content_type(message.get("headers")), d.method)
+                    code = int(message.get("status", 200))
+                    s.observe(ip, path, code, d.induced, _content_type(message.get("headers")), d.method)
+                    if s.cfg.decoy_headers:
+                        s.observe_headers(ip, path, code, [(k.decode("latin-1"), v.decode("latin-1"))
+                                                           for k, v in message.get("headers") or []])
                 except Exception:
                     s.log.exception("observe failed")
             await send(message)

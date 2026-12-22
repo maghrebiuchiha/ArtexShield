@@ -41,9 +41,10 @@ import tempfile
 import time
 import urllib.parse
 from collections import deque
-from http import HTTPStatus
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
+from email.utils import formatdate
+from http import HTTPStatus
 from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, Mapping, Optional, Tuple
 
 from .client_check import tag as client_check_tag
@@ -51,6 +52,7 @@ from .core import Config, Engagement, Shield
 from .decoys import (SURFACE_PATHS, SURFACES, Honeytokens, Lure, debug_build_html, debug_build_js, honeytoken_html,
                      honeytoken_js, html_trap, js_trap, lure_config, lure_html, lure_js, lure_robots, lure_tokens,
                      make_canaries, make_debug_build, make_honeytokens, make_lures, robots_txt_block)
+from .framing import framing_kind
 from .middleware import _reply
 from .util import _in_nets, _track_key
 
@@ -85,11 +87,13 @@ _REASONS = {400: "Bad Request", 408: "Request Timeout", 405: "Method Not Allowed
 
 
 class ClientError(Exception):
-    """The client sent something the proxy will not forward."""
+    """The client sent something the proxy will not forward. `kind` is one of
+    framing.FRAMING_KINDS when only the body showed that its framing is
+    ambiguous; the head says so by itself."""
 
-    def __init__(self, status: int, why: str):
+    def __init__(self, status: int, why: str, kind: str = ""):
         super().__init__(why)
-        self.status = status
+        self.status, self.kind = status, kind
 
 
 class BackendError(Exception):
@@ -458,7 +462,7 @@ async def _until_eof(reader: asyncio.StreamReader, timeout: float) -> AsyncItera
 async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
                    pace: Optional[_Pace] = None) -> AsyncIterator[bytes]:
     """The data of a chunked body. Trailers are read and dropped."""
-    err = (lambda why: ClientError(400, why)) if request else BackendError
+    err = (lambda why, kind="": ClientError(400, why, kind)) if request else (lambda why, kind="": BackendError(why))
     wait = _waiter(timeout, pace)
     while True:
         try:
@@ -466,10 +470,10 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
         except (asyncio.LimitOverrunError, asyncio.IncompleteReadError):
             raise err("malformed chunk") from None
         if b"\n" in line[:-2] or b"\r" in line[:-2]:        # a bare line break, in an extension or anywhere
-            raise err("malformed chunk line")
+            raise err("malformed chunk line", "chunk")
         size = line[:-2].split(b";", 1)[0].strip(b" \t")
         if not _CHUNK_SIZE.fullmatch(size):
-            raise err("malformed chunk size")
+            raise err("malformed chunk size", "chunk")
         remaining = int(size, 16)
         if remaining == 0:
             while True:
@@ -480,7 +484,7 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
                 if trailer == b"\r\n":
                     return
                 if b"\n" in trailer[:-2] or b"\r" in trailer[:-2]:
-                    raise err("malformed trailer")
+                    raise err("malformed trailer", "chunk")
         while remaining:
             k = min(remaining, _READ)
             data = await wait(lambda: reader.read(k))
@@ -489,7 +493,7 @@ async def _chunked(reader: asyncio.StreamReader, timeout: float, request: bool,
             remaining -= len(data)
             yield data
         if await wait(lambda: reader.readexactly(2)) != b"\r\n":
-            raise err("chunk not followed by CRLF")
+            raise err("chunk not followed by CRLF", "chunk")
 
 
 async def _from_client(body: AsyncIterator[bytes], limit: int) -> AsyncIterator[bytes]:
@@ -716,6 +720,7 @@ class Proxy:
                     head = _parse_head(data, request=True)
                     keep = await self._request(head, reader, writer, peer, trusted)
                 except ClientError as e:
+                    self._refused(data, e, peer)
                     await self._error(writer, e.status, str(e))
                     return
                 if not keep or self.stopping:
@@ -739,6 +744,29 @@ class Proxy:
                     self.per_client[client] = left
                 else:
                     self.per_client.pop(client, None)
+
+    def _refused(self, data: bytes, e: ClientError, peer: str) -> None:
+        """Tell the shield of a request refused for its framing, with what of
+        its head could be read (Config.framing_probes). `data` is the head."""
+        if not self.shield.cfg.framing_probes or e.status not in (400, 501):
+            return
+        kind = e.kind or framing_kind(data)
+        if not kind:
+            return
+        first, *lines = data.split(b"\r\n")
+        parts = first.decode("latin-1").split(" ")
+        target = parts[1] if len(parts) == 3 else ""
+        if not target.startswith("/"):
+            target = re.sub(r"(?i)^https?://[^/?#]*", "", target)
+            target = "/" + target if target[:1] == "?" else target
+        h: Dict[str, List[str]] = {}
+        for line in lines:
+            if _HEADER_LINES.fullmatch(line + b"\r\n"):
+                name, _, value = line.decode("latin-1").partition(":")
+                h.setdefault(name.lower(), []).append(value.strip(" \t"))
+        ip = self.shield.client_ip(peer, ", ".join(h["x-forwarded-for"]) if "x-forwarded-for" in h else None)
+        path = urllib.parse.unquote(target.partition("?")[0], errors="replace")
+        self.shield.malformed(ip, kind, parts[0][:16], path, ", ".join(h.get("user-agent", [])))
 
     async def _busy(self, writer: asyncio.StreamWriter, why: str = "") -> None:
         """Past max_connections, or max_client_connections: a 503, and the
@@ -841,9 +869,9 @@ class Proxy:
         upload = _from_client(_chunked(reader, s.read_timeout, True, pace) if chunked else
                               _fixed(reader, length, s.read_timeout, pace), s.max_body_bytes) if has_body else None
         continued = "100-continue" in head.tokens("expect") and has_body and not http10
-        prefix, limit = None, shield.cfg.honeytoken_body_limit
+        prefix, limit = None, shield.body_limit
         if upload is not None and shield.reads_body:
-            # Honeytokens and tripwire tokens: the shield reads the start of the body before it decides.
+            # Honeytokens, tripwire tokens and payloads: the shield reads the start of the body before it decides.
             if continued:
                 writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                 await writer.drain()
@@ -855,6 +883,8 @@ class Proxy:
 
         if d.decoy:                                # a decoy answers, whatever the decision
             code, hdrs, payload = shield.decoy_reply(method, path, ip, query, h, prefix)
+            if shield.cfg.decoy_headers:           # what a server puts on each answer of the site's
+                hdrs = [("Date", formatdate(usegmt=True))] + hdrs
             return await self._local(writer, method, code, hdrs, payload, keep and not has_body, peer, ip, target, d,
                                      started)
         if d.stop:
@@ -1040,6 +1070,9 @@ class Proxy:
         status = int(response.first[1])
         try:
             self.shield.observe(ip, path, status, d.induced, (response.get("content-type") or [""])[0], d.method)
+            if self.shield.cfg.decoy_headers:              # as the visitor gets them
+                self.shield.observe_headers(ip, path, status, [(k, v) for k, v in response.headers
+                                                               if k.lower() not in self.hidden])
         except Exception:
             log.exception("observe failed")
         no_body = method == "HEAD" or status in (204, 304)
@@ -1195,15 +1228,21 @@ def decoys(settings: Settings) -> str:
                 "#   <?= $_SERVER['HTTP_X_ARTEX_TRIPWIRE_FIELD'] ?? '' ?>", ""]
     if cfg.tripwire_openapi_paths:
         out += [f"# The fake openapi.json is answered by the proxy at {', '.join(cfg.tripwire_openapi_paths)}: "
-                "nothing to plant.", ""]
+                "nothing to plant.",
+                "# To lead an agent there, name it in a script your pages load, not in an HTML comment:",
+                js_trap(cfg.tripwire_openapi_paths[0], "__apiDocs"), ""]
     if cfg.decoy_surfaces:
         paths = ", ".join(SURFACE_PATHS[name] for name in SURFACES if name in cfg.decoy_surfaces)
         out += [f"# The decoy surfaces (decoy_surfaces) are answered by the proxy at {paths}, to clients it is",
                 "# stopping, in enforce mode: nothing to plant.", ""]
-    if cfg.callback_domain and (cfg.tripwire_openapi_paths or cfg.decoy_surfaces):
-        out += [f"# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts <token>."
-                f"{cfg.callback_domain},",
-                "# each made for one client. Point that domain at `artex-shield callbacks serve` (a wildcard DNS",
+    if cfg.tripwire_mcp_paths:
+        out += [f"# The decoy MCP server is answered by the proxy at {', '.join(cfg.tripwire_mcp_paths)}: JSON-RPC "
+                "in a POST.", "# Nothing to plant. To lead an agent there, name it in a script your pages load:",
+                js_trap(cfg.tripwire_mcp_paths[0], "__mcpEndpoint"), ""]
+    if cfg.callback_domain and (cfg.tripwire_openapi_paths or cfg.tripwire_mcp_paths or cfg.decoy_surfaces):
+        out += ["# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name",
+                f"# hosts <token>.{cfg.callback_domain}, each made for one client.",
+                "# Point that domain at `artex-shield callbacks serve` (a wildcard DNS",
                 "# record), or read its DNS query log with `artex-shield callbacks read`, to see who reaches one.", ""]
     if not out:
         return ("# Nothing to plant. Set canary_secret, honeytoken_secret, lure_secret, git_decoy_secret, "

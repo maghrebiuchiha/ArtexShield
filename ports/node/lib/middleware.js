@@ -5,6 +5,7 @@
 const { STATUS_CODES } = require("http");
 const { strip } = require("./py");
 const { unquote } = require("./py");
+const { framingKind } = require("./framing");
 
 /** Lower-case header names in arrival order; repeats joined (cookies with "; "). */
 function rawHeaderMap(rawHeaders) {
@@ -50,7 +51,9 @@ function reply(d) {
 }
 
 function send(res, status, headers, body) {
-  for (const [k, v] of headers) res.setHeader(k, v);
+  const all = new Map();                            // Set-Cookie may come more than once
+  for (const [k, v] of headers) all.set(k, all.has(k) ? [].concat(all.get(k), v) : v);
+  for (const [k, v] of all) res.setHeader(k, v);
   res.statusCode = status;
   res.end(body);
 }
@@ -68,7 +71,7 @@ function hasBody(headers) {
   return (length !== "" && length !== "0") || headers.has("transfer-encoding");
 }
 
-/** Read the start of the body (up to `limit` bytes) for the honeytoken check
+/** Read the start of the body (up to `limit` bytes) for the shield
  * and leave the stream as it was, so the app and its body parsers read the
  * whole body as sent. Resolves with what was read.
  *
@@ -130,7 +133,19 @@ function readAhead(req, limit) {
   });
 }
 
-/** Call `fn(status, contentType)` when the response's head is written. */
+/** The headers `res` is about to be sent with, as [name, value] pairs; `given`: those passed to writeHead(). */
+function headersOf(res, given) {
+  const out = new Map(Object.entries(res.getHeaders()));
+  const own = new Map();
+  const pairs = Array.isArray(given) ? (Array.isArray(given[0]) ? given
+    : given.flatMap((k, i) => (i % 2 ? [] : [[k, given[i + 1]]]))) : Object.entries(given || {});
+  for (const [k, v] of pairs) own.set(String(k).toLowerCase(), (own.get(String(k).toLowerCase()) || []).concat(v));
+  for (const [k, v] of own) out.set(k, v);
+  return [...out].flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
+}
+
+/** Call `fn(status, contentType, headers)` when the response's head is written;
+ * `headers()` gives them all, as [name, value] pairs. */
 function watch(res, fn) {
   const writeHead = res.writeHead;
   let seen = false;
@@ -147,7 +162,7 @@ function watch(res, fn) {
       }
       if (!type) type = String(res.getHeader("content-type") || "");
       try {
-        fn(Number(statusCode), type);
+        fn(Number(statusCode), type, () => headersOf(res, given));
       } catch (e) {
         if (console && console.error) console.error("artex-shield: observe failed", e);
       }
@@ -161,7 +176,7 @@ function artexShield(shield) {
   return function artexShieldMiddleware(req, res, next) {
     const facts = requestFacts(shield, req);
     const { headers, path, query, ip, peer } = facts;
-    const reading = shield.readsBody && hasBody(headers) ? readAhead(req, shield.cfg.honeytokenBodyLimit) : null;
+    const reading = shield.readsBody && hasBody(headers) ? readAhead(req, shield.bodyLimit) : null;
     const decide = (body) => {
       const d = shield.check(ip, req.method, path, query, headers, body);
       if (d.decoy) {                            // a decoy answers, whatever the decision
@@ -183,7 +198,10 @@ function artexShield(shield) {
         req.artexTripwireField = field;
         if (res.locals && typeof res.locals === "object") res.locals.artexTripwireField = field;
       }
-      watch(res, (status, type) => shield.observe(ip, path, status, d.induced, type, d.method));
+      watch(res, (status, type, sent) => {
+        shield.observe(ip, path, status, d.induced, type, d.method);
+        if (shield.cfg.decoyHeaders) shield.observeHeaders(ip, path, status, sent());
+      });
       return next();
     };
     if (reading === null) return decide(null);
@@ -221,4 +239,53 @@ function upgradeGuard(shield) {
   };
 }
 
-module.exports = { artexShield, handler, upgradeGuard, reply, splitTarget, rawHeaderMap, readAhead };
+const HEADER_LINE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[\t\x20-\x7e\x80-\xff]*$/;
+// What Node's parser calls a chunk that is not as it must be. A body cut off is HPE_INVALID_EOF_STATE.
+const CHUNK_CODES = new Set(["HPE_INVALID_CHUNK_SIZE", "HPE_STRICT", "HPE_CR_EXPECTED", "HPE_LF_EXPECTED"]);
+const REFUSED = { HPE_HEADER_OVERFLOW: 431, HPE_CHUNK_EXTENSIONS_OVERFLOW: 413, ERR_HTTP_REQUEST_TIMEOUT: 408 };
+
+/** What Node refused, told to the shield (framingProbes). err.rawPacket is
+ * what it was reading: the request's head too, when head and body came
+ * together, as a probe's do. */
+function report(shield, err, socket) {
+  if (!shield.cfg.framingProbes || !Buffer.isBuffer(err.rawPacket)) return;
+  const raw = err.rawPacket.toString("latin1", 0, 65536);
+  const lines = raw.split("\r\n");
+  const [method, url, version] = lines[0].split(" ");
+  const head = /^HTTP\/1\.[01]$/.test(version || "");
+  const end = raw.indexOf("\r\n\r\n");
+  let kind = head ? framingKind(raw) : "";
+  if (!kind && CHUNK_CODES.has(err.code) && (!head || (end >= 0 && err.bytesParsed >= end + 4))) kind = "chunk";
+  if (!kind) return;
+  const pairs = [];
+  for (const line of head ? lines.slice(1) : []) {
+    if (!line) break;
+    if (HEADER_LINE.test(line)) pairs.push(line.slice(0, line.indexOf(":")), strip(line.slice(line.indexOf(":") + 1)));
+  }
+  const headers = rawHeaderMap(pairs);
+  const ip = shield.clientIp(socket.remoteAddress || "", headers.get("x-forwarded-for") || null);
+  shield.malformed(ip, kind, head ? method.slice(0, 16) : "", head ? splitTarget(url).path : "", headers.get("user-agent") || "");
+}
+
+/** For server.on("clientError"): tells the shield which requests Node refused
+ * for their framing, and answers them as Node does when no one listens.
+ *
+ *   server.on("clientError", clientError(shield));
+ */
+function clientError(shield) {
+  return function artexShieldClientError(err, socket) {
+    try {
+      report(shield, err, socket);
+    } catch (e) {
+      if (shield.cfg.logger && shield.cfg.logger.error) shield.cfg.logger.error("artex-shield: clientError failed", e);
+    }
+    const answered = socket._httpMessage && socket._httpMessage.headersSent;
+    if (socket.writable && !answered && err.code !== "ECONNRESET") {
+      const status = REFUSED[err.code] || 400;
+      socket.write(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\n\r\n`);
+    }
+    socket.destroy(err);
+  };
+}
+
+module.exports = { artexShield, handler, upgradeGuard, clientError, reply, splitTarget, rawHeaderMap, readAhead };

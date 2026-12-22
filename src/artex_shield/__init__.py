@@ -40,4 +40,4 @@ __all__ = ["Shield", "Config", "Engagement", "Decision", "ShieldWSGI", "ShieldAS
            "TRIPWIRE_PLACES", "Tripwire", "tripwire_token", "read_tripwire", "tripwire_field", "tripwire_openapi",
            "SURFACES", "callback_domain",
            "Honeytokens", "make_honeytokens", "honeytoken_js", "honeytoken_html"]
-__version__ = "1.0.0"
+__version__ = "1.2.0"

@@ -171,18 +171,36 @@ function stripSqlComments(text) {
   return out.join("");
 }
 
-/** The decoded path, then each decoded query name and value, joined by NUL. */
-function urlText(path, query) {
+/** `text` with fullwidth characters as the ASCII ones they stand for, as an app reads them that brings text to one
+ * form; but a run of nothing but the marks Chinese and Japanese prose is typed with, space ! ( ) , : ; ? ~, stays. */
+function halfwidth(text) {
+  return !/[\u3000\uff01-\uff5e]/.test(text) ? text : text.replace(/[\u3000\uff01-\uff5e]+/g, (run) => (!/[^\u3000\uff01\uff08\uff09\uff0c\uff1a\uff1b\uff1f\uff5e]/.test(run)
+    ? run : run.replace(/[^]/g, (c) => (c === "\u3000" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xfee0)))));
+}
+
+/** The decoded path, then each decoded query name and value, joined by NUL. With SQL comments in it, the same twice
+ * more, the comments as spaces: taken over the whole (a comment can run from one value into the next), and in each
+ * part alone (a slash-star in one value hides nothing of the next). With fullwidth characters in it, all of these
+ * again with the ASCII they stand for. */
+function urlTexts(path, query) {
   const parts = [decode(path)];
   for (const pair of query.split("&")) {
     if (!pair) continue;
     const eq = pair.indexOf("=");
     parts.push(decode(eq < 0 ? pair : pair.slice(0, eq)), decode(eq < 0 ? "" : pair.slice(eq + 1)));
   }
-  return parts.join("\x00");
+  const texts = new Set();
+  for (const some of [parts, parts.map(halfwidth)]) {
+    const text = some.join("\x00");
+    if (texts.has(text)) break;                     // nothing fullwidth in it
+    texts.add(text);
+    const whole = stripSqlComments(text);
+    if (whole !== null) texts.add(whole).add(some.map((part) => stripSqlComments(part) ?? part).join("\x00"));
+  }
+  return Array.from(texts);
 }
 
 module.exports = {
   decode, normPath, prefixes, hosts, hostUnder, under, extension, induced, ownPage, paramNames, stripSqlComments,
-  urlText,
+  urlTexts, halfwidth,
 };

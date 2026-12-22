@@ -95,6 +95,7 @@ final class Runner
         }
         $store = $dir !== null ? new FileStore($dir) : (function_exists('wp_cache_get') ? new ObjectCacheStore() : new MemoryStore());
         $this->shield = new Shield(options($case['config'] ?? null, $t0), $store, fn (): float => $this->now);
+        $this->shield->seed = static fn (): string => str_repeat("\0", 16);         // what decoy_headers draws from
     }
 
     private function fail(string $where, string $message): void
@@ -159,6 +160,12 @@ final class Runner
             if ($got !== $step['expect']) {
                 $this->fail($where, 'client check answered ' . json_encode($got) . ', expected ' . json_encode($step['expect']));
             }
+        } elseif (isset($step['answered'])) {
+            $a = $step['answered'];
+            $s->observeHeaders($a['ip'], $a['path'], $a['status'], $a['headers']);
+        } elseif (isset($step['malformed'])) {
+            $m = $step['malformed'];
+            $s->malformed($m['ip'], $m['kind'], $m['method'] ?? '', $m['path'] ?? '', $m['user_agent'] ?? '');
         } elseif (array_key_exists('unblock', $step)) {
             $got = $s->unblock($step['unblock']);
             if ($got !== $step['expect']) {
@@ -299,6 +306,27 @@ check('the decoy .git/, byte for byte, and its answers', function () use ($data)
             same([$item['status'], $item['headers'], $item['body_base64']],
                 [$r['status'], $r['headers'], base64_encode($r['body'])], "{$item['method']} {$item['path']}");
         }
+    }
+});
+
+check('what the decoy MCP server answers', function () use ($data) {
+    truthy(count($data['mcp_replies']) > 40);
+    foreach ($data['mcp_replies'] as $item) {
+        $got = Decoys::mcpReply($item['method'], base64_decode($item['body_base64']), $item['token'], $item['callback_domain']);
+        same([$item['status'], $item['headers'], $item['body']], [$got['status'], $got['headers'], $got['body']], $item['body_base64']);
+    }
+});
+
+check('the headers decoys wear: shapes, samples, and what they become', function () use ($data) {
+    foreach ($data['decoy_headers']['masks'] as $item) {
+        same($item['mask'], Decoys::headerMask($item['value']), $item['value']);
+    }
+    foreach ($data['decoy_headers']['samples'] as $item) {
+        same($item['sample'], Decoys::headerSample($item['headers']));
+    }
+    foreach ($data['decoy_headers']['worn'] as $item) {
+        same($item['common'], Decoys::siteHeaders($item['samples']));
+        same($item['expect'], Decoys::dress($item['headers'], $item['common'], hex2bin($item['seed']), $item['path']));
     }
 });
 

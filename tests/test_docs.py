@@ -118,6 +118,35 @@ class ArtexTable(unittest.TestCase):
             self.assertTrue(source.strip(), behaviour)
 
 
+class Release(unittest.TestCase):
+    """One version number for every implementation, and a changelog entry for it."""
+
+    def test_every_version_is_the_same_and_the_changelog_s_latest(self):
+        found = {}
+        for path, rx in (("src/artex_shield/__init__.py", r'^__version__ = "([^"]+)"$'),
+                         ("pyproject.toml", r'^version = "([^"]+)"$'),
+                         ("ports/node/package.json", r'^  "version": "([^"]+)",$'),
+                         ("ports/openresty/lib/resty/artex_shield.lua", r'\b_VERSION = "([^"]+)"'),
+                         ("ports/php/artex-shield/artex-shield.php", r"^ \* Version: +(\S+)$"),
+                         ("ports/php/artex-shield/readme.txt", r"^Stable tag: (\S+)$"),
+                         ("CHANGELOG.md", r"^## (\d\S*) \(")):
+            m = re.search(rx, read(path), re.M)
+            self.assertIsNotNone(m, path)
+            found[path] = m.group(1)
+        self.assertEqual(len(set(found.values())), 1, found)
+        entries = re.findall(r"^= (\d\S*) =$", read("ports/php/artex-shield/readme.txt"), re.M)
+        self.assertEqual(entries[0], found["pyproject.toml"], "the plugin's changelog has no entry for it")
+
+    def test_the_settings_the_changelog_names_exist(self):
+        from dataclasses import fields
+        from artex_shield import Config
+        from artex_shield.proxy import Settings
+        known = {f.name for f in fields(Config)} | {f.name for f in fields(Settings)}
+        named = {n for n in re.findall(r"`([a-z0-9]+(?:_[a-z0-9]+)+)`", read("CHANGELOG.md"))} - {"waf_differential"}
+        self.assertGreater(len(named), 10)
+        self.assertEqual(named - known, set())
+
+
 class PortScans(unittest.TestCase):
     """docs/port-scans.md shows the firewall files as they are, the files agree
     on the site's ports, and its ARTEX facts are from the baseline's commit."""

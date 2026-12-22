@@ -7,7 +7,7 @@
 //
 // Outside this repository, require("artex-shield") instead of "../lib".
 const http = require("http");
-const { Shield, handler, upgradeGuard, makeCanaries, robotsTxtBlock, htmlTrap } = require("../lib");
+const { Shield, handler, upgradeGuard, clientError, makeCanaries, robotsTxtBlock, htmlTrap } = require("../lib");
 
 // Your own long random string: it decides the decoys, so one copied from here would let anyone work them out.
 const secret = process.env.ARTEX_SECRET || "";
@@ -35,6 +35,7 @@ function app(req, res) {
 }
 
 const server = http.createServer(handler(shield, app));
+server.on("clientError", clientError(shield));   // with framingProbes: true, what Node refused for its framing
 const guard = upgradeGuard(shield);
 server.on("upgrade", (req, socket) => {
   if (!guard(req, socket)) return;               // a blocked client never opens a socket

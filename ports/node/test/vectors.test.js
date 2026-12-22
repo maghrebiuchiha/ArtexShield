@@ -11,6 +11,8 @@ const {
   readTripwire, tripwireField, tripwireOpenapi, callbackDomain, chainLink,
 } = require("../lib");
 const ip = require("../lib/ip");
+const { framingKind } = require("../lib/framing");
+const { dress, headerMask, headerSample, mcpReply, siteHeaders } = require("../lib/decoys");
 
 const SPEC = process.env.ARTEX_SPEC || path.join(__dirname, "..", "..", "..", "spec");     // ARTEX_SPEC: another spec/ directory
 const data = JSON.parse(fs.readFileSync(path.join(SPEC, "vectors.json"), "utf8"));
@@ -49,6 +51,7 @@ class Runner {
     this.failures = [];
     this.now = t0;
     this.shield = new Shield(options(c.config, t0), () => this.now);
+    this.shield.seed = () => Buffer.alloc(16);          // what decoyHeaders draws new values from
   }
 
   fail(where, message) {
@@ -94,6 +97,12 @@ class Runner {
       if (JSON.stringify(got) !== JSON.stringify(step.expect)) {
         this.fail(where, `client check answered ${JSON.stringify(got)}, expected ${JSON.stringify(step.expect)}`);
       }
+    } else if (step.answered) {
+      const a = step.answered;
+      s.observeHeaders(a.ip, a.path, a.status, a.headers);
+    } else if (step.malformed) {
+      const m = step.malformed;
+      s.malformed(m.ip, m.kind, m.method || "", m.path || "", m.user_agent || "");
     } else if ("unblock" in step) {
       const got = s.unblock(step.unblock);
       if (got !== step.expect) this.fail(where, `unblock returned ${got}, expected ${step.expect}`);
@@ -165,6 +174,33 @@ test("configs the reference refuses are refused", () => {
   for (const item of data.config_errors) {
     assert.throws(() => makeConfig(options(item.config, data.t0)), Error, JSON.stringify(item));
   }
+});
+
+test("what the decoy MCP server answers", () => {
+  assert.ok(data.mcp_replies.length > 40);
+  for (const item of data.mcp_replies) {
+    const got = mcpReply(item.method, Buffer.from(item.body_base64, "base64"), item.token, item.callback_domain);
+    assert.deepStrictEqual([got.status, got.headers, got.body.toString("utf8")], [item.status, item.headers, item.body]);
+  }
+});
+
+test("the headers decoys wear: shapes, samples, and what they become", () => {
+  const { masks, samples, worn } = data.decoy_headers;
+  for (const { value, mask } of masks) assert.strictEqual(headerMask(value), mask, value);
+  for (const { headers, sample } of samples) assert.deepStrictEqual(headerSample(headers), sample);
+  for (const w of worn) {
+    assert.deepStrictEqual(siteHeaders(w.samples), w.common);
+    assert.deepStrictEqual(dress(w.headers, w.common, Buffer.from(w.seed, "hex"), w.path), w.expect);
+  }
+});
+
+test("the kind of ambiguity in each request head", () => {
+  assert.ok(data.framing_kinds.length > 50);
+  for (const { kind, head_base64: head } of data.framing_kinds) {
+    const raw = Buffer.from(head, "base64");
+    assert.strictEqual(framingKind(raw), kind, JSON.stringify(raw.toString("latin1")));
+  }
+  assert.throws(() => new Shield({ logger: null }).malformed("192.0.2.1", "clte"), /not one of/);
 });
 
 test("strikes outlive an evicted track, until strikeMemory after the block ends; unblock forgets them", () => {

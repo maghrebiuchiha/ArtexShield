@@ -1,11 +1,12 @@
 name: artex-watch
 
 # Weekly: clone ARTEX and check that the User-Agents, pacing limits, harvest
-# rules, API path list, opening probe, bundled tools and browser behaviour
-# artex-shield relies on are still there (tools/artex_watch.py). If anything changed, one issue labelled
-# artex-drift says exactly what; it is updated when the findings change and
-# closed when none are left. On a pull request that touches the watcher, the
-# same check runs as a status check and files nothing.
+# rules, API path list, opening probe, WAF disguises, races, smuggling probes,
+# AI endpoint paths, decoy rules, bundled tools and browser behaviour
+# artex-shield relies on are still there (tools/artex_watch.py). If anything
+# changed, one issue labelled artex-drift says exactly what; it is updated when
+# the findings change and closed when none are left. On a pull request that
+# touches the watcher, the same check runs as a status check and files nothing.
 
 on:
   schedule:

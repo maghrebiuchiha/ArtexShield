@@ -29,6 +29,15 @@ switch ($path) {
         do_action('artex_shield_tripwire_field');
         echo '<input name="username"></form></body></html>', "\n";
         break;
+    case '/shop':
+        // What a shop plugin and a security plugin add to its pages.
+        header('Content-Type: text/html; charset=UTF-8');
+        header('X-Request-Id: ' . bin2hex(random_bytes(8)));
+        header("Content-Security-Policy: default-src 'self'");
+        header('Set-Cookie: shop_session=' . bin2hex(random_bytes(8)) . 'xyz; path=/; HttpOnly');
+        header('Set-Cookie: theme=dark; path=/', false);
+        echo '<!doctype html><html><body>shop</body></html>', "\n";
+        break;
     case '/robots.txt':
         header('Content-Type: text/plain; charset=utf-8');
         echo apply_filters('robots_txt', "User-agent: *\nDisallow: /wp-admin/\n", true);

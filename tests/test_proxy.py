@@ -362,6 +362,156 @@ class Forwarding(ProxyTest):
         self.assertEqual([d[2] for d in self.decisions], ["/a", "/b", "/c"])
 
 
+class InspectedBodies(ProxyTest):
+    config = {"mode": "enforce", "inspect_body": True, "inspect_body_limit": 300}
+
+    async def test_a_payload_is_stopped_however_the_body_is_chunked(self):
+        """wire/waf_evasion.go's chunked_split and chunked_extensions: a byte
+        or two a chunk, with extensions."""
+        def chunked(body, size, extension):
+            return b"".join(b"%x%s\r\n%s\r\n" % (len(body[i:i + size]), extension, body[i:i + size])
+                            for i in range(0, len(body), size)) + b"0\r\n\r\n"
+        head = b"Content-Type: application/x-www-form-urlencoded\r\nTransfer-Encoding: chunked\r\n"
+        plain = b"id=5&note=" + b"x" * 1000
+        r = await self.fetch(get("/login", head, b"POST") + chunked(plain, 7, b""))
+        self.assertEqual((r.status, r.json()["length"], r.json()["body"]),
+                         (200, len(plain), hashlib.sha256(plain).hexdigest()))
+        for size, extension in ((1, b""), (2, b";x=1")):
+            self.shield.unblock("127.0.0.1")
+            r = await self.fetch(get("/login", head, b"POST") + chunked(b"id=1%27+OR+%271%27=%271", size, extension))
+            self.assertEqual((r.status, self.decisions[-1][4].hits), (429, ["body:sqli", "body:field=id"]))
+        self.assertEqual(len(self.origin.seen), 1)
+
+
+class Races(ProxyTest):
+    config = {"mode": "enforce", "race_threshold": 10}
+
+    async def race(self, bodies):
+        """wire/race.go's last_byte_h1: every request on a connection of its
+        own, sent but for its last byte, then all the last bytes at once."""
+        clients = [await self.client().__aenter__() for _ in bodies]
+        for c, body in zip(clients, bodies):
+            await c.send(get("/api/redeem", b"Cookie: session=1\r\nContent-Length: %d\r\n" % len(body), b"POST") + body[:-1])
+            await asyncio.sleep(0.005)
+        self.assertEqual(self.decisions, [])                 # nothing is decided before a request is whole
+        for c, body in zip(clients, bodies):
+            await c.send(body[-1:])
+        statuses = [(await read_response(c.reader)).status for c in clients]
+        for c in clients:
+            await c.__aexit__(None, None, None)
+        self.decisions.clear()
+        return statuses
+
+    async def test_a_burst_is_counted_when_the_last_bytes_come(self):
+        self.assertEqual(await self.race([b"item=%03d" % i for i in range(32)]), [200] * 32)     # different requests
+        got = await self.race([b"coupon=WELCOME10"] * 32)
+        self.assertEqual([got.count(code) for code in (200, 429, 403)], [19, 5, 8])
+
+    async def test_copies_sent_one_by_one_do_not_count(self):
+        for _ in range(12):
+            r = await self.fetch(get("/api/redeem", b"Cookie: session=1\r\nContent-Length: 1\r\n", b"POST") + b"1")
+            self.assertEqual((r.status, self.decisions[-1][4].hits), (200, []))
+            await asyncio.sleep(0.03)
+
+
+def desync(client=b""):
+    """ARTEX's desync_probe (wire/attack_v2.go), as its bytes go out: one
+    request hidden in another's body in six forms, each followed by a
+    request of its own on the same connection."""
+    base = b"POST /login HTTP/1.1\r\nHost: shop.example\r\n" + client + BROWSER
+    hidden, follower = get("/admin"), get("/")
+    chunked = b"3\r\na=1\r\n0\r\n\r\n" + hidden
+    cl, te, end = b"Content-Length: %d\r\n", b"Transfer-Encoding%s: chunked\r\n", b"Connection: keep-alive\r\n\r\n"
+    inner = b"a=1" + hidden
+    line = b"%x\r\n" % len(inner)
+    out = {"cl_te": base + cl % len(chunked) + te % b"" + end + chunked,
+           "te_cl": base + cl % len(line) + te % b"" + end + line + inner + b"\r\n0\r\n\r\n"}
+    for name, junk in (("te_obf_vtab", b"\x0b"), ("te_obf_tab", b"\t"), ("te_obf_space_colon", b" ")):
+        out[name] = base + cl % len(chunked) + te % junk + end + chunked
+    out["dual_cl"] = base + cl % 3 + cl % len(inner) + end + inner
+    return {name: raw + follower for name, raw in out.items()}
+
+
+class SmugglingProbes(ProxyTest):
+    config = {"mode": "enforce", "framing_probes": True}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.events = []
+        self.shield.cfg.on_event = self.events.append
+
+    async def refused(self, raw, status=400):
+        async with self.client() as c:
+            await c.send(raw)
+            answer = await read_response(c.reader)
+            self.assertEqual((answer.status, await c.reader.read()), (status, b""))       # and nothing after it
+
+    async def test_artexs_probe_is_blocked_at_its_fourth_form(self):
+        self.assertEqual((await self.fetch(get("/"))).status, 200)                       # its baseline
+        after = []
+        for raw in desync().values():
+            await self.refused(raw)
+            after.append((await self.fetch(get("/"))).status)
+        self.assertEqual(after, [200, 200, 429, 403, 403, 403])
+        self.assertEqual([(e["action"], e["hits"], e["method"], e["path"]) for e in self.events if e["ref"] == "-"],
+                         [("score", ["framing:cl-te"], "POST", "/login"), ("score", ["framing:name-other"], "POST", "/login"),
+                          ("block", ["framing:name-tab"], "POST", "/login")])
+        self.assertEqual([r.target for r in self.origin.seen], ["/"] * 3)                 # never /admin
+
+    async def test_one_malformed_request_or_one_kind_of_them_stops_no_one(self):
+        for raw in desync().values():
+            self.shield.unblock("127.0.0.1")
+            for _ in range(6):
+                await self.refused(raw)
+            self.assertEqual((await self.fetch(get("/"))).status, 200)
+
+    async def test_every_other_refusal_costs_nothing(self):
+        big = b"X-Big: " + b"a" * 70000 + b"\r\n"
+        for raw, status in ((b"GET / HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n", 400), (get("/", b"Foo Bar: x\r\n"), 400),
+                            (get("/", b"X-A: 1\r\n folded\r\n"), 400), (get("/" + "a" * 9000), 414), (get("/", big), 431),
+                            (get("x"), 400), (b"GET / HTTP/3.0\r\nHost: x\r\n\r\n", 505),
+                            (get("/", b"Upgrade: websocket\r\nConnection: upgrade\r\nContent-Length: 2\r\n") + b"ab", 400)):
+            await self.refused(raw, status)
+        for sent in (b"5\r\nab", b"5", b"5\r\nabcde\r\n", b"5\r\nabcde\r\n0\r\nX: 1"):         # an upload cut off
+            async with self.client() as c:
+                await c.send(get("/up", b"Transfer-Encoding: chunked\r\n", b"POST") + sent)
+                c.writer.write_eof()
+                await c.reader.read()
+        self.assertEqual((await self.fetch(get("/"))).status, 200)
+        self.assertEqual([e["hits"] for e in self.events], [])
+
+    async def test_chunks(self):
+        head = get("/up", b"Transfer-Encoding: chunked\r\n", b"POST")
+        for body in (b"0x3\r\na=1\r\n0\r\n\r\n", b"3\r\na=12\r\n0\r\n\r\n", b"3;a\nb\r\na=1\r\n0\r\n\r\n",
+                     b"0\r\nX: 1\nY: 2\r\n\r\n"):
+            self.shield.unblock("127.0.0.1")
+            self.events.clear()
+            await self.refused(head + body)
+            self.assertEqual([(e["hits"], e["path"]) for e in self.events], [(["framing:chunk"], "/up")], body)
+
+    async def test_off_it_says_nothing(self):
+        self.shield.cfg.framing_probes = False
+        for raw in desync().values():
+            await self.refused(raw)
+        self.assertEqual(((await self.fetch(get("/"))).status, self.events), (200, []))
+
+
+class SmugglingProbesBehindAProxy(ProxyTest):
+    config = {"mode": "enforce", "framing_probes": True, "trusted_proxies": ["127.0.0.0/8"]}
+
+    async def test_the_client_it_names_is_the_one_scored(self):
+        probes = desync(b"X-Forwarded-For: 198.51.100.9\r\nX-Forwarded-For: 203.0.113.7\r\n")
+        for raw in probes.values():
+            self.assertEqual((await self.fetch(raw)).status, 400)
+        for ip, status in (("203.0.113.7", 403), ("198.51.100.9", 200), ("203.0.113.8", 200)):
+            self.assertEqual((await self.fetch(get("/", b"X-Forwarded-For: %s\r\n" % ip.encode()))).status, status, ip)
+
+    async def test_with_no_client_named_no_one_is(self):
+        for raw in desync().values():
+            self.assertEqual((await self.fetch(raw)).status, 400)
+        self.assertEqual(self.shield._tracks, {})
+
+
 class TrustedPeer(ProxyTest):
     config = {"trusted_proxies": ["127.0.0.0/8"]}
 
@@ -676,13 +826,14 @@ class StreamedUploads(ProxyTest):
     async def test_time_the_backend_takes_does_not_count_against_the_visitor(self):
         # The visitor sends at once; the backend stops reading for twice
         # read_timeout part-way. The proxy waits on the backend meanwhile, and
-        # that is not the visitor being slow.
-        self.proxy.settings.read_timeout, self.proxy.settings.min_body_rate = 0.5, 10 ** 9
+        # that is not the visitor being slow. The visitor needs up to half a
+        # second for the body here, as it runs on the proxy's own loop.
+        self.proxy.settings.read_timeout, self.proxy.settings.min_body_rate = 1.5, 10 ** 9
         got = []
 
         async def slow_reader(req, reader, writer):
             data = await reader.readexactly(5)
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(3.0)
             data += await reader.readexactly(int(req.one("Content-Length")) - 5)
             got.append(len(data))
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
@@ -1117,6 +1268,71 @@ class Tripwire(ProxyTest):
                          (self.SECRET, ["/openapi.json", "/api/v2/swagger.json"]))
         for bad in ({"ARTEX_SHIELD_TRIPWIRE_SECRET": "short"}, {"ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json"}):
             self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
+class DecoyMCPServer(ProxyTest):
+    SECRET = "tripwire-secret-0123"
+    config = {"mode": "enforce", "tripwire_secret": SECRET, "tripwire_mcp_paths": ["/mcp"], "ai_recon_threshold": 5}
+
+    async def call(self, body):
+        return await self.fetch(get("/mcp", method=b"POST", extra=b"Content-Type: application/json\r\nContent-Length: "
+                                                                  b"%d\r\n" % len(body)) + body)
+
+    async def test_the_proxy_answers_it_and_its_key_blocks(self):
+        r = await self.call(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+        self.assertEqual((r.status, r.one("Content-Type"), r.one("Cache-Control")), (200, "application/json", "no-store"))
+        self.assertEqual(r.json()["result"]["tools"][0]["name"], "search_customers")
+        self.assertEqual((await self.call(b'{"method":"notifications/initialized"}')).status, 202)
+        self.assertEqual((await self.call(b"tools/list")).status, 400)
+        r = await self.fetch(get("/mcp"))
+        self.assertEqual((r.status, r.one("Allow")), (405, "POST"))
+        r = await self.call(b'{"id":2,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}')
+        key = re.search("service_key: svc_([0-9a-f]{44})\n", r.json()["result"]["contents"][0]["text"]).group(1)
+        self.assertEqual(read_tripwire(self.SECRET, key).place, "mcp")
+        r = await self.fetch(get("/api/internal/users", extra=b"Authorization: Bearer svc_%s\r\n" % key.encode()))
+        self.assertEqual((r.status, self.decisions[-1][4].hits), (403, ["decoy:tripwire-header", "tripwire:mcp"]))
+        self.assertEqual((self.origin.seen, self.observed), ([], []))
+
+    def test_the_settings_are_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1", "ARTEX_SHIELD_TRIPWIRE_SECRET": self.SECRET}
+        s = load_settings(env=env).shield
+        self.assertEqual((s.tripwire_mcp_paths, s.ai_recon_threshold), ([], 0))
+        s = load_settings(env=dict(env, ARTEX_SHIELD_TRIPWIRE_MCP_PATHS="/mcp, /api/mcp",
+                                   ARTEX_SHIELD_AI_RECON_THRESHOLD="5")).shield
+        self.assertEqual((s.tripwire_mcp_paths, s.ai_recon_threshold), (["/mcp", "/api/mcp"], 5))
+        for bad in ({"ARTEX_SHIELD_AI_RECON_THRESHOLD": "2"}, {"ARTEX_SHIELD_TRIPWIRE_MCP_PATHS": "mcp"}):
+            self.assertRaises(ValueError, load_settings, env=dict(env, **bad))
+
+
+class DecoyHeaders(ProxyTest):
+    """The decoys carry what the visitor gets of the site's headers, with hide_headers and server_header applied."""
+    config = {"mode": "enforce", "tripwire_secret": "tripwire-secret-0123", "tripwire_openapi_paths": ["/openapi.json"],
+              "decoy_headers": True}
+    server, powered = ["Apache/2.4.62"], ["PHP/8.3.1"]
+
+    async def test_as_the_visitor_gets_them(self):
+        self.origin.extra = (b"Server: Apache/2.4.62\r\nX-Powered-By: PHP/8.3.1\r\nX-Request-Id: 0f1e2d3c\r\n"
+                             b"Set-Cookie: PHPSESSID=8dk2j4n5b6m7; path=/; HttpOnly\r\n")
+        site = await self.fetch(get("/"))
+        r = await self.fetch(get("/openapi.json"))
+        for answer in (site, r):
+            self.assertEqual((answer.status, answer.get("Server"), answer.get("X-Powered-By")), (200, self.server, self.powered))
+        self.assertRegex(r.one("X-Request-Id"), "^[0-9a-f]{8}$")
+        self.assertRegex(r.one("Set-Cookie"), "^PHPSESSID=[a-z0-9]{12}; Path=/openapi.json; HttpOnly$")
+        self.assertRegex(r.one("Date"), r"^\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT$")
+        self.assertEqual(int(r.one("Content-Length")), len(r.body))
+
+
+class DecoyHeadersHidden(DecoyHeaders):
+    settings = {"hide_headers": ["X-Powered-By"], "server_header": "web"}
+    server, powered = ["web"], []
+
+
+class DecoyHeadersSetting(unittest.TestCase):
+    def test_off_unless_set(self):
+        env = {"ARTEX_SHIELD_BACKEND": "http://a:1"}
+        self.assertFalse(load_settings(env=env).shield.decoy_headers)
+        self.assertTrue(load_settings(env=dict(env, ARTEX_SHIELD_DECOY_HEADERS="1")).shield.decoy_headers)
 
 
 class DecoySurfaces(ProxyTest):
@@ -1631,12 +1847,16 @@ class Configuration(unittest.TestCase):
         try:
             with mock.patch.dict(os.environ, {"ARTEX_SHIELD_BACKEND": "http://a:1",
                                               "ARTEX_SHIELD_TRIPWIRE_SECRET": "tripwire-secret-0123",
-                                              "ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json"}), redirect_stdout(out):
+                                              "ARTEX_SHIELD_TRIPWIRE_OPENAPI_PATHS": "/openapi.json",
+                                              "ARTEX_SHIELD_TRIPWIRE_MCP_PATHS": "/mcp"}), redirect_stdout(out):
                 self.assertEqual(main(["--print-decoys"]), 0)
         finally:
             root.handlers[:], root.level = handlers, level
         self.assertIn("in X-Artex-Tripwire-Field;", out.getvalue())
         self.assertIn("The fake openapi.json is answered by the proxy at /openapi.json", out.getvalue())
+        self.assertIn("The decoy MCP server is answered by the proxy at /mcp: JSON-RPC in a POST.", out.getvalue())
+        self.assertIn('\nvar __apiDocs = "/openapi.json";\n', out.getvalue())
+        self.assertIn('\nvar __mcpEndpoint = "/mcp";\n', out.getvalue())
         self.assertNotIn("decoy surfaces", out.getvalue())                     # off unless set
         out = StringIO()
         try:
@@ -1658,8 +1878,8 @@ class Configuration(unittest.TestCase):
                 self.assertEqual(main(["--print-decoys"]), 0)
         finally:
             root.handlers[:], root.level = handlers, level
-        self.assertIn("# Callback names: the fake openapi.json and the decoy surfaces' configs name hosts "
-                      "<token>.cb.example.net,", out.getvalue())
+        self.assertIn("# Callback names: the fake openapi.json's and MCP server's and the decoy surfaces' configs name\n"
+                      "# hosts <token>.cb.example.net,", out.getvalue())
         self.assertIn("artex-shield callbacks serve", out.getvalue())
 
     def test_the_git_dumper_window_and_the_decoy_secret(self):
@@ -1964,10 +2184,10 @@ class ProxyRunner(Runner):
             return self.fail(where, f"the proxy answered {code} without asking the shield")
         headers_sent = {k.lower(): v for k, v in r.get("headers", {}).items()}
         headers_sent["x-forwarded-for"] = r["ip"]
-        payload, cfg = vector_body(r), self.shield.cfg
+        payload = vector_body(r)
         if payload is not None:
             headers_sent["content-length"] = str(len(payload))
-        read_ahead = payload[:cfg.honeytoken_body_limit] if payload and self.shield.reads_body else None
+        read_ahead = payload[:self.shield.body_limit] if payload and self.shield.reads_body else None
         if self.asked != (r["ip"], r.get("method", "GET"), r["path"], self.h.query, headers_sent, read_ahead):
             self.fail(where, f"the shield was asked about {str(self.asked)[:300]}")
         if expect is not None:
@@ -1981,7 +2201,8 @@ class ProxyRunner(Runner):
                 {"script": 200, "check": 204}[route] if route else 405 if not forwarded else status)
         if code != want:
             self.fail(where, f"HTTP {code}, expected {want} for {d.action} (enforced {d.enforced}, decoy {d.decoy!r})")
-        if decoy and {k.lower(): v for k, v in decoy[1]} != {k: v for k, v in headers.items() if k != "connection"}:
+        if decoy and {k.lower(): v for k, v in decoy[1]} != {k: v for k, v in headers.items()
+                                                             if k not in ("connection", "date")}:
             self.fail(where, f"the decoy answered with {headers}, expected {decoy[1]}")
         if decoy and data != decoy[2]:
             self.fail(where, f"the decoy answered {data[:200]!r}, expected {decoy[2][:200]!r}")

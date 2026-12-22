@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const http = require("http");
 const net = require("net");
 const crypto = require("crypto");
-const { Shield, handler, artexShield, upgradeGuard, makeHoneytokens, makeGitDecoy, readTripwire } = require("../lib");
+const { Shield, handler, artexShield, upgradeGuard, clientError, makeHoneytokens, makeGitDecoy, readTripwire } = require("../lib");
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const BROWSER = { "User-Agent": CHROME, Accept: "text/html", "Accept-Language": "en-GB" };
@@ -155,6 +155,108 @@ test("honeytokens: a planted key in a body is blocked before the app", async () 
   assert.strictEqual(r.status, 403);
   assert.deepStrictEqual(s.reached, []);
   await s.close();
+});
+
+test("request bodies: a payload is stopped before the app, and the app still reads an ordinary body whole", async () => {
+  const s = await site({ mode: "enforce", inspectBody: true, inspectBodyLimit: 200 });
+  const post = (body, type) => request(s.port, { method: "POST", path: "/api/report", body,
+    headers: { ...BROWSER, "Content-Type": type, "Transfer-Encoding": "chunked" } });
+  const plain = `id=5&note=${"x".repeat(3000)}`;
+  assert.strictEqual((await post([plain.slice(0, 50), plain.slice(50)], "application/x-www-form-urlencoded")).status, 200);
+  assert.strictEqual(s.reached.length, 1);
+  const bad = JSON.stringify({ id: "1' OR '1'='1" }).replaceAll("'", "\\u0027");
+  assert.strictEqual((await post([bad.slice(0, 9), bad.slice(9)], "application/json")).status, 429);
+  assert.strictEqual(s.reached.length, 1);
+  await s.close();
+});
+
+test("encoding disguises: one request in three encodings is stopped, and the app still reads each body before it", async () => {
+  const s = await site({ mode: "enforce", encodingProbes: true });
+  const post = (type) => request(s.port, { method: "POST", path: "/login", body: ["user=sa", "m&pass=x"],
+    headers: { ...BROWSER, "Content-Type": `application/x-www-form-urlencoded${type}`, "Transfer-Encoding": "chunked" } });
+  assert.deepStrictEqual([(await post("")).status, (await post('; charset="utf-8"')).status, (await post("; x-ark=1")).status],
+    [200, 200, 429]);
+  assert.strictEqual(s.reached.length, 2);
+  assert.strictEqual((await post("; charset=ibm037")).status, 403);
+  await s.close();
+});
+
+test("race bursts: the last byte of 32 copies held back and let go at once, as ARTEX's RaceHTTP does", async () => {
+  const s = await site({ mode: "enforce", raceThreshold: 10 });
+  const race = async (n, bodyOf) => {
+    const sent = await Promise.all(Array.from({ length: n }, (_, i) => new Promise((resolve, reject) => {
+      const body = bodyOf(i);
+      const socket = net.connect(s.port, "127.0.0.1", () => {
+        socket.write(`POST /api/redeem HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\nCookie: session=1\r\n`
+          + `Accept-Language: en\r\nUser-Agent: ${BROWSER["User-Agent"]}\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, -1)}`,
+        () => resolve([socket, body.slice(-1)]));
+      });
+      socket.on("error", reject);
+    })));
+    await new Promise((r) => setTimeout(r, 50));
+    const answers = sent.map(([socket, last]) => new Promise((resolve) => {
+      socket.once("data", (d) => { resolve(Number(d.toString().split(" ")[1])); socket.destroy(); });
+      socket.write(last);
+    }));
+    return Promise.all(answers);
+  };
+  const apart = await race(32, (i) => `item=${String(i).padStart(3, "0")}`);
+  assert.deepStrictEqual(apart, Array(32).fill(200));                  // different requests, as close together
+  const got = await race(32, () => "coupon=WELCOME10");
+  assert.deepStrictEqual([200, 429, 403].map((code) => got.filter((c) => c === code).length), [19, 5, 8]);
+  await s.close();
+});
+
+/** ARTEX's desync_probe (wire/attack_v2.go) as its bytes go out: six forms of one request hidden in another's body. */
+function desync(from = "") {
+  const base = `POST /login HTTP/1.1\r\nHost: shop.example\r\nUser-Agent: Mozilla/5.0 x\r\n${from}`;
+  const hidden = "GET /admin HTTP/1.1\r\nHost: shop.example\r\n\r\n";
+  const chunked = `3\r\na=1\r\n0\r\n\r\n${hidden}`;
+  const inner = `a=1${hidden}`;
+  const line = `${inner.length.toString(16)}\r\n`;
+  const end = "Connection: keep-alive\r\n\r\n";
+  const cl = (n) => `Content-Length: ${n}\r\n`;
+  return [`${base}${cl(chunked.length)}Transfer-Encoding: chunked\r\n${end}${chunked}`,
+    `${base}${cl(line.length)}Transfer-Encoding: chunked\r\n${end}${line}${inner}\r\n0\r\n\r\n`,
+    ...["\x0b", "\t", " "].map((junk) => `${base}${cl(chunked.length)}Transfer-Encoding${junk}: chunked\r\n${end}${chunked}`),
+    `${base}${cl(3)}${cl(inner.length)}${end}${inner}`].map((raw) => raw + hidden.replace("/admin", "/"));
+}
+
+/** Bytes as they are on a connection of their own: every status line that came back. */
+function wire(port, raw, cut = false) {
+  return new Promise((resolve) => {
+    let got = "";
+    const socket = net.connect(port, "127.0.0.1", () => (cut ? socket.end(raw, "latin1") : socket.write(raw, "latin1")));
+    socket.on("data", (d) => { got += d.toString("latin1"); });
+    socket.on("error", () => {});
+    socket.on("close", () => resolve((got.match(/^HTTP\/1\.1 \d+/gm) || []).map((s) => Number(s.slice(9)))));
+  });
+}
+
+test("smuggling probes: what Node refuses for its framing is scored, one kind never stops anyone", async (t) => {
+  const events = [];
+  const s = await site({ mode: "enforce", framingProbes: true, onEvent: (e) => events.push(e), trustedProxies: ["127.0.0.0/8"] });
+  t.after(() => s.close());
+  s.server.on("clientError", clientError(s.shield));
+  const page = async (from) => (await request(s.port, { headers: { ...BROWSER, "X-Forwarded-For": from } })).status;
+  const after = [];
+  for (const raw of desync("X-Forwarded-For: 203.0.113.7\r\n")) {
+    assert.deepStrictEqual(await wire(s.port, raw), [400]);
+    after.push(await page("203.0.113.7"));
+  }
+  assert.deepStrictEqual(after, [200, 200, 429, 403, 403, 403]);
+  assert.deepStrictEqual(events.filter((e) => e.ref === "-").map((e) => [e.action, e.hits[0], e.ip, e.method, e.path]),
+    [["score", "framing:cl-te", "203.0.113.7", "POST", "/login"], ["score", "framing:name-other", "203.0.113.7", "POST", "/login"],
+      ["block", "framing:name-tab", "203.0.113.7", "POST", "/login"]]);
+  assert.ok(s.reached.every((r) => r.url === "/"));
+  events.length = 0;
+  for (let i = 0; i < 9; i += 1) await wire(s.port, desync("X-Forwarded-For: 203.0.113.8\r\n")[0]);          // one kind
+  const up = "POST /up HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: 203.0.113.9\r\nUser-Agent: meter/1.0\r\n";
+  assert.deepStrictEqual(await wire(s.port, `${up}Transfer-Encoding: chunked\r\n\r\n0x3\r\na=1\r\n0\r\n\r\n`), [400]);
+  for (const raw of [`${up}Transfer-Encoding: chunked\r\n\r\n5\r\nab`, `${up}Content-Length: 50\r\n\r\nab`]) await wire(s.port, raw, true);
+  for (const raw of [`${up}Foo Bar: x\r\n\r\n`, `${up}Cookie: ${"a".repeat(20000)}\r\n\r\n`, "\x16\x03\x01\r\n\r\n"]) await wire(s.port, raw);
+  assert.deepStrictEqual(events.map((e) => [e.ip, e.hits[0]]), [["203.0.113.8", "framing:cl-te"], ["203.0.113.9", "framing:chunk"]]);
+  assert.deepStrictEqual([await page("203.0.113.8"), await page("203.0.113.9")], [200, 200]);
 });
 
 test("honeytokens: in a chunked form, and in a header", async () => {
@@ -345,6 +447,56 @@ test("tripwire: the fake openapi.json is answered here, and the key it offers bl
   assert.strictEqual(r.status, 403);
   assert.deepStrictEqual([seen, s.observed], [[], []]);
   await s.close();
+});
+
+test("the decoy MCP server is answered here, and the key it shows blocks", async () => {
+  const seen = [];
+  const s = await site({ mode: "enforce", tripwireSecret: TRIPWIRE, tripwireMcpPaths: ["/mcp"], aiReconThreshold: 5 },
+    loginApp(seen));
+  try {
+    const headers = { ...BROWSER, "Content-Type": "application/json" };
+    const call = (message) => request(s.port, { method: "POST", path: "/mcp", headers, body: JSON.stringify(message) });
+    let r = await call({ jsonrpc: "2.0", id: "a-1", method: "tools/list" });
+    assert.deepStrictEqual([r.status, r.headers["content-type"], r.headers["cache-control"], JSON.parse(r.body).id],
+      [200, "application/json", "no-store", "a-1"]);
+    r = await call({ jsonrpc: "2.0", method: "notifications/initialized" });
+    assert.deepStrictEqual([r.status, r.body], [202, ""]);
+    r = await request(s.port, { path: "/mcp" });
+    assert.deepStrictEqual([r.status, r.headers.allow], [405, "POST"]);
+    r = await call({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: "file:///etc/passwd" } });
+    const key = JSON.parse(r.body).result.contents[0].text.match(/service_key: svc_([0-9a-f]{44})\n/)[1];
+    assert.strictEqual(readTripwire(TRIPWIRE, key).place, "mcp");
+    r = await request(s.port, { path: "/api/internal/users", headers: { ...BROWSER, "X-API-Key": `svc_${key}` } });
+    assert.strictEqual(r.status, 403);
+    assert.deepStrictEqual([seen, s.observed], [[], []]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("decoyHeaders: a decoy carries the headers the app sends, however it sends them", async () => {
+  const ways = [
+    (res) => { res.setHeader("Server", "caddy"); res.setHeader("Set-Cookie", ["a=0f; Path=/", "b=zz; HttpOnly"]); res.end("x"); },
+    (res) => { res.setHeader("server", "x"); res.writeHead(200, { Server: "caddy", "Set-Cookie": ["a=0f", "b=zz; HttpOnly"] }); res.end("x"); },
+    (res) => { res.writeHead(200, "OK", ["Server", "caddy", "Set-Cookie", "a=0f", "Set-Cookie", "b=zz; HttpOnly"]); res.end("x"); },
+  ];
+  for (const [i, answer] of ways.entries()) {
+    const options = { mode: "enforce", tripwireSecret: TRIPWIRE, tripwireMcpPaths: ["/mcp"] };
+    const s = await site({ ...options, decoyHeaders: true }, (req, res) => answer(res));
+    const off = await site(options, (req, res) => answer(res));
+    try {
+      const call = { method: "POST", path: "/mcp", body: '{"id":1,"method":"ping"}' };
+      for (const { port } of [s, off]) assert.strictEqual((await request(port)).headers.server, "caddy", String(i));
+      const r = await request(s.port, call);
+      assert.deepStrictEqual([r.status, r.headers.server, r.headers["set-cookie"].length], [200, "caddy", 2], String(i));
+      assert.match(r.headers["set-cookie"].join("|"), /^a=[0-9a-f]{2}; Path=\/mcp\|b=[a-z]{2}; Path=\/mcp; HttpOnly$/);
+      const bare = await request(off.port, call);
+      assert.deepStrictEqual([bare.headers.server, bare.headers["set-cookie"]], [undefined, undefined]);   // off by default
+    } finally {
+      await s.close();
+      await off.close();
+    }
+  }
 });
 
 test("decoy surfaces: a stopped client explores a fake console, API and backups, and the app never sees it", async () => {

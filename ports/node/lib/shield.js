@@ -6,12 +6,14 @@ const cc = require("./clientCheck");
 const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
+const { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, spelling } = require("./body");
 const { Chain } = require("./chain");
 const { makeConfig, nets } = require("./config");
-const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, surfaceReply,
-  tripwireField, tripwireOpenapi, tripwireOpenapiReply, tripwireToken } = require("./decoys");
+const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, dress, makeGitDecoy, gitDecoyReply, headerSample, mcpReply,
+  readTripwire, siteHeaders, surfaceReply, tripwireField, tripwireOpenapi, tripwireOpenapiReply,
+  tripwireToken } = require("./decoys");
 const { decode, normPath, prefixes, hostUnder, under, extension, induced: isInduced, ownPage, paramNames,
-  stripSqlComments, urlText } = require("./util");
+  stripSqlComments, urlTexts, halfwidth } = require("./util");
 
 const MISSING_MEMORY = 128;
 const MATRIX_MEMORY = 64;          // paths per client whose methods are being watched
@@ -24,6 +26,17 @@ const KNOWN_REFRESH = 86400;       // a known name's time is renewed at most onc
 // (for a listing), HEAD, config and index; anything under objects/ is 16.
 const GIT_KINDS = new Map([["", 1], ["HEAD", 2], ["config", 4], ["index", 8]]);
 const GIT_FIRED = 32;              // behavior:git-dumper has fired in this window
+const ENCODING_BODY = 16384;       // how much of a body is read to tell what it says (encodingProbes)
+const ENCODING_MEMORY = 16;        // requests with a body per client whose encodings are being told apart
+const ENCODING_WINDOW = 600;       // for this long
+const RACE_BODY = 16384;           // a body this long or longer is not told apart from another (raceThreshold)
+const RACE_MEMORY = 8;             // requests per client whose copies are being counted
+const RACE_WINDOW = 0.2;           // copies this close together arrive "at once"
+const AI_MEMORY = 16;              // AI paths remembered per client (aiReconThreshold),
+const AI_WINDOW = 600;             // for this long
+const SITE_SAMPLES = 16;           // the site's answers its decoys' headers are learned from (decoyHeaders),
+const SITE_TTL = 3600;             // and for how long
+const FRAMING_WINDOW = 600;        // how long a kind of refused framing is remembered (framingProbes)
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
 
@@ -61,8 +74,8 @@ class Decision {
     this.induced = Boolean(extra.induced);   // a page made the browser send it; pass on to observe()
     this.method = "";                // the method, as observe() wants it: "" for a CORS preflight and for
                                      // methods outside the method matrix; pass on to observe()
-    this.decoy = extra.decoy || "";  // "git", "openapi" or a decoy surface: answer with Shield#decoyReply(), not the app and
-                                     // not 403/429, and do not call observe()
+    this.decoy = extra.decoy || "";  // "git", "openapi", "mcp" or a decoy surface: answer with
+                                     // Shield#decoyReply(), not the app and not 403/429, and do not call observe()
   }
 
   /** True when the request must not reach the app. */
@@ -109,6 +122,14 @@ class Track {
     this.probeSeen = 0;             // and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
     this.gitAt = 0;                 // when the first .git/ file a dumper asks for came (0: none),
     this.gitKinds = 0;              // and which kinds since (GIT_KINDS, 16 for objects/, GIT_FIRED)
+    // Its requests with a body (encodingProbes), oldest first: [digest of what it says, when it was first sent,
+    // its encoding then, the second one (the same as the first until there is one)].
+    this.enc = null;
+    // Its POSTs, PUTs, PATCHes and DELETEs of the last moment (raceThreshold), the last one sent last: [digest,
+    // when its copies came].
+    this.race = [];
+    this.framing = new Map();       // kinds of framing refused (framingProbes), and when first
+    this.ai = [];                   // AI paths it was told do not exist (aiReconThreshold): {id, at, kind, sure}
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;               // blocks so far, each doubling the next one's length,
     this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
@@ -196,6 +217,7 @@ class Shield {
     this.cloudHosts = this.cfg.cloudIgnoreHosts;
     this.canaries = new Set(this.cfg.canaryPaths.map(normPath));
     this.archive = new Set(this.cfg.archivePaths.map(normPath));
+    this.bodyExempt = exempts(this.cfg.bodyExemptFields);
     // Honeytokens in the order they are looked for: lure values first, by code
     // point (UTF-8 byte order), so a request with two names the same place in
     // every port; then the rest as given.
@@ -224,6 +246,13 @@ class Shield {
     this.git = this.cfg.gitDecoySecret ? makeGitDecoy(this.cfg.gitDecoySecret) : null;
     this.tripwire = this.cfg.tripwireSecret || null;
     this.openapi = new Set(this.cfg.tripwireOpenapiPaths);
+    this.mcp = new Set(this.cfg.tripwireMcpPaths);
+    // decoyHeaders: what the site's answers have in common and when that was
+    // learned, the answers seen since, and what new values are drawn from.
+    this.site = null;
+    this.siteAt = 0;
+    this.siteSeen = [];
+    this.seed = () => crypto.randomBytes(16);
     this.surfaces = SURFACES.filter((n) => this.cfg.decoySurfaces.includes(n)).map((n) => [n, SURFACE_PATHS[n]]);
     this.stats = { requests: 0, throttled: 0, blocked: 0, friendly: 0, unidentified: 0, refused: 0 };
     this.unidentifiedWarned = null;
@@ -273,7 +302,7 @@ class Shield {
     const allowed = ip.inNets(clientIp, this.allowed);
     const exempt = !allowed && under(path, this.exempt);
     const induced = !cfg.scoreInduced && isInduced(h);
-    const decoy = this.openapi.has(npath) ? "openapi"
+    const decoy = this.openapi.has(npath) ? "openapi" : this.mcp.has(npath) ? "mcp"
       : this.git !== null && (npath === "/.git" || npath.startsWith("/.git/")) ? "git" : "";
     // A decoy surface answers in enforce mode, only a client the shield is
     // stopping, and never a request some page made a browser send.
@@ -297,14 +326,13 @@ class Shield {
         this.unidentifiedWarned = now;
         this.emit("unidentified", clientIp, 0, labels, method, path, ua, ref, enforce);
       }
-      // The decoy .git/ is the same for everyone; the fake openapi.json holds a
-      // token for one client, and this is no one client.
-      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy: decoy === "openapi" ? "" : decoy });
+      // The decoy .git/ is the same for everyone; the fake openapi.json and MCP
+      // server hold a token for one client, and this is no one client.
+      return new Decision("pass", enforce, 0, labels, ref, clientIp, { decoy: decoy === "git" ? decoy : "" });
     }
     if (m) {
       const eref = m[1] || "";
-      if (this.engagements.some((e) => e.reference === eref && e.start <= now && now < e.end &&
-          ip.inNets(clientIp, e.nets))) {
+      if (this.covered(eref, clientIp, now)) {
         this.stats.friendly += 1;
         const t = this.track(key, now);
         if (this.softDue(t, "friendly", now)) {
@@ -325,6 +353,18 @@ class Shield {
     }
 
     const seen = this.scan(method, npath, query, h, ua);
+    if (body && body.length && cfg.inspectBody) seen.push(...this.bodyHits(path, h.get("content-type") || "", body));
+    let spelt = null;
+    if (cfg.encodingProbes && !under(path, cfg.encodingIgnorePrefixes)) {
+      const kind = h.get("content-type") || "";
+      const [base, params] = headerParams(kind);
+      // a form declaring a charset no browser sends one in; utf-16, whichever byte comes first
+      const name = base === FORM || base === MULTIPART ? charsetName(params.get("charset") || "").slice(0, 6) : "";
+      if (name) seen.push([`encoding:form-${name}`, 60, false]);
+      if (body && body.length) spelt = spelling(kind, Buffer.from(body).subarray(0, ENCODING_BODY));
+    }
+    const raced = cfg.raceThreshold && !under(path, cfg.raceIgnorePrefixes)
+      ? this.raceKey(method, npath, query, h, body) : null;
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
     const [lured, foundWire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
@@ -382,6 +422,9 @@ class Shield {
     hits.push(...this.radar(t, now, seen, script), ...this.clientHits(t, now, checked));
     hits.push(...this.paramHits(t, path, npath, query, h, now));
     hits.push(...this.gitHits(t, npath, now));
+    if (spelt) hits.push(...this.variantHits(t, `${method.toUpperCase()} ${npath}\0${spelt[1]}`, spelt[0], now));
+    if (raced !== null) hits.push(...this.raceHits(t, raced, ownPage(h), now));
+    if (decoy === "mcp" && cfg.aiReconThreshold) hits.push(...this.aiHits(t, npath, now));   // the app has no such path
     hits.push(...this.probeHits(t, method, npath, hits, now));
     if (!script) t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
@@ -478,6 +521,7 @@ class Shield {
         }
       }
     }
+    if (guess && cfg.aiReconThreshold) hits.push(...this.aiHits(t, npath, now));
     // The method matrix: many methods tried on one path, most turned down. A
     // method the app answered there at any point is not.
     if (bit) {
@@ -500,15 +544,74 @@ class Shield {
     const labels = hits.map(([l]) => l);
     const [campaign, linked] = other !== null ? this.unite(key, other, now) : [null, []];
     labels.push(...linked);
+    if (this.settle(t, key, clientIp, now, labels, "-", path, "") && campaign) this.fanOut(campaign, key, now);
+  }
+
+  /** After points were added with no request to answer: block, or log what was scored. True if it blocked. */
+  settle(t, key, clientIp, now, labels, method, path, ua) {
+    const enforce = this.cfg.mode === "enforce";
     const score = t.score;
-    if (score >= cfg.blockScore) {
+    if (score >= this.cfg.blockScore) {
       this.block(t, key, now);
-      this.emit("block", clientIp, score, labels, "-", path, "", "-", cfg.mode === "enforce", this.info(key));
-      if (campaign) this.fanOut(campaign, key, now);
-    } else {
-      const due = this.eventDue(t, now);
-      if (due) this.emit("score", clientIp, t.score, labels, "-", path, "", "-", cfg.mode === "enforce", { ...this.info(key), ...due });
+      this.emit("block", clientIp, score, labels, method, path, ua, "-", enforce, this.info(key));
+      return true;
     }
+    const due = this.eventDue(t, now);
+    if (due) this.emit("score", clientIp, score, labels, method, path, ua, "-", enforce, { ...this.info(key), ...due });
+    return false;
+  }
+
+  /** Whether an assessment you agreed to covers this address now. */
+  covered(eref, clientIp, now) {
+    return this.engagements.some((e) => e.reference === eref && e.start <= now && now < e.end && ip.inNets(clientIp, e.nets));
+  }
+
+  // ---- AI endpoints --------------------------------------------------------------------
+  /** `npath` does not exist here. 60 when it makes aiReconThreshold different
+   * AI paths within AI_WINDOW, of two kinds or more, two or more of them sure
+   * signs. Then they are forgotten. */
+  aiHits(t, npath, now) {
+    let end = npath.length;
+    while (end && npath[end - 1] === "/") end -= 1;
+    const low = npath.slice(0, end).replace(/[A-Z]+/g, (m) => m.toLowerCase());
+    const found = S.AI_PATHS.find(([marker]) => (marker.endsWith("/") ? low.includes(marker) : low.endsWith(marker)));
+    if (!found) return [];
+    const id = digest(low);
+    t.ai = t.ai.filter((r) => now - r.at <= AI_WINDOW);
+    if (t.ai.some((r) => r.id === id)) return [];
+    if (t.ai.length >= AI_MEMORY) t.ai.shift();
+    t.ai.push({ id, at: now, kind: found[1], sure: found[2] });
+    if (t.ai.length < this.cfg.aiReconThreshold || t.ai.every((r) => r.kind === t.ai[0].kind)
+      || t.ai.filter((r) => r.sure).length < 2) return [];
+    t.ai = [];
+    return [["recon:ai-endpoints", 60, false]];
+  }
+
+  // ---- requests the server refused ---------------------------------------------------
+  /** Tell the shield that the server refused a request from `clientIp`
+   * because its framing was ambiguous (framingProbes): `kind` is one of
+   * patterns.json's framing_kinds. The rest is what could be read of it. */
+  malformed(clientIp, kind, method = "", path = "", userAgent = "") {
+    if (!S.FRAMING_KINDS.has(kind)) {
+      throw new Error(`malformed: ${JSON.stringify(kind)} is not one of ${[...S.FRAMING_KINDS].join(", ")}`);
+    }
+    const cfg = this.cfg;
+    if (!cfg.framingProbes || ip.inNets(clientIp, this.allowed) || (path && under(path, this.exempt))
+      || !this.identified(clientIp)) return;
+    const now = this.clock();
+    const key = ip.trackKey(clientIp);
+    const m = S.ASSESSMENT_UA.exec(userAgent);
+    if ((m && this.covered(m[1] || "", clientIp, now)) || this.blocked(key, now)) return;
+    const t = this.track(key, now);
+    this.decay(t, now);
+    for (const [k, at] of t.framing) if (now - at > FRAMING_WINDOW) t.framing.delete(k);
+    if (t.framing.has(kind)) return;
+    const label = `framing:${kind}`;
+    const first = t.framing.size === 0;
+    t.framing.set(kind, now);
+    if (first && !this.softDue(t, label, now)) return;
+    this.add(t, [first ? [label, 20, true] : [label, 60, false]]);
+    this.settle(t, key, clientIp, now, [label], method || "-", path, userAgent);
   }
 
   // ---- repository dumpers --------------------------------------------------------------
@@ -531,18 +634,57 @@ class Shield {
     return [["behavior:git-dumper", 100, false]];
   }
 
+  /** Tell the shield the headers the app answered `path` with, each a [name,
+   * value] pair, for its decoys to wear (decoyHeaders). Only 2xx and 3xx answers
+   * count, but for 304, and not those to an allowlisted address, under an exempt
+   * path or for a static file (enumIgnoreExtensions). The middleware calls it. */
+  observeHeaders(clientIp, path, status, headers) {
+    if (!this.cfg.decoyHeaders || !(status >= 200 && status < 400) || status === 304
+      || this.enumSkipExt.has(extension(normPath(path))) || under(path, this.exempt)
+      || ip.inNets(clientIp, this.allowed)) return;
+    const now = this.clock();
+    if (this.site !== null && now - this.siteAt >= 0 && now - this.siteAt < SITE_TTL) return;
+    this.siteSeen.push(headerSample(headers));
+    if (this.siteSeen.length < SITE_SAMPLES) return;
+    this.site = siteHeaders(this.siteSeen);
+    this.siteAt = now;
+    this.siteSeen = [];
+  }
+
+  /** The headers of a decoy you answer yourself at `path`, with the site's own
+   * added (decoyHeaders); as they are with it off. The site's cookies are set
+   * for `path` alone, which the app must not serve; without one there are none. */
+  dress(headers, path = "") {
+    if (!this.cfg.decoyHeaders) return headers;
+    return dress(headers, this.site !== null ? this.site : siteHeaders(this.siteSeen), this.seed(), path);
+  }
+
   /** The answer to a request check() gave a Decision.decoy: {status,
    * headers, body}. Send it instead of the app's answer, and do not pass it to
    * observe(). "git": GET or HEAD of a file in the decoy .git/ gets it (200,
    * application/octet-stream), anything else there 404, other methods 405.
    * "openapi": GET or HEAD gets the fake openapi.json made for the client at
-   * `clientIp` (Decision.ip), other methods 405. A decoy surface answers as
+   * `clientIp` (Decision.ip), other methods 405. "mcp": a JSON-RPC call in a
+   * POST gets the decoy MCP server's answer (mcpReply), other methods 405. A
+   * decoy surface answers as
    * surfaceReply says, with credentials made for that client; the query,
    * headers and body say whether the request presents one the shield planted,
-   * which signs it in. */
+   * which signs it in. With decoyHeaders, each carries the site's own headers
+   * too. */
   decoyReply(method, path, clientIp = "", query = "", headers = null, body = null) {
     const npath = normPath(path);
+    const r = this.decoyAnswer(method, npath, clientIp, query, headers, body);
+    const own = this.surface(npath) ? "" : this.openapi.has(npath) || this.mcp.has(npath) ? npath : "/.git";
+    return { ...r, headers: this.dress(r.headers, own) };
+  }
+
+  decoyAnswer(method, npath, clientIp, query, headers, body) {
     if (this.openapi.has(npath)) return tripwireOpenapiReply(method, this.tripwireOpenapi(clientIp));
+    if (this.mcp.has(npath)) {
+      const token = this.tripwire && this.identified(clientIp)
+        ? tripwireToken(this.tripwire, "mcp", clientIp, this.clock()) : "";
+      return mcpReply(method, body || Buffer.alloc(0), token, this.cfg.callbackDomain);
+    }
     const surface = this.surface(npath);
     if (surface) {
       if (!this.tripwire || !this.identified(clientIp)) return tripwireOpenapiReply("GET", "");  // no one client
@@ -825,10 +967,18 @@ class Shield {
     return tripwireOpenapi(tripwireToken(this.tripwire, "openapi", clientIp, this.clock()), this.cfg.callbackDomain);
   }
 
-  /** Whether check() looks at the body: for honeytokens and tripwire tokens.
-   * The middleware reads the first honeytokenBodyLimit bytes then. */
+  /** Whether check() looks at the body: for honeytokens, tripwire tokens,
+   * payloads, encodings or copies. The middleware reads its first bodyLimit bytes then. */
   get readsBody() {
-    return Boolean(this.cfg.honeytokens.length || this.tripwire) && this.cfg.honeytokenBodyLimit > 0;
+    return this.bodyLimit > 0;
+  }
+
+  /** How much of the start of a body check() looks at. */
+  get bodyLimit() {
+    const cfg = this.cfg;
+    return Math.max(cfg.honeytokens.length || this.tripwire ? cfg.honeytokenBodyLimit : 0,
+      cfg.inspectBody ? cfg.inspectBodyLimit : 0, cfg.encodingProbes ? ENCODING_BODY : 0,
+      cfg.raceThreshold ? RACE_BODY : 0);
   }
 
   // ---- client check (optional) -------------------------------------------------------
@@ -949,11 +1099,10 @@ class Shield {
     const verb = method.toUpperCase();
     if (S.ODD_METHODS.has(verb) || S.SOFT_METHODS.has(verb)) hits.push([`method:${verb}`, 30, S.SOFT_METHODS.has(verb)]);
 
-    const target = urlText(npath, query);
-    const plain = stripSqlComments(target);
+    const texts = urlTexts(npath, query);
     const found = [];
     for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) {
-      if (rx.test(target) || (plain !== null && rx.test(plain))) found.push(label);
+      if (texts.some((text) => rx.test(text))) found.push(label);
     }
     const headBlob = decode(Array.from(h.values()).join(" "));
     for (const [rx, label] of S.OOB) if (!found.includes(label) && rx.test(headBlob)) found.push(label);
@@ -964,6 +1113,81 @@ class Shield {
       if (fp && this.tlsDeny.has(fp)) hits.push(["tls:denylisted-fingerprint", 40, true]);
     }
     return hits;
+  }
+
+  /** Payloads in the body (inspectBody): 50 for the first kind, 0 for the
+   * rest, then the field the first was found in. */
+  bodyHits(path, contentType, body) {
+    if (under(path, this.cfg.bodyExemptPaths)) return [];
+    const found = [];
+    for (const [name, came] of entries(contentType, Buffer.from(body).subarray(0, this.cfg.inspectBodyLimit), this.bodyExempt)) {
+      found.push([name, came]);
+      const text = halfwidth(came);
+      if (text !== came) found.push([name, text]);
+    }
+    // Each text as it is and with SQL comments as spaces, and both again with fullwidth characters as the ASCII they
+    // stand for, one at a time: a "/*" in one field must not hide the next. All of them joined say quickly that there is nothing; what they say there is has to be in one text.
+    const plain = found.map(([, text]) => stripSqlComments(text));
+    const whole = [found.map(([, text]) => text).join("\0")];
+    if (plain.some((text) => text !== null)) whole.push(plain.map((text, i) => (text === null ? found[i][1] : text)).join("\0"));
+    const hits = [];
+    let where = "";
+    for (const [rx, label] of S.PAYLOADS.concat(S.OOB)) {
+      if (!whole.some((text) => rx.test(text))) continue;
+      const at = found.findIndex(([, text], i) => rx.test(text) || (plain[i] !== null && rx.test(plain[i])));
+      if (at < 0) continue;
+      if (!hits.length) where = found[at][0];
+      hits.push([label.replace("payload:", "body:"), hits.length ? 0 : 50, false]);
+    }
+    if (where) hits.push([`body:field=${fieldLabel(where)}`, 0, false]);
+    return hits;
+  }
+
+  /** The request `said`, in the encoding `how`: 60 when it is the third
+   * encoding this client sends it in within ENCODING_WINDOW. */
+  variantHits(t, said, how, now) {
+    t.enc = (t.enc || []).filter(([, at]) => now - at <= ENCODING_WINDOW);
+    const k = digest(said);
+    const i = t.enc.findIndex(([key]) => key === k);
+    if (i < 0) {
+      if (t.enc.length >= ENCODING_MEMORY) t.enc.shift();
+      t.enc.push([k, now, how, how]);
+      return [];
+    }
+    const record = t.enc[i];
+    if (how === record[2] || how === record[3]) return [];
+    if (record[2] === record[3]) {
+      record[3] = how;
+      return [];
+    }
+    t.enc.splice(i, 1);
+    return [["encoding:variants", 60, false]];
+  }
+
+  /** One request, as a digest its exact copies share; null for one that
+   * changes nothing, or whose whole body is not at hand. */
+  raceKey(method, npath, query, h, body) {
+    const verb = method.toUpperCase();
+    const data = Buffer.from(body || "");
+    if (!S.RACE_METHODS.has(verb) || data.length >= RACE_BODY
+      || (h.has("content-length") && py.strip(h.get("content-length")) !== String(data.length))) return null;
+    const headers = [...h].filter(([k]) => !S.RELAY_HEADERS.has(k)).map(([k, v]) => `${k}: ${v}`).sort();
+    return digest(Buffer.concat([Buffer.from([verb, npath, query, ...headers, ""].join("\0")), data]));
+  }
+
+  /** 40 when this is the raceThreshold-th copy within RACE_WINDOW; soft when a
+   * page of the site sent it (`own`). Then counting starts again. */
+  raceHits(t, k, own, now) {
+    const known = t.race.find(([key]) => key === k);
+    const times = [...(known ? known[1] : []), now].sort((a, b) => a - b);
+    while (times[times.length - 1] - times[0] > RACE_WINDOW) times.shift();
+    t.race = t.race.filter(([key, at]) => key !== k && now - at[at.length - 1] <= RACE_WINDOW).slice(1 - RACE_MEMORY);
+    if (times.length < this.cfg.raceThreshold) {
+      t.race.push([k, times]);                      // last: the one copied longest ago is forgotten first
+      return [];
+    }
+    if (own && !this.softDue(t, "behavior:race-burst", now)) return [];
+    return [["behavior:race-burst", 40, own]];
   }
 
   radar(t, now, seen, script = false) {

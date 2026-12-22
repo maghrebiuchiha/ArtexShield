@@ -44,14 +44,32 @@ mode = "monitor"                    # "enforce" once the logs show no visitor yo
 # cloud_ignore_hosts = ["s3.example.com"]   # host names that do, with the names under them (and the site's own, if it is s3.*)
 # tripwire_secret = "..."           # hand the site each client's hidden field in X-Artex-Tripwire-Field (off unless set)
 # tripwire_openapi_paths = ["/openapi.json"]   # answered with a fake openapi.json; needs tripwire_secret
+# tripwire_mcp_paths = ["/mcp"]     # answered as a small fake MCP server, a key of the client's own in the one file it
+#                                   # shows; needs tripwire_secret
 # decoy_surfaces = ["admin", "api", "backup"]  # enforce mode: a client being stopped gets a fake console, API or
 #                                   # backups at /admin, /api/internal, /backup instead of the 403; needs tripwire_secret
 # callback_domain = "cb.example.com"   # the fake openapi.json and the surfaces' configs name hosts <token>.<this>;
 #                                   # point it at `artex-shield callbacks serve`; needs tripwire_secret
+# decoy_headers = true              # every decoy is sent with the headers of the site's own pages; ids, nonces and
+#                                   # cookies are made up, never a visitor's
 # campaign_window = 86400           # a tripwire token given to one address and sent from another within this
 #                                   # many seconds links them, and every address linked is blocked; needs tripwire_secret
 # archive_paths = ["/legacy/admin-f9547be237/login"]   # pages a web archive captured and the site took down;
 #                                   # a request for one blocks (`artex-shield archive-tripwire` makes one)
+# inspect_body = true               # attack payloads in form, multipart and JSON bodies: hard
+# inspect_body_limit = 16384        # how much of the start of each; every byte takes time from every other visitor
+# body_exempt_paths = ["/editor"]   # where people write code or HTML on purpose
+# body_exempt_fields = ["content"]  # and in which fields: the whole name, or any part between dots and brackets
+# encoding_probes = true            # a form declared as IBM037, IBM500 or UTF-16, or one request from one client in
+#                                   # three encodings within ten minutes: hard
+# encoding_ignore_prefixes = ["/edi"]    # paths that really take such forms: never counted
+# race_threshold = 10               # as many copies of one POST, PUT, PATCH or DELETE from one client within a fifth
+#                                   # of a second: hard, but one burst alone stops no one
+# race_ignore_prefixes = ["/graphql"]    # paths where many identical requests at once are normal
+# framing_probes = true             # a client whose requests the proxy refuses for ambiguous framing in more than one
+#                                   # way within ten minutes: hard. One way, however often: soft
+# ai_recon_threshold = 5            # so many chat, RAG and MCP paths the site does not have, of two kinds or more, from
+#                                   # one client within ten minutes: hard. From 3 to 16; 0 is off
 # sequence_window = 3600            # an address told sequence_length (6) missing paths in a row, in the order one
 # sequence_length = 6               # blocked within this many seconds asked for them, is blocked and linked to it
 # event_chain = true               # each event line carries the hash of the one before it: `artex-shield verify-log`

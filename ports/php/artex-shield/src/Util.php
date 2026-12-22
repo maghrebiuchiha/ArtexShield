@@ -240,8 +240,34 @@ final class Util
         return $out;
     }
 
-    /** The decoded path, then each decoded query name and value, joined by NUL. */
-    public static function urlText(string $path, string $query): string
+    /** $text with fullwidth characters as the ASCII ones they stand for, as an app reads them that brings text to one
+     * form; but a run of nothing but the marks Chinese and Japanese prose is typed with, space ! ( ) , : ; ? ~, stays.
+     * In bytes: U+3000 is E3 80 80, and U+FF01 to U+FF5E are EF BC 81 to EF BD 9E. */
+    public static function halfwidth(string $text): string
+    {
+        static $plain = null, $prose = null;
+        if (strpos($text, "\xEF") === false && strpos($text, "\xE3") === false) {
+            return $text;
+        }
+        if ($plain === null) {
+            $plain = ["\u{3000}" => ' '];
+            for ($code = 0x21; $code < 0x7F; $code++) {
+                $plain[$code < 0x60 ? "\xEF\xBC" . chr($code + 0x60) : "\xEF\xBD" . chr($code + 0x20)] = chr($code);
+            }
+            $prose = array_fill_keys(array_keys(array_intersect($plain, str_split(' !(),:;?~'))), '');
+        }
+        return (string) preg_replace_callback(
+            '/(?:\xE3\x80\x80|\xEF(?:\xBC[\x81-\xBF]|\xBD[\x80-\x9E]))++/',
+            static fn (array $m): string => strtr($m[0], $prose) === '' ? $m[0] : strtr($m[0], $plain),
+            $text
+        );
+    }
+
+    /** The decoded path, then each decoded query name and value, joined by NUL. With SQL comments in it, the same
+     * twice more, the comments as spaces: taken over the whole (a comment can run from one value into the next), and
+     * in each part alone (a slash-star in one value hides nothing of the next). With fullwidth characters in it, all
+     * of these again with the ASCII they stand for. */
+    public static function urlTexts(string $path, string $query): array
     {
         $parts = [self::decode($path)];
         foreach (explode('&', $query) as $pair) {
@@ -252,6 +278,19 @@ final class Util
             $parts[] = self::decode($eq === false ? $pair : substr($pair, 0, $eq));
             $parts[] = self::decode($eq === false ? '' : substr($pair, $eq + 1));
         }
-        return implode("\0", $parts);
+        $texts = [];
+        foreach ([$parts, array_map([self::class, 'halfwidth'], $parts)] as $some) {
+            $text = implode("\0", $some);
+            if (in_array($text, $texts, true)) {
+                break;                              // nothing fullwidth in it
+            }
+            $texts[] = $text;
+            $whole = self::stripSqlComments($text);
+            if ($whole !== null) {
+                $each = implode("\0", array_map(static fn (string $part): string => self::stripSqlComments($part) ?? $part, $some));
+                array_push($texts, ...($whole === $each ? [$whole] : [$whole, $each]));
+            }
+        }
+        return $texts;
     }
 }

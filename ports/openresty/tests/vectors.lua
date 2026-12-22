@@ -13,6 +13,7 @@ local client_check = require "resty.artex_shield.client_check"
 local config = require "resty.artex_shield.config"
 local core = require "resty.artex_shield.core"
 local decoys = require "resty.artex_shield.decoys"
+local framing = require "resty.artex_shield.framing"
 local ip = require "resty.artex_shield.ip"
 local signatures = require "resty.artex_shield.signatures"
 
@@ -78,6 +79,9 @@ local function runner(case, t0)
     self.shield = core.new(options(case.config, t0), {clock = function()
         return self.now
     end})
+    self.shield.seed = function()                              -- what decoy_headers draws new values from
+        return string.rep("\0", 16)
+    end
     return self
 end
 
@@ -145,6 +149,13 @@ function Runner:step(where, step, expect, full)
         if not t.equal(got, step.expect) then
             self:fail(where, "client check answered " .. t.show(got) .. ", expected " .. t.show(step.expect))
         end
+    elseif not null(step.answered) then
+        local a = step.answered
+        s:observe_headers(a.ip, a.path, a.status, a.headers)
+    elseif not null(step.malformed) then
+        local m = step.malformed
+        s:malformed(m.ip, m.kind, not null(m.method) and m.method or "", not null(m.path) and m.path or "",
+            not null(m.user_agent) and m.user_agent or "")
     elseif step.unblock ~= nil then
         local got = s:unblock(step.unblock)
         if got ~= step.expect then
@@ -200,6 +211,47 @@ function Runner:run()
     end
     return self.failures
 end
+
+t.check("what the decoy MCP server answers", function()
+    t.truthy(#data.mcp_replies > 40)
+    for _, c in ipairs(data.mcp_replies) do
+        local r = decoys.mcp_reply(c.method, ngx.decode_base64(c.body_base64), c.token, c.callback_domain)
+        t.same({c.status, c.headers, c.body}, {r.status, r.headers, r.body}, c.body_base64)
+    end
+end)
+
+t.check("the headers decoys wear: shapes, samples, and what they become", function()
+    local given = data.decoy_headers
+    for _, c in ipairs(given.masks) do
+        t.same(c.mask, decoys.header_mask(c.value), c.value)
+    end
+    for _, c in ipairs(given.samples) do
+        t.same(c.sample, decoys.header_sample(c.headers))
+    end
+    for _, c in ipairs(given.worn) do
+        t.same(c.common, decoys.site_headers(c.samples))
+        local seed = c.seed:gsub("%x%x", function(x)
+            return string.char(tonumber(x, 16))
+        end)
+        t.same(c.expect, decoys.dress(c.headers, c.common, seed, c.path), c.path)
+    end
+end)
+
+t.check("the kind of ambiguity in each request head", function()
+    t.truthy(#data.framing_kinds > 50)
+    for _, c in ipairs(data.framing_kinds) do
+        local raw = ngx.decode_base64(c.head_base64)
+        t.same(c.kind, framing.framing_kind(raw), raw)
+    end
+    -- What nginx leaves of a head it would not read to the end.
+    local start = "POST / HTTP/1.1\r\nHost: x\r\n"
+    for raw, kind in pairs({[start .. "Content-Length: 56\n\n"] = "header", [start .. "Accept: a\n\n"] = "",
+            ["POST / HTTP/1.1\r\nContent-Length: 5\r\nHost: a/b\n\n"] = "",
+            [start .. "Content-Length: 3\r\nContent-Length: 46\n\n"] = "cl-cl",
+            [start .. "Content-Length: 3\r\n\r\n"] = "", [""] = "", ["\n\n"] = ""}) do
+        t.same(kind, framing.refused_kind(raw), raw)
+    end
+end)
 
 t.check("the file is the version this runner reads", function()
     t.same({2, 1800000000}, {data.version, data.t0})

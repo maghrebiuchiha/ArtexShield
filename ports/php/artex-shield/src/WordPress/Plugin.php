@@ -38,8 +38,20 @@ final class Plugin
         'cloud_ignore_hosts' => [],     // host names that do, with the names under them (the site's own are added)
         'tripwire' => false,            // a hidden field of each visitor's own in wp-login.php's forms: sent back, it blocks
         'tripwire_openapi_paths' => [], // with the tripwire on: a fake openapi.json here, its key the visitor's own token
+        'tripwire_mcp_paths' => [],     // with the tripwire on: a fake MCP server here, the same key in the file it shows
+        'inspect_body' => false,        // attack payloads in form, multipart and JSON bodies: hard
+        // Where WordPress's own editors hold HTML and code: the post editors, the theme and plugin file
+        // editors, the Customizer. Payloads there are not looked for.
+        'body_exempt_fields' => ['content', 'excerpt', 'newcontent', 'customized'],
+        'body_exempt_paths' => [],
+        'encodings' => false,           // a form in IBM037, IBM500 or UTF-16, or one request in three encodings: hard
+        'encoding_ignore_prefixes' => [],   // paths that do take such forms
+        'races' => false,               // one POST, PUT, PATCH or DELETE ten times within a fifth of a second: hard
+        'race_ignore_prefixes' => [],   // paths where that is normal
+        'ai_recon' => false,            // five missing chat, RAG and MCP paths of two kinds within ten minutes: hard
         'archive_paths' => [],          // paths only a web archive still lists (artex-shield archive-tripwire): hard
         'decoy_surfaces' => false,      // a fake console, API and backup listing, for clients the shield is stopping
+        'decoy_headers' => false,       // the decoys carry the headers of the site's own pages
         'callback_domain' => '',        // with the tripwire or the surfaces: their configs name hosts <token>.<this domain>
         'campaigns' => false,           // with the tripwire or the surfaces: a token sent back from another address links
                                         // the two for a day, and every address linked is blocked
@@ -110,6 +122,15 @@ final class Plugin
             'artifact_probes' => (bool) $s['artifacts'],
             'artifact_ignore_prefixes' => array_values((array) $s['artifact_ignore_prefixes']),
             'archive_paths' => array_values((array) ($s['archive_paths'] ?? [])),
+            'inspect_body' => (bool) $s['inspect_body'],
+            'body_exempt_fields' => array_values((array) $s['body_exempt_fields']),
+            'body_exempt_paths' => array_values((array) $s['body_exempt_paths']),
+            'encoding_probes' => (bool) $s['encodings'],
+            'encoding_ignore_prefixes' => array_values((array) $s['encoding_ignore_prefixes']),
+            'race_threshold' => $s['races'] ? 10 : 0,
+            'race_ignore_prefixes' => array_values((array) $s['race_ignore_prefixes']),
+            'ai_recon_threshold' => $s['ai_recon'] ? 5 : 0,
+            'decoy_headers' => (bool) $s['decoy_headers'],
             'cloud_probes' => (bool) $s['cloud'],
             'cloud_ignore_prefixes' => array_values((array) $s['cloud_ignore_prefixes']),
             'cloud_ignore_hosts' => array_merge(array_values((array) $s['cloud_ignore_hosts']), $s['cloud'] ? self::ownS3Hosts() : []),
@@ -133,6 +154,7 @@ final class Plugin
             }
             if ($s['tripwire']) {
                 $options['tripwire_openapi_paths'] = array_values((array) $s['tripwire_openapi_paths']);
+                $options['tripwire_mcp_paths'] = array_values((array) $s['tripwire_mcp_paths']);
             }
             if ($s['decoy_surfaces']) {
                 $options['decoy_surfaces'] = Decoys::SURFACES;
@@ -237,7 +259,7 @@ final class Plugin
             // one names the place: lure:html-comment, lure:js-bundle,
             // lure:robots-txt, lure:fake-config.
             $lures = Decoys::lures($secret);
-            Guard::serveText(self::lureConfigPath(), Decoys::lureConfig($lures));
+            Guard::serveText(self::lureConfigPath(), Decoys::lureConfig($lures), null, self::shield());
             add_filter('robots_txt', static fn ($out): string => rtrim((string) $out) . "\n\n"
                 . Decoys::lureRobots($lures), 100);
             add_action('wp_footer', static function () use ($lures): void {
