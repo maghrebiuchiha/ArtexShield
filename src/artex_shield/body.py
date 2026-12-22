@@ -20,7 +20,7 @@ import re
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .signatures import BODY_CHARSETS, EBCDIC
-from .util import _decode
+from .util import _decode, _halfwidth
 
 _Entry = Tuple[str, str]             # the field a text belongs to ("" for none), and the text
 _STRUCTURE = re.compile(r'["{}\[\],]')
@@ -258,15 +258,20 @@ def _multipart(data: bytes, boundary: str, exempt: Callable[[str], bool]) -> Lis
 
 
 def flat(text: str) -> str:
-    """`text` with its line breaks as spaces, but for the first when no space
-    or tab comes before it. A shell takes a line break for a separator, and
-    `127.0.0.1` followed by a line `id -a` is an injection; a message whose
-    third line is `curl https://...` is someone saying what they ran."""
+    """`text` with its line breaks as spaces, but for the first when what
+    comes before it can be one value. A shell takes a line break for a
+    separator, and `127.0.0.1` followed by a line `id -a` is an injection; a
+    message with a line `curl https://...` is someone saying what they ran.
+    So the break stays after ASCII with no space or tab in it that does not
+    end like a sentence or a greeting ("Hi,"); a line in a script written
+    without spaces is no value either. Fullwidth characters count as the
+    ASCII they stand for, as payloads are read."""
     m = _BREAKS.search(text)
     if m is None:
         return text
     at = m.start()
-    if " " not in text[:at] and "\t" not in text[:at]:
+    head = _halfwidth(text[:at])
+    if head.isascii() and " " not in head and "\t" not in head and not head.endswith((",", ".", ":", ";", "!", "?")):
         while at < len(text) and text[at] in "\r\n":
             at += 1
         return text[:at] + _BREAKS.sub(" ", text[at:])

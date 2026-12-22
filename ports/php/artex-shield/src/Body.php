@@ -394,8 +394,10 @@ final class Body
     }
 
     /**
-     * $text with its line breaks as spaces, but for the first when no space or tab comes before it: `127.0.0.1` then
-     * a line `id -a` is an injection, a message whose third line is `curl https://...` says what someone ran.
+     * $text with its line breaks as spaces, but for the first when what comes before it can be one value: `127.0.0.1`
+     * then a line `id -a` is an injection, a message with a line `curl https://...` says what someone ran. A value is
+     * ASCII (fullwidth characters as what they stand for) with no space or tab in it, and does not end like a
+     * sentence or a greeting.
      */
     public static function flat(string $text): string
     {
@@ -403,7 +405,8 @@ final class Body
         if ($at === strlen($text)) {
             return $text;
         }
-        $at = strcspn($text, " \t") < $at ? 0 : $at + strspn($text, "\r\n", $at);
+        $prose = preg_match('/[ \t\x80-\xff]|[,.:;!?]\z/', Util::halfwidth(substr($text, 0, $at)));
+        $at = $prose ? 0 : $at + strspn($text, "\r\n", $at);
         return substr($text, 0, $at) . strtr(substr($text, $at), "\r\n", '  ');
     }
 

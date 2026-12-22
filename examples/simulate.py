@@ -1288,6 +1288,8 @@ TICKETS = [
     "Your mail says \"Dear {{first_name}}\". Prix : 12,50 \u20ac; d\u00e9j\u00e0 pay\u00e9. \u4f60\u597d \U0001f600",
     "\u4f60\u597d\uff0c\u5148\u505c\u6b62\u670d\u52a1\uff1bcurl http://localhost/health \u8fd4\u56de\uff08502\uff09\u3002\r\n\uff11\uff0e\u91cd\u542f\uff1bls -la\uff08\u770b\u65e5\u5fd7\uff09\uff1f",
     "\u3054\u6ce8\u6587\u756a\u53f7\uff1a\uff14\uff14\uff11\uff17\u3000\u5408\u8a08\uff1d\uff12\uff0c\uff10\uff10\uff10\u5186\uff08\u9001\u6599\uff0b\u7a0e\uff09\uff1bid \u306f\uff08Sam\uff09\u3067\u3059\u3002",
+    "Hi,\r\n\r\ncurl https://api.example.com/v1/items gives a 500 since this morning.\r\n\r\nThanks",
+    "\u5148\u767b\u5f55\uff0c\u518d\u8fd0\u884c\uff1a\r\ncurl https://example.com/v1/items\r\n\u8fd4\u56de\u7a7a\u5217\u8868\u3002",
     "It was 'Dune' or 'Emma' I ordered, and '1984' as well. C:\\Users\\sam\\invoice.pdf is attached.",
 ]
 ARTICLES = [

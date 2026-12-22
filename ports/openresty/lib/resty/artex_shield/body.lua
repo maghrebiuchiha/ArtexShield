@@ -432,8 +432,8 @@ function _M.flat(text)
     if not at then
         return text
     end
-    local gap = find(text, "[ \t]")
-    if gap and gap < at then
+    local head = util.halfwidth(sub(text, 1, at - 1))
+    if find(head, "[ \t\128-\255]") or find(head, "[,.:;!?]$") then
         at = 1
     else
         at = find(text, "[^\r\n]", at) or #text + 1

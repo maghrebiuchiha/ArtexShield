@@ -215,6 +215,22 @@ class Disguises(Bodies):
         self.passes(b"<a>1' OR '1'='1</a>", "application/xml")
 
 
+class CommandsOnALineOfTheirOwn(Bodies):
+    def test_after_a_value_they_are_an_injection(self):
+        for value in ("127.0.0.1\nid -a", "127.0.0.1\r\n\r\nwhoami", "a,b\ncat /etc/hosts", "\nid -a", "x%\nping -c 4 x",
+                      "\uff11\uff12\uff17\n\uff49\uff44\u3000\uff0d\uff41", "https://example.com/\ncurl http://x.example"):
+            self.caught(form(id=value), label="body:cmdi")
+            self.caught(json.dumps({"id": value}).encode(), "application/json", label="body:cmdi")
+
+    def test_in_a_message_they_are_what_someone_ran(self):
+        for text in ("Hi,\r\n\r\ncurl https://api.example.com/v1 gives a 500", "Hello!\n\nping -c 4 example.com fails",
+                     "Error:\nls -la", "Gr\u00fc\u00dfe\ncurl https://example.com geht nicht",
+                     "\u5148\u767b\u5f55\uff0c\u518d\u8fd0\u884c\uff1a\r\ncurl https://example.com",
+                     "\u30ed\u30b0\u30a4\u30f3\u3057\u3066\u304b\u3089\ncurl https://example.com \u3092\u5b9f\u884c"):
+            self.passes(form(message=text))
+            self.passes(json.dumps({"message": text}).encode(), "application/json")
+
+
 class Exemptions(Bodies):
     CODE = "<script>track();</script>"
 
@@ -294,7 +310,10 @@ class Reading(unittest.TestCase):
     def test_line_breaks(self):
         for text, want in (("one", "one"), ("127.0.0.1\nid -a", "127.0.0.1\nid -a"),
                            ("127.0.0.1\r\n\r\nid -a\nls", "127.0.0.1\r\n\r\nid -a ls"),
-                           ("I ran\ncurl x", "I ran curl x"), ("a\tb\nc", "a\tb c"), ("\nx y\nz", "\nx y z"), ("a\n", "a\n")):
+                           ("I ran\ncurl x", "I ran curl x"), ("a\tb\nc", "a\tb c"), ("\nx y\nz", "\nx y z"), ("a\n", "a\n"),
+                           ("Hi,\r\n\r\ncurl x\n", "Hi,    curl x "), ("a,b\nid", "a,b\nid"), ("v1.\nid", "v1. id"),
+                           ("Gr\u00fc\u00dfe\ncurl x", "Gr\u00fc\u00dfe curl x"), ("\u5148\u767b\u5f55\ncurl x", "\u5148\u767b\u5f55 curl x"),
+                           ("\uff11\uff0e\uff12\nid", "\uff11\uff0e\uff12\nid"), ("\uff11\uff01\nid", "\uff11\uff01 id"), ("\uff01\nid", "\uff01 id")):
             self.assertEqual(flat(text), want, repr(text))
 
     def test_header_params(self):

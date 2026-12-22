@@ -6,7 +6,7 @@
 // and repeated ones joined as well. Nothing here throws on a broken or
 // cut-off body: it reads what is there.
 const { BODY_CHARSETS, EBCDIC } = require("./signatures");
-const { decode } = require("./util");
+const { decode, halfwidth } = require("./util");
 
 const BLANK = " \t\r\n";
 const ESCAPES = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
@@ -313,13 +313,15 @@ function multipart(data, boundary, exempt) {
   return out.concat(joined(values));
 }
 
-/** `text` with its line breaks as spaces, but for the first when no space or
- * tab comes before it: `127.0.0.1` then a line `id -a` is an injection, a
- * message whose third line is `curl https://...` says what someone ran. */
+/** `text` with its line breaks as spaces, but for the first when what comes
+ * before it can be one value: `127.0.0.1` then a line `id -a` is an injection,
+ * a message with a line `curl https://...` says what someone ran. A value is
+ * ASCII (fullwidth characters as what they stand for) with no space or tab in
+ * it, and does not end like a sentence or a greeting. */
 function flat(text) {
   let at = text.search(/[\r\n]/);
   if (at < 0) return text;
-  if (/[ \t]/.test(text.slice(0, at))) at = 0;
+  if (/[ \t\x80-\uffff]|[,.:;!?]$/.test(halfwidth(text.slice(0, at)))) at = 0;
   else while (at < text.length && (text[at] === "\r" || text[at] === "\n")) at += 1;
   return text.slice(0, at) + text.slice(at).replace(/[\r\n]/g, " ");
 }
