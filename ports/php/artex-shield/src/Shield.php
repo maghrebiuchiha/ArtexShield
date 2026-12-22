@@ -29,6 +29,9 @@ final class Shield
     private const GIT_KINDS = ['' => 1, 'HEAD' => 2, 'config' => 4, 'index' => 8];
     private const GIT_FIRED = 32;
     private const CAMPAIGN_SIZE = 64;            // addresses one campaign holds
+    private const ENCODING_BODY = 16384;         // how much of a body is read to tell what it says (encoding_probes)
+    private const ENCODING_MEMORY = 16;          // requests with a body per client whose encodings are being told apart
+    private const ENCODING_WINDOW = 600.0;       // for this long
     private const SEQ_MEMORY = 32;               // paths in a client's sequence (sequence_window)
 
     public array $cfg;
@@ -289,6 +292,20 @@ final class Shield
         if ($cfg['inspect_body'] && $body !== null && $body !== '') {
             array_push($seen, ...$this->bodyHits($path, $h['content-type'] ?? '', $body));
         }
+        $spelt = null;
+        if ($cfg['encoding_probes'] && !Util::under($path, $cfg['encoding_ignore_prefixes'])) {
+            $kind = $h['content-type'] ?? '';
+            [$base, $params] = Body::headerParams($kind);
+            // a form declaring a charset no browser sends one in; utf-16, whichever byte comes first
+            $name = $base === Body::FORM || $base === Body::MULTIPART
+                ? substr(Body::charsetName($params['charset'] ?? ''), 0, 6) : '';
+            if ($name !== '') {
+                $seen[] = ["encoding:form-$name", 60.0, false];
+            }
+            if ($body !== null && $body !== '') {
+                $spelt = Body::spelling($kind, substr($body, 0, self::ENCODING_BODY));
+            }
+        }
         if ($cfg['cloud_probes']) {
             array_push($seen, ...$this->cloudHits($path, $h));
         }
@@ -364,6 +381,9 @@ final class Shield
         $hits = array_merge($hits, $this->radar($t, $now, $seen, $script), $this->clientHits($t, $now, $checked));
         $hits = array_merge($hits, $this->paramHits($t, $path, $npath, $query, $h, $now));
         $hits = array_merge($hits, $this->gitHits($t, $npath, $now));
+        if ($spelt !== null) {
+            $hits = array_merge($hits, $this->variantHits($t, Py::upper($method) . " $npath\0$spelt[1]", $spelt[0], $now));
+        }
         $hits = array_merge($hits, $this->probeHits($t, $method, $npath, $hits, $now));
         if (!$script) {
             Track::push($t->times, $now, $this->history);
@@ -1077,8 +1097,8 @@ final class Shield
             $this->cfg['callback_domain']);
     }
 
-    /** Whether check() looks at the body: for honeytokens, tripwire tokens or payloads. Guard reads its first
-     * bodyLimit() bytes then. */
+    /** Whether check() looks at the body: for honeytokens, tripwire tokens, payloads or encodings. Guard
+     * reads its first bodyLimit() bytes then. */
     public function readsBody(): bool
     {
         return $this->bodyLimit() > 0;
@@ -1088,7 +1108,8 @@ final class Shield
     public function bodyLimit(): int
     {
         return max($this->cfg['honeytokens'] || $this->tripwire !== null ? $this->cfg['honeytoken_body_limit'] : 0,
-            $this->cfg['inspect_body'] ? $this->cfg['inspect_body_limit'] : 0);
+            $this->cfg['inspect_body'] ? $this->cfg['inspect_body_limit'] : 0,
+            $this->cfg['encoding_probes'] ? self::ENCODING_BODY : 0);
     }
 
     // ---- client check (optional) ---------------------------------------------------------
@@ -1296,6 +1317,34 @@ final class Shield
             $hits[] = ['body:field=' . Body::fieldLabel($where), 0.0, false];
         }
         return $hits;
+    }
+
+    /**
+     * The request $said, in the encoding $how: 60 when it is the third encoding this client sends it in within
+     * ENCODING_WINDOW.
+     */
+    private function variantHits(Track $t, string $said, int $how, float $now): array
+    {
+        $t->enc = array_values(array_filter($t->enc, static fn (array $r): bool => $now - $r[1] <= self::ENCODING_WINDOW));
+        $k = 'e' . substr(md5($said), 0, 16);
+        $i = array_search($k, array_column($t->enc, 0), true);
+        if ($i === false) {
+            if (count($t->enc) >= self::ENCODING_MEMORY) {
+                array_shift($t->enc);
+            }
+            $t->enc[] = [$k, $now, $how, $how];
+            return [];
+        }
+        [, , $first, $second] = $t->enc[$i];
+        if ($how === $first || $how === $second) {
+            return [];
+        }
+        if ($first === $second) {
+            $t->enc[$i][3] = $how;
+            return [];
+        }
+        array_splice($t->enc, $i, 1);
+        return [['encoding:variants', 60.0, false]];
     }
 
     private function radar(Track $t, float $now, array $seen, bool $script = false): array

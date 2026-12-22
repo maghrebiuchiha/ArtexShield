@@ -6,7 +6,7 @@ const cc = require("./clientCheck");
 const ip = require("./ip");
 const py = require("./py");
 const S = require("./signatures");
-const { entries, exempts, fieldLabel } = require("./body");
+const { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, spelling } = require("./body");
 const { Chain } = require("./chain");
 const { makeConfig, nets } = require("./config");
 const { SURFACES, SURFACE_PATHS, TRIPWIRE_CANDIDATES, makeGitDecoy, gitDecoyReply, readTripwire, surfaceReply,
@@ -25,6 +25,9 @@ const KNOWN_REFRESH = 86400;       // a known name's time is renewed at most onc
 // (for a listing), HEAD, config and index; anything under objects/ is 16.
 const GIT_KINDS = new Map([["", 1], ["HEAD", 2], ["config", 4], ["index", 8]]);
 const GIT_FIRED = 32;              // behavior:git-dumper has fired in this window
+const ENCODING_BODY = 16384;       // how much of a body is read to tell what it says (encodingProbes)
+const ENCODING_MEMORY = 16;        // requests with a body per client whose encodings are being told apart
+const ENCODING_WINDOW = 600;       // for this long
 const CAMPAIGN_SIZE = 64;          // addresses one campaign holds
 const SEQ_MEMORY = 32;             // paths in a client's sequence (sequenceWindow)
 
@@ -110,6 +113,9 @@ class Track {
     this.probeSeen = 0;             // and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
     this.gitAt = 0;                 // when the first .git/ file a dumper asks for came (0: none),
     this.gitKinds = 0;              // and which kinds since (GIT_KINDS, 16 for objects/, GIT_FIRED)
+    // Its requests with a body (encodingProbes), oldest first: [digest of what it says, when it was first sent,
+    // its encoding then, the second one (the same as the first until there is one)].
+    this.enc = null;
     this.soft = new Map();          // soft label -> when it last counted
     this.strikes = 0;               // blocks so far, each doubling the next one's length,
     this.strikesUntil = 0;          // counted until then: strikeMemory after the last block ends
@@ -328,6 +334,15 @@ class Shield {
 
     const seen = this.scan(method, npath, query, h, ua);
     if (body && body.length && cfg.inspectBody) seen.push(...this.bodyHits(path, h.get("content-type") || "", body));
+    let spelt = null;
+    if (cfg.encodingProbes && !under(path, cfg.encodingIgnorePrefixes)) {
+      const kind = h.get("content-type") || "";
+      const [base, params] = headerParams(kind);
+      // a form declaring a charset no browser sends one in; utf-16, whichever byte comes first
+      const name = base === FORM || base === MULTIPART ? charsetName(params.get("charset") || "").slice(0, 6) : "";
+      if (name) seen.push([`encoding:form-${name}`, 60, false]);
+      if (body && body.length) spelt = spelling(kind, Buffer.from(body).subarray(0, ENCODING_BODY));
+    }
     if (cfg.cloudProbes) seen.push(...this.cloudHits(path, h));
     const [lured, foundWire] = this.lureHits(npath, query, h, body, key);
     seen.push(...lured);
@@ -385,6 +400,7 @@ class Shield {
     hits.push(...this.radar(t, now, seen, script), ...this.clientHits(t, now, checked));
     hits.push(...this.paramHits(t, path, npath, query, h, now));
     hits.push(...this.gitHits(t, npath, now));
+    if (spelt) hits.push(...this.variantHits(t, `${method.toUpperCase()} ${npath}\0${spelt[1]}`, spelt[0], now));
     hits.push(...this.probeHits(t, method, npath, hits, now));
     if (!script) t.times.push(now);
     if (enforce && t.throttledUntil > now) hits.push(["behavior:ignored-retry-after", cfg.ignoredThrottlePoints, false]);
@@ -828,8 +844,8 @@ class Shield {
     return tripwireOpenapi(tripwireToken(this.tripwire, "openapi", clientIp, this.clock()), this.cfg.callbackDomain);
   }
 
-  /** Whether check() looks at the body: for honeytokens, tripwire tokens or
-   * payloads. The middleware reads its first bodyLimit bytes then. */
+  /** Whether check() looks at the body: for honeytokens, tripwire tokens,
+   * payloads or encodings. The middleware reads its first bodyLimit bytes then. */
   get readsBody() {
     return this.bodyLimit > 0;
   }
@@ -838,7 +854,7 @@ class Shield {
   get bodyLimit() {
     const cfg = this.cfg;
     return Math.max(cfg.honeytokens.length || this.tripwire ? cfg.honeytokenBodyLimit : 0,
-      cfg.inspectBody ? cfg.inspectBodyLimit : 0);
+      cfg.inspectBody ? cfg.inspectBodyLimit : 0, cfg.encodingProbes ? ENCODING_BODY : 0);
   }
 
   // ---- client check (optional) -------------------------------------------------------
@@ -997,6 +1013,27 @@ class Shield {
     }
     if (where) hits.push([`body:field=${fieldLabel(where)}`, 0, false]);
     return hits;
+  }
+
+  /** The request `said`, in the encoding `how`: 60 when it is the third
+   * encoding this client sends it in within ENCODING_WINDOW. */
+  variantHits(t, said, how, now) {
+    t.enc = (t.enc || []).filter(([, at]) => now - at <= ENCODING_WINDOW);
+    const k = digest(said);
+    const i = t.enc.findIndex(([key]) => key === k);
+    if (i < 0) {
+      if (t.enc.length >= ENCODING_MEMORY) t.enc.shift();
+      t.enc.push([k, now, how, how]);
+      return [];
+    }
+    const record = t.enc[i];
+    if (how === record[2] || how === record[3]) return [];
+    if (record[2] === record[3]) {
+      record[3] = how;
+      return [];
+    }
+    t.enc.splice(i, 1);
+    return [["encoding:variants", 60, false]];
   }
 
   radar(t, now, seen, script = false) {

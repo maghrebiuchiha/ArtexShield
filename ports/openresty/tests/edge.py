@@ -293,7 +293,8 @@ class EdgeRunner:
         watched = (self.cfg.get("honeytokens") or self.cfg.get("lure_tokens") or self.cfg.get("git_decoy_secret")
                    or self.cfg.get("tripwire_secret"))
         limit = max(self.cfg.get("honeytoken_body_limit", 65536) if watched else 0,
-                    self.cfg.get("inspect_body_limit", 16384) if self.cfg.get("inspect_body") else 0)
+                    self.cfg.get("inspect_body_limit", 16384) if self.cfg.get("inspect_body") else 0,
+                    16384 if self.cfg.get("encoding_probes") else 0)
         prefix = payload[:limit] if payload and limit else None
         got_headers = dict((k, v) for k, v in asked[4])
         want = [r["ip"], r.get("method", "GET"), r["path"], query, headers,

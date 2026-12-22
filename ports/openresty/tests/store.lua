@@ -63,12 +63,16 @@ t.check("a track comes back from its text exactly", function()
     tr.script_at, tr.script_n = T0 + 3.995, 412
     tr.ev_at, tr.ev_n, tr.ev_held = T0 + 3.996, 100, 7
     tr.seq_at, tr.seq = T0 + 3.998, {"0123456789abcdef", "fedcba9876543210"}
+    tr.enc = {{"0123456789abcdef", T0 + 3.999, 0, 0}, {"fedcba9876543210", T0 + 3.9995, 24, 192}}
     local back = track.decode(track.encode(tr, T0 + 4, 60, 30))
     t.same(tr, back)
     t.same(nil, track.decode("not a track"))
     t.same(nil, track.decode("2|0|0"))
     -- tracks saved before the wordlist, matrix and params fields come back with none
     local old = track.encode(tr, T0 + 4, 60, 30):gsub("|[^|]*$", "")
+    tr.enc = {}                                         -- saved before encodings were told apart
+    t.same(tr, track.decode(old))
+    old = old:gsub("|[^|]*$", "")
     tr.seq_at, tr.seq = 0, {}                           -- saved before sequences
     t.same(tr, track.decode(old))
     old = old:gsub("|[^|]*$", "")

@@ -1,7 +1,8 @@
 <?php
 /**
  * What a request body says, as the app behind the shield would read it, for
- * payload matching (inspect_body): the port of the Python reference's body.py.
+ * payload matching (inspect_body), and in which encoding it says it
+ * (encoding_probes): the port of the Python reference's body.py.
  * The charset is undone, then the escapes, then each field is read on its own
  * and repeated ones joined as well. Nothing here fails on a broken or cut-off
  * body: it reads what is there. Texts are UTF-8.
@@ -12,6 +13,15 @@ namespace ArtexShield;
 
 final class Body
 {
+    public const FORM = 'application/x-www-form-urlencoded';
+    public const MULTIPART = 'multipart/form-data';
+    // How a body is written, for spelling(): one of these charsets, or 0, plus a bit for each thing that is unusual.
+    private const CHARSET_CODES = ['ibm037' => 1, 'ibm500' => 2, 'utf-16be' => 3, 'utf-16le' => 4];
+    private const QUOTED = 8;
+    private const EXTRA = 16;
+    private const ESCAPED = 32;
+    private const ODD_CASE = 64;
+    private const BLANKS = 128;
     private const BLANK = " \t\r\n";
     private const ESCAPES = ['b' => "\x08", 'f' => "\f", 'n' => "\n", 'r' => "\r", 't' => "\t"];
 
@@ -99,13 +109,19 @@ final class Body
         return $out . (strlen($data) & 1 ? "\u{FFFD}" : '');
     }
 
+    /** The charset a body can be disguised in that a client means by $charset, or '' for any other. */
+    public static function charsetName(string $charset): string
+    {
+        return Signatures::get()['body_charsets'][(string) preg_replace('/[^a-z0-9]/', '', Py::lower($charset))] ?? '';
+    }
+
     /** $data as text: as UTF-8 always, and as the charset named, or UTF-16 told by its byte order mark or a zero byte
      * in the first two. */
     public static function readings(string $data, string $charset): array
     {
         $out = [Py::utf8($data)];
         $sig = Signatures::get();
-        $name = $sig['body_charsets'][(string) preg_replace('/[^a-z0-9]/', '', Py::lower($charset))] ?? '';
+        $name = self::charsetName($charset);
         if (isset($sig['ebcdic'][$name])) {
             $out[] = strtr($data, $sig['ebcdic'][$name]);
             return $out;
@@ -367,28 +383,39 @@ final class Body
         };
     }
 
+    /** What a body of this type holds: 'json', 'form', '' when it has to be looked at, or null for nothing that is read. */
+    private static function known(string $base): ?string
+    {
+        if (str_contains($base, 'json')) {
+            return 'json';
+        }
+        return $base === self::FORM ? 'form' : ($base === '' || $base === 'text/plain' ? '' : null);
+    }
+
+    private static function looks(string $text): string
+    {
+        $bare = (string) preg_replace('/\A(?:[ \t\r\n]|\xef\xbb\xbf)+/', '', $text);
+        $bare = rtrim($bare, self::BLANK);
+        $first = $bare[0] ?? '';
+        return $first === '{' || $first === '[' ? 'json'
+            : (str_contains($bare, '=') && strpbrk($bare, self::BLANK) === false ? 'form' : '');
+    }
+
     /** The texts in a form, multipart or JSON body, each as [field, text], in order. */
     public static function entries(string $contentType, string $data, \Closure $exempt): array
     {
         [$base, $params] = self::headerParams($contentType);
         $found = [];
-        if ($base === 'multipart/form-data') {
+        if ($base === self::MULTIPART) {
             $boundary = $params['boundary'] ?? '';
             $found = $boundary === '' ? [] : self::multipart($data, $boundary, $exempt);
         } else {
-            $known = str_contains($base, 'json') ? 'json' : ($base === 'application/x-www-form-urlencoded' ? 'form' : '');
-            if ($known === '' && $base !== '' && $base !== 'text/plain') {
+            $known = self::known($base);
+            if ($known === null) {
                 return [];
             }
             foreach (self::readings($data, $params['charset'] ?? '') as $text) {
-                $kind = $known;
-                if ($kind === '') {
-                    $bare = (string) preg_replace('/\A(?:[ \t\r\n]|\xef\xbb\xbf)+/', '', $text);
-                    $bare = rtrim($bare, self::BLANK);
-                    $first = $bare[0] ?? '';
-                    $kind = $first === '{' || $first === '[' ? 'json'
-                        : (str_contains($bare, '=') && strpbrk($bare, self::BLANK) === false ? 'form' : '');
-                }
+                $kind = $known === '' ? self::looks($text) : $known;
                 if ($kind !== '') {
                     array_push($found, ...($kind === 'json' ? self::json($text, $exempt) : self::form($text, $exempt)));
                 }
@@ -401,5 +428,76 @@ final class Body
             }
         }
         return $out;
+    }
+
+    /** Whether a JSON text writes an ASCII letter or digit as an escape: no library does. */
+    private static function needlessEscape(string $text): bool
+    {
+        for ($i = 0; ($i = strpos($text, '\\', $i)) !== false && $i + 1 < strlen($text); $i += 2) {
+            if (substr($text, $i + 1, 3) === 'u00' && strspn($text, '0123456789abcdefABCDEF', $i + 4, 2) === 2
+                && ctype_alnum(\chr((int) hexdec(substr($text, $i + 4, 2))))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * How a form, multipart or JSON body is written, and what it says, as [how, what]: two bodies that say the same
+     * in two encodings differ in the first alone. Null when it is neither, or says nothing. What ordinary clients
+     * differ in is left out.
+     */
+    public static function spelling(string $contentType, string $data): ?array
+    {
+        [$base, $params] = self::headerParams($contentType);
+        $none = static fn (string $name): bool => false;
+        $how = preg_match('/;[ \t]*(?:charset|boundary)[ \t]*=[ \t]*"/i', $contentType) ? self::QUOTED : 0;
+        if (array_diff(array_map('strval', array_keys($params)), ['charset', 'boundary'])) {
+            $how |= self::EXTRA;
+        }
+        if ($base === self::MULTIPART) {
+            $kind = 'multipart';
+            $boundary = $params['boundary'] ?? '';
+            $found = $boundary === '' ? [] : self::multipart($data, $boundary, $none);
+            preg_match_all('/(?:^|\n)(content-disposition)([ \t]*):([ \t]*)/i', $data, $all, PREG_SET_ORDER);
+            foreach ($all as [, $name, $before, $after]) {
+                $how |= (preg_match('/[a-z][A-Z]/', $name) ? self::ODD_CASE : 0)
+                    | ($before !== '' || ($after !== '' && $after !== ' ') ? self::BLANKS : 0);
+            }
+        } else {
+            $known = self::known($base);
+            if ($known === null) {
+                return null;
+            }
+            $charset = $params['charset'] ?? '';
+            $name = self::charsetName($charset);
+            $texts = self::readings($data, $charset);
+            $text = end($texts);
+            if (isset(Signatures::get()['ebcdic'][$name])) {
+                $how |= self::CHARSET_CODES[$name];
+            } elseif (count($texts) > 1) {               // UTF-16: which bytes come first, the body says best
+                $mark = substr($data, 0, 2);
+                $big = $mark === "\xfe\xff" || ($mark !== "\xff\xfe"
+                    && ($name === 'utf-16be' || ($name !== 'utf-16le' && $data[0] === "\0")));
+                $text = $big ? $texts[1] : $text;
+                $how |= self::CHARSET_CODES[$big ? 'utf-16be' : 'utf-16le'];
+            }
+            $kind = $known === '' ? self::looks($text) : $known;
+            if ($kind === '') {
+                return null;
+            }
+            $found = $kind === 'json' ? self::json($text, $none) : self::form($text, $none);
+            if ($kind === 'json' && self::needlessEscape($text)) {
+                $how |= self::ESCAPED;
+            }
+        }
+        $said = [];
+        foreach ($found as [$name, $text]) {
+            if ($text !== '') {
+                $said[] = "$name\0$text";
+            }
+        }
+        sort($said, SORT_STRING);
+        return $said ? [$how, $kind . "\1" . implode("\1", $said)] : null;
     }
 }

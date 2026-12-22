@@ -15,7 +15,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   stopped in enforce mode), callback names (with `callback_domain`, the fake openapi.json and the surfaces' configs name
   hosts `<token>.<domain>` of the client's own), and snippets to plant them
 - `src/artex_shield/body.py` - what a request body says, for `inspect_body`: charsets, JSON escapes, multipart, repeated
-  fields, exempt fields; each port has the same (`body.js`, `Body.php`, `body.lua`)
+  fields, exempt fields; and for `encoding_probes`, in which encoding it says it (`spelling`); each port has the same
+  (`body.js`, `Body.php`, `body.lua`)
 - `src/artex_shield/middleware.py` - WSGI and ASGI adapters
 - `src/artex_shield/callbacks.py` - the callback receiver (logs requests to the callback names, answers 204, connects
   nowhere) and the DNS query-log reader; `src/artex_shield/timeline.py` - each client's history and the campaigns, read
@@ -44,6 +45,8 @@ Python middleware that detects and blocks ARTEX-style automated pentest traffic
   going on with a blocked one's run of missing paths, and visitors on the same pages never linked
 - `tests/test_body.py` - body inspection (`inspect_body`): each payload in each kind of body, the disguises of ARTEX's
   `wire/waf_evasion.go`, exemptions, what people really post, and the WSGI and ASGI adapters
+- `tests/test_encoding.py` - encoding disguises (`encoding_probes`): forms declared as IBM037, IBM500 or UTF-16, one
+  request sent in several encodings, and what ordinary clients send, which never counts
 - `tests/test_timeline.py` - `artex-shield timeline`: reading logs, rebuilding campaigns, histories, and the command
 - `tests/test_evidence.py` - the event chain, `verify-log` (what breaks a chain and what does not) and evidence bundles
 - `tests/test_report.py` - `artex-shield report`: RDAP lookups against a fake registry on 127.0.0.1, and the drafts

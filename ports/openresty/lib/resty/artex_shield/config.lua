@@ -99,6 +99,18 @@ local DEFAULTS = {
     inspect_body_limit = 16384,
     body_exempt_paths = list(),
     body_exempt_fields = list(),
+    -- Encoding disguises, off by default: two hard signals, 60 points each. A
+    -- form (application/x-www-form-urlencoded or multipart/form-data) whose
+    -- Content-Type declares the charset IBM037, IBM500 or UTF-16
+    -- (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one. And one
+    -- request sent in three different encodings by one client within ten
+    -- minutes (encoding:variants), told by what its body says: the charset,
+    -- quoted or added Content-Type parameters, letters written as JSON escapes,
+    -- odd multipart headers. The first 16 KB of a body are read for it. A site
+    -- that does take such forms lists where in encoding_ignore_prefixes:
+    -- neither counts there.
+    encoding_probes = false,
+    encoding_ignore_prefixes = list(),
     -- Lure credentials with provenance (decoys.lures, decoys.lure_tokens): each
     -- planted value -> the place it was planted. They are honeytokens too; a
     -- request presenting one also gets `lure:<place>` among its hits.
@@ -372,6 +384,7 @@ function _M.make(options)
     c.enum_ignore_prefixes = prefixes(c.enum_ignore_prefixes, "enum_ignore_prefixes")
     c.artifact_ignore_prefixes = prefixes(c.artifact_ignore_prefixes, "artifact_ignore_prefixes")
     c.cloud_ignore_prefixes = prefixes(c.cloud_ignore_prefixes, "cloud_ignore_prefixes")
+    c.encoding_ignore_prefixes = prefixes(c.encoding_ignore_prefixes, "encoding_ignore_prefixes")
     c.cloud_ignore_hosts = hosts(c.cloud_ignore_hosts, "cloud_ignore_hosts")
     local lures = c.lure_tokens
     if type(lures) ~= "table" then
@@ -545,7 +558,8 @@ function _M.make(options)
             ["end"] = seconds(e["end"])}
     end
     c.engagements = engagements
-    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain"}) do
+    for _, name in ipairs({"score_induced", "client_check", "artifact_probes", "cloud_probes", "event_chain",
+            "inspect_body", "encoding_probes"}) do
         c[name] = c[name] == true
     end
     if c.tls_header ~= nil and type(c.tls_header) ~= "string" then

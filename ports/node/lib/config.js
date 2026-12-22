@@ -96,6 +96,18 @@ const DEFAULTS = {
   inspectBodyLimit: 16384,
   bodyExemptPaths: [],
   bodyExemptFields: [],
+  // Encoding disguises, off by default: two hard signals, 60 points each. A
+  // form (application/x-www-form-urlencoded or multipart/form-data) whose
+  // Content-Type declares the charset IBM037, IBM500 or UTF-16
+  // (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one. And one
+  // request sent in three different encodings by one client within ten minutes
+  // (encoding:variants), told by what its body says: the charset, quoted or
+  // added Content-Type parameters, letters written as JSON escapes, odd
+  // multipart headers. The first 16 KB of a body are read for it. A site that
+  // does take such forms lists where in encodingIgnorePrefixes: neither counts
+  // there.
+  encodingProbes: false,
+  encodingIgnorePrefixes: [],
   // Lure credentials with provenance (makeLures, lureTokens): each planted
   // value and the place it was planted. They are honeytokens too; a request
   // presenting one also gets `lure:<place>` among its hits.
@@ -252,6 +264,7 @@ function makeConfig(options = {}) {
   c.enumIgnorePrefixes = prefixes(c.enumIgnorePrefixes, "enumIgnorePrefixes");
   c.artifactIgnorePrefixes = prefixes(c.artifactIgnorePrefixes, "artifactIgnorePrefixes");
   c.cloudIgnorePrefixes = prefixes(c.cloudIgnorePrefixes, "cloudIgnorePrefixes");
+  c.encodingIgnorePrefixes = prefixes(c.encodingIgnorePrefixes, "encodingIgnorePrefixes");
   c.cloudIgnoreHosts = hosts(c.cloudIgnoreHosts, "cloudIgnoreHosts");
   if (typeof c.honeytokens === "string") {
     throw new Error("honeytokens must be a list of values (or makeHoneytokens(...)), not one string");

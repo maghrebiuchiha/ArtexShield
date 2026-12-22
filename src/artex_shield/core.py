@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from . import client_check as _cc
-from .body import entries, exempts, field_label
+from .body import FORM, MULTIPART, charset_name, entries, exempts, field_label, header_params, spelling
 from .chain import Chain
 from .decoys import (GIT_DECOY_PLACES, LURE_NAME, SURFACE_PATHS, SURFACES, TRIPWIRE_CANDIDATES, GitDecoy, Tripwire,
                      callback_domain, git_decoy_reply, lure_tokens, make_git_decoy, make_lures, read_tripwire, surface_reply,
@@ -49,6 +49,9 @@ _KNOWN_REFRESH = 86400.0             # a known name's time is renewed at most on
 # a listing), HEAD, config and index; anything under objects/ is 16.
 _GIT_KINDS = {"": 1, "HEAD": 2, "config": 4, "index": 8}
 _GIT_FIRED = 32                      # behavior:git-dumper has fired in this window
+_ENCODING_BODY = 16384               # how much of a body is read to tell what it says (Config.encoding_probes)
+_ENCODING_MEMORY = 16                # requests with a body per client whose encodings are being told apart
+_ENCODING_WINDOW = 600.0             # for this long
 _CAMPAIGN_SIZE = 64                  # addresses one campaign holds
 _SEQ_MEMORY = 32                     # paths in a client's sequence (Config.sequence_window)
 
@@ -138,6 +141,19 @@ class Config:
     inspect_body_limit: int = 16384
     body_exempt_paths: List[str] = field(default_factory=list)
     body_exempt_fields: List[str] = field(default_factory=list)
+    # Encoding disguises, off by default: two hard signals, 60 points each.
+    # A form (application/x-www-form-urlencoded or multipart/form-data) whose
+    # Content-Type declares the charset IBM037, IBM500 or UTF-16
+    # (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one, and a
+    # filter that does not decode it reads noise. And one request sent in
+    # three different encodings by one client within ten minutes
+    # (encoding:variants), told by what its body says: the charset, quoted or
+    # added Content-Type parameters, letters written as JSON escapes, odd
+    # multipart headers. The first 16 KB of a body are read for it. A site
+    # that does take such forms, from a mainframe say, lists where in
+    # encoding_ignore_prefixes: neither counts there.
+    encoding_probes: bool = False
+    encoding_ignore_prefixes: List[str] = field(default_factory=list)
     enum_404_threshold: int = 15     # different paths answered 404 inside enum_window
     enum_window: float = 60.0
     rate_limit: int = 240            # requests inside rate_window
@@ -431,6 +447,7 @@ class Config:
             raise ValueError("archive_paths must be a list, not one string")
         _prefixes(self.archive_paths, "archive_paths")
         _prefixes(self.body_exempt_paths, "body_exempt_paths")
+        _prefixes(self.encoding_ignore_prefixes, "encoding_ignore_prefixes")
         if isinstance(self.body_exempt_fields, str):
             raise ValueError("body_exempt_fields must be a list, not one string")
         for name in self.body_exempt_fields:
@@ -529,7 +546,7 @@ class _Track:
     and at most about 7 KB (it was 42 KB), so 50,000 take 40 to 350 MB."""
     __slots__ = ("hard", "soft_points", "updated", "times", "not_found", "slow", "missing_keys", "missing_at",
                  "wordlist_ids", "wordlist_at", "matrix_keys", "matrix_at", "matrix_ok", "matrix_no", "param_keys",
-                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "soft", "strikes",
+                 "param_at", "param_names", "probe_at", "probe_seen", "git_at", "git_kinds", "enc", "soft", "strikes",
                  "strikes_until", "throttled_until", "page_at", "checked_at", "automation_at", "first", "ind_at",
                  "ind_n", "ind_miss", "ind_last", "script_at", "script_n", "ev_at", "ev_n", "ev_held", "seq", "seq_at")
 
@@ -556,6 +573,9 @@ class _Track:
         self.probe_seen = 0              # and the probe paths sent HEAD since (bits in OPENING_PROBE_PATHS' order)
         self.git_at = 0.0                # when the first .git/ file a dumper asks for came (0: none),
         self.git_kinds = 0               # and which kinds since (_GIT_KINDS, 16 for objects/, _GIT_FIRED)
+        # Its requests with a body (encoding_probes), oldest first: a hash of what each says, when it was first
+        # sent, its encoding then (body.spelling), and the second one, the same as the first until there is one.
+        self.enc: Optional[Tuple[array, array, array, array]] = None
         self.soft: Dict[str, float] = {}
         self.strikes = 0                 # blocks so far, each doubling the next one's length,
         self.strikes_until = 0.0         # counted until then: strike_memory after the last block ends
@@ -646,6 +666,7 @@ class Shield:
         self._archive = {_norm_path(p) for p in self.cfg.archive_paths}
         self._body_skip = _prefixes(self.cfg.body_exempt_paths, "body_exempt_paths")
         self._body_exempt = exempts(self.cfg.body_exempt_fields)
+        self._encoding_skip = _prefixes(self.cfg.encoding_ignore_prefixes, "encoding_ignore_prefixes")
         self._wordlist = {p: i for i, p in enumerate(WORDLIST_PATHS)}
         self._matrix_bits = {m: 1 << i for i, m in enumerate(MATRIX_METHODS)}
         self._probe_bits = {p: 1 << i for i, p in enumerate(OPENING_PROBE_PATHS)}
@@ -743,8 +764,9 @@ class Shield:
     def check(self, ip: str, method: str, path: str, query: str = "",
               headers: Optional[Dict[str, str]] = None, body: Optional[bytes] = None) -> Decision:
         """Decide on one request before the app sees it. `body` is only looked
-        at for honeytokens and, with Config.inspect_body, for payloads: pass
-        its first Shield.body_limit bytes (the adapters do)."""
+        at for honeytokens and, with Config.inspect_body, for payloads, or with
+        Config.encoding_probes, for its encoding: pass its first
+        Shield.body_limit bytes (the adapters do)."""
         h = {k.lower(): v for k, v in (headers or {}).items()}
         verb = method.upper()
         # A CORS preflight is the browser asking, not the client trying a method.
@@ -835,6 +857,12 @@ class Shield:
         seen = self._scan(method, npath, query, h, ua)
         if body and cfg.inspect_body:
             seen += self._body_hits(path, h.get("content-type", ""), body)
+        spelt = None
+        if cfg.encoding_probes and not _under(path, self._encoding_skip):
+            kind = h.get("content-type", "")
+            seen += self._charset_hits(kind)
+            if body:
+                spelt = spelling(kind, body[:_ENCODING_BODY])
         if cfg.cloud_probes:
             seen += self._cloud_hits(path, h)
         lured, wire = self._lure_hits(npath, query, h, body, key)
@@ -907,6 +935,8 @@ class Shield:
             hits += self._client_hits(t, now, checked)
             hits += self._param_hits(t, path, npath, query, h, now)
             hits += self._git_hits(t, npath, now)
+            if spelt is not None:
+                hits += self._variant_hits(t, f"{method.upper()} {npath}\0{spelt[1]}", spelt[0], now)
             hits += self._probe_hits(t, method, npath, hits, now)
             if not script:
                 _push(t.times, now, self._history)
@@ -1404,8 +1434,8 @@ class Shield:
 
     @property
     def reads_body(self) -> bool:
-        """Whether check() looks at the body: for honeytokens, tripwire tokens
-        or payloads. The adapters read its first body_limit bytes then."""
+        """Whether check() looks at the body: for honeytokens, tripwire tokens,
+        payloads or encodings. The adapters read its first body_limit bytes then."""
         return self.body_limit > 0
 
     @property
@@ -1413,7 +1443,8 @@ class Shield:
         """How much of the start of a body check() looks at."""
         cfg = self.cfg
         return max(cfg.honeytoken_body_limit if cfg.honeytokens or self._tripwire else 0,
-                   cfg.inspect_body_limit if cfg.inspect_body else 0)
+                   cfg.inspect_body_limit if cfg.inspect_body else 0,
+                   _ENCODING_BODY if cfg.encoding_probes else 0)
 
     # ---- client check (optional) --------------------------------------------
     def client_check_reply(self, ip: str, query: str, headers: Optional[Dict[str, str]] = None,
@@ -1562,6 +1593,45 @@ class Shield:
         if where:
             hits.append((f"body:field={field_label(where)}", 0.0, False))
         return hits
+
+    @staticmethod
+    def _charset_hits(content_type: str) -> List[_Hit]:
+        """A form declaring a charset no browser sends one in
+        (Config.encoding_probes)."""
+        base, params = header_params(content_type)
+        name = charset_name(params.get("charset", "")) if base in (FORM, MULTIPART) else ""
+        name = name[:6]                             # utf-16, whichever byte comes first
+        return [(f"encoding:form-{name}", 60.0, False)] if name else []
+
+    def _variant_hits(self, t: _Track, said: str, how: int, now: float) -> List[_Hit]:
+        """The request `said`, in the encoding `how`: 60 when it is the third
+        encoding this client sends it in within _ENCODING_WINDOW."""
+        if t.enc is None:
+            t.enc = (array("q"), array("d"), array("B"), array("B"))
+        keys, at, first, second = t.enc
+        stale = 0
+        while stale < len(at) and now - at[stale] > _ENCODING_WINDOW:
+            stale += 1
+        for a in t.enc:
+            del a[:stale]
+        k = hash(said)
+        try:
+            i = keys.index(k)
+        except ValueError:
+            if len(keys) >= _ENCODING_MEMORY:
+                for a in t.enc:
+                    del a[0]
+            for a, x in zip(t.enc, (k, now, how, how)):
+                a.append(x)
+            return []
+        if how in (first[i], second[i]):
+            return []
+        if first[i] == second[i]:
+            second[i] = how
+            return []
+        for a in t.enc:
+            del a[i]
+        return [("encoding:variants", 60.0, False)]
 
     def _radar(self, t: _Track, now: float, seen: List[_Hit], script: bool = False) -> List[_Hit]:
         """What counts against this client now: the request's own signals, with

@@ -65,8 +65,8 @@ final class Admin
             add_settings_error(Plugin::OPTION, 'secret', esc_html__('The secret must be at least 16 characters; it was not changed.', 'artex-shield'));
         }
         $out['body_exempt_fields'] = self::lines($in['body_exempt_fields'] ?? '');
-        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'inspect_body', 'cloud', 'tripwire',
-                     'decoy_surfaces',
+        foreach (['decoys', 'honeytokens', 'lures', 'git_dumper', 'git_decoy', 'artifacts', 'inspect_body', 'encodings', 'cloud',
+                     'tripwire', 'decoy_surfaces',
                      'campaigns', 'sequences', 'event_chain', 'client_check'] as $flag) {
             $out[$flag] = !empty($in[$flag]);
         }
@@ -81,6 +81,7 @@ final class Admin
         }
         foreach (['exempt_paths' => 'Exempt paths', 'artifact_ignore_prefixes' => 'Paths that serve such files',
                      'body_exempt_paths' => 'Paths whose bodies are not inspected',
+                     'encoding_ignore_prefixes' => 'Paths that take forms in other charsets',
                      'cloud_ignore_prefixes' => 'Paths that take AWS requests',
                      'tripwire_openapi_paths' => 'Fake openapi.json'] as $field => $label) {
             try {
@@ -184,6 +185,8 @@ final class Admin
             . esc_html__('Serialized and bytecode artifacts: a "not found" for a pickle, a joblib bundle or a compiled Python module (*.pkl, *.pickle, *.joblib, __pycache__/*.pyc), or for a listing of /backup/, /debug/ or /static/models/, is a hard signal', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[inspect_body]" value="1"' . $checked((bool) $s['inspect_body']) . '> '
             . esc_html__('Request bodies: an attack payload in a form or JSON field is a hard signal, also in another charset, as JSON escapes or in a repeated field. The contents of uploads are not read. The log names the field (body:field=<name>): if it is one where people write HTML or code, add it to the exempt fields below', 'artex-shield') . '</label><br>'
+            . '<label><input type="checkbox" name="' . esc_attr($name) . '[encodings]" value="1"' . $checked((bool) $s['encodings']) . '> '
+            . esc_html__('Encoding disguises: a form declared as IBM037, IBM500 or UTF-16, which no browser sends, or the same request from one address in three different encodings within ten minutes, is a hard signal', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[cloud]" value="1"' . $checked((bool) $s['cloud']) . '> '
             . esc_html__('Cloud credentials: a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header, or addressed to an S3 endpoint (Host s3.<domain> or <bucket>.s3.<domain>) is a hard signal. The headers CloudFront, SNS and Firehose send never count, nor does your site\'s own address. Leave it off if AWS signs requests to your site', 'artex-shield') . '</label><br>'
             . '<label><input type="checkbox" name="' . esc_attr($name) . '[tripwire]" value="1"' . $checked((bool) $s['tripwire']) . '> '
@@ -211,6 +214,7 @@ final class Admin
         $area('cloud_ignore_hosts', __('Host names that take AWS requests', 'artex-shield'), __('With cloud credentials on: host names, with the names under them, that really serve such requests, one per line, such as s3.example.com.', 'artex-shield'));
         $area('body_exempt_fields', __('Fields not inspected', 'artex-shield'), __('With request bodies on: fields where people write HTML or code, one per line. The whole name, or any part between dots and brackets; in JSON, everything under a key. The first four are WordPress\'s own editors.', 'artex-shield'));
         $area('body_exempt_paths', __('Paths whose bodies are not inspected', 'artex-shield'), __('With request bodies on: paths, with everything under them, one per line, such as /wp-json/my-editor.', 'artex-shield'));
+        $area('encoding_ignore_prefixes', __('Paths that take forms in other charsets', 'artex-shield'), __('With encoding disguises on: where your site really takes forms in IBM037, IBM500 or UTF-16, from a mainframe say, one per line, such as /edi. Neither signal counts there.', 'artex-shield'));
         $area('archive_paths', __('Archive paths', 'artex-shield'), __('Paths a web archive captured and your site no longer has or links to, one per line (artex-shield archive-tripwire makes one and says how to get it archived). Only someone reading the archive\'s list of your URLs knows them, so a request for one blocks the address at once. Add a path only once the archive lists it and the page is gone.', 'artex-shield'));
         $area('tripwire_openapi_paths', __('Fake openapi.json', 'artex-shield'), __('With the tripwire on: paths answered with a fake API description whose key is the visitor\'s own token, one per line, such as /openapi.json. Whoever uses the key is blocked. Leave it empty where your site serves a real one.', 'artex-shield'));
         echo '<tr><th scope="row"><label for="artex-callback-domain">' . esc_html__('Callback domain', 'artex-shield') . '</label></th><td>'

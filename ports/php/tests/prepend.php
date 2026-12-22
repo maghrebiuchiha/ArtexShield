@@ -399,6 +399,21 @@ check('request bodies: off unless ARTEX_SHIELD_INSPECT_BODY is on; on, a payload
     truthy(str_contains((string) @file_get_contents($errors), '"body:field=id"'), 'the field is named in the log');
 });
 
+check('encoding disguises: off unless ARTEX_SHIELD_ENCODING_PROBES is on; on, a form in another charset is stopped', function () {
+    $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
+    $utf16 = implode("\0", str_split('user=sam&pass=x')) . "\0";
+    $kind = ['Content-Type' => 'application/x-www-form-urlencoded; charset=utf-16le'];
+    $ask = static fn (int $port, string $ip, string $path = '/login'): int
+        => http($port, 'POST', $path, from($ip, BROWSER + $kind), $utf16)[0];
+    [$port] = server('encoding-off', $env, true);
+    same(200, $ask($port, '198.51.105.1'), 'off');
+    [$port, , $errors] = server('encoding-on', $env + ['ENCODING_PROBES' => '1', 'ENCODING_IGNORE_PREFIXES' => '/edi'], true);
+    same([429, 403], [$ask($port, '198.51.105.2'), $ask($port, '198.51.105.2')], 'on');
+    same([200, 200], [$ask($port, '198.51.105.3', '/edi'), $ask($port, '198.51.105.3', '/edi')], 'a path that takes them');
+    usleep(100000);
+    truthy(str_contains((string) @file_get_contents($errors), '"encoding:form-utf-16"'), 'named in the log');
+});
+
 check('archive paths: off unless ARTEX_SHIELD_ARCHIVE_PATHS lists them; listed, a request for one blocks', function () {
     $env = ['MODE' => 'enforce', 'TRUSTED_PROXIES' => '127.0.0.1/32'];
     [$port] = server('archive-off', $env, true);

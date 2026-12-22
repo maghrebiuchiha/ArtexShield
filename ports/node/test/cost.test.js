@@ -102,7 +102,7 @@ test("oversized requests are checked quickly", () => {
 });
 
 test("hostile bodies are read in linear time", () => {
-  const s = new Shield({ inspectBody: true, inspectBodyLimit: 65536, logger: null });
+  const s = new Shield({ inspectBody: true, inspectBodyLimit: 65536, encodingProbes: true, logger: null });
   const [form, js, multi] = ["application/x-www-form-urlencoded", "application/json", "multipart/form-data; boundary=B"];
   const every = "x=1'+or+'1'%3d'1&y=<script>a()</script>&z=../../../etc&w=;cat+/x&v={{7*7}}&u=${jndi:a}";
   const cases = [[form, "", "a&", ""], [form, "", "%27&", ""], [form, "", "a=1&", every], [form, "m=", "' or ", ""],
@@ -110,6 +110,8 @@ test("hostile bodies are read in linear time", () => {
     [multi, "--B\nA: b", "\n c", "\n\n1"], [multi, "", "\n--B\n\n", ""],
     [multi, "", "\n--B\nContent-Disposition: form-data; name=a\n\n1", ""],
     [js + ";".repeat(60000) + "a=b", "", "{}", ""], [js + ';a="' + "\\".repeat(60000), "", "{}", ""],
+    [js, '"', "\\\\", ""], [js, "", '"b","a",', ""], [multi, "", "\ncontent-disposition ", ""],
+    [multi, "", "\nContent-Disposition:" + " ".repeat(99), ""], [js + "; charset =".repeat(5000), "", "{}", ""],
     [js + " ".repeat(60000) + "x", "", "{}", ""], [form + "; charset=utf-16", "", "a&", ""]];
   for (const [kind, lead, atom, tail] of cases) {
     const body = Buffer.from(lead + atom.repeat(Math.floor((65536 - lead.length - tail.length) / atom.length)) + tail);

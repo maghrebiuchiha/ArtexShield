@@ -172,7 +172,7 @@ end)
 
 t.check("hostile bodies are read in linear time", function()
     fresh()
-    local s = core.new({inspect_body = true, inspect_body_limit = 65536, on_event = function() end})
+    local s = core.new({inspect_body = true, inspect_body_limit = 65536, encoding_probes = true, on_event = function() end})
     local form, js, multi = "application/x-www-form-urlencoded", "application/json", "multipart/form-data; boundary=B"
     local every = "x=1'+or+'1'%3d'1&y=<script>a()</script>&z=../../../etc&w=;cat+/x&v={{7*7}}&u=${jndi:a}"
     local cases = {{form, "", "a&", ""}, {form, "", "%27&", ""}, {form, "", "a=1&", every}, {form, "m=", "' or ", ""},
@@ -180,6 +180,8 @@ t.check("hostile bodies are read in linear time", function()
         {multi, "--B\nA: b", "\n c", "\n\n1"}, {multi, "", "\n--B\n\n", ""},
         {multi, "", "\n--B\nContent-Disposition: form-data; name=a\n\n1", ""},
         {js .. string.rep(";", 60000) .. "a=b", "", "{}", ""}, {js .. ';a="' .. string.rep("\\", 60000), "", "{}", ""},
+        {js, '"', "\\\\", ""}, {js, "", '"b","a",', ""}, {multi, "", "\ncontent-disposition ", ""},
+        {multi, "", "\nContent-Disposition:" .. string.rep(" ", 99), ""}, {js .. string.rep("; charset =", 5000), "", "{}", ""},
         {js .. string.rep(" ", 60000) .. "x", "", "{}", ""}, {form .. "; charset=utf-16", "", "a&", ""}}
     for _, c in ipairs(cases) do
         local kind, lead, atom, tail = c[1], c[2], c[3], c[4]

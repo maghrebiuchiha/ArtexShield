@@ -23,6 +23,10 @@
 --   ARTEX_SHIELD_BODY_EXEMPT_PATHS  where people write code or HTML on purpose, paths separated by commas or
 --                                   spaces
 --   ARTEX_SHIELD_BODY_EXEMPT_FIELDS and fields: the whole name, or any part between dots and brackets
+--   ARTEX_SHIELD_ENCODING_PROBES    1 to make a form declared as IBM037, IBM500 or UTF-16, or one request sent in
+--                                   three encodings by one client within ten minutes, a hard signal
+--   ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES  where the site really takes such forms, paths separated by commas or
+--                                   spaces: neither counts there
 --   ARTEX_SHIELD_CLOUD_PROBES       1 to make a request signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying
 --                                   an X-Amz-* header, or whose Host names an S3 endpoint (s3.<domain>,
 --                                   <bucket>.s3.<domain>) a hard signal; CloudFront's, SNS's and Firehose's own
@@ -92,6 +96,8 @@ function _M.from_env()
         inspect_body = on("ARTEX_SHIELD_INSPECT_BODY"),
         body_exempt_paths = list(os.getenv("ARTEX_SHIELD_BODY_EXEMPT_PATHS")),
         body_exempt_fields = list(os.getenv("ARTEX_SHIELD_BODY_EXEMPT_FIELDS")),
+        encoding_probes = on("ARTEX_SHIELD_ENCODING_PROBES"),
+        encoding_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES")),
         cloud_probes = on("ARTEX_SHIELD_CLOUD_PROBES"),
         cloud_ignore_prefixes = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_PREFIXES")),
         cloud_ignore_hosts = list(os.getenv("ARTEX_SHIELD_CLOUD_IGNORE_HOSTS")),

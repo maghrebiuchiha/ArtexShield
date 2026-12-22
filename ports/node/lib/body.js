@@ -1,6 +1,7 @@
 "use strict";
 // What a request body says, as the app behind the shield would read it, for
-// payload matching (inspectBody): the port of the Python reference's body.py.
+// payload matching (inspectBody), and in which encoding it says it
+// (encodingProbes): the port of the Python reference's body.py.
 // The charset is undone, then the escapes, then each field is read on its own
 // and repeated ones joined as well. Nothing here throws on a broken or
 // cut-off body: it reads what is there.
@@ -10,6 +11,11 @@ const { decode } = require("./util");
 const BLANK = " \t\r\n";
 const ESCAPES = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
 const HEX4 = /^[0-9A-Fa-f]{4}$/;
+const FORM = "application/x-www-form-urlencoded";
+const MULTIPART = "multipart/form-data";
+// How a body is written, for spelling(): one of these charsets, or 0, plus a bit for each thing that is unusual.
+const CHARSET_CODES = { ibm037: 1, ibm500: 2, "utf-16be": 3, "utf-16le": 4 };
+const [QUOTED, EXTRA, ESCAPED, CASE, BLANKS] = [8, 16, 32, 64, 128];
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
 const blank = (c) => c === " " || c === "\t" || c === "\r" || c === "\n";
@@ -68,12 +74,17 @@ function utf16(data, order) {
   return even.toString("utf16le").replace(LONE, "\ufffd") + (data.length & 1 ? "\ufffd" : "");
 }
 
+/** The charset a body can be disguised in that a client means by `charset`, or "" for any other. */
+function charsetName(charset) {
+  const key = charset.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return Object.hasOwn(BODY_CHARSETS, key) ? BODY_CHARSETS[key] : "";
+}
+
 /** `data` as text: as UTF-8 always, and as the charset named, or UTF-16 told
  * by its byte order mark or a zero byte in the first two. */
 function readings(data, charset) {
   const out = [data.toString("utf8")];
-  const key = charset.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const name = Object.hasOwn(BODY_CHARSETS, key) ? BODY_CHARSETS[key] : "";
+  const name = charsetName(charset);
   if (Object.hasOwn(EBCDIC, name)) {
     const table = EBCDIC[name];
     out.push(Array.from(data, (b) => table[b]).join(""));
@@ -278,26 +289,84 @@ function exempts(fields) {
   };
 }
 
+/** What a body of this type holds: "json", "form", "" when it has to be looked at, or null for nothing that is read. */
+function knownKind(base) {
+  if (base.includes("json")) return "json";
+  if (base === FORM) return "form";
+  return base === "" || base === "text/plain" ? "" : null;
+}
+
+function looks(text) {
+  const bare = strip(text, BLANK + "\ufeff");
+  return bare[0] === "{" || bare[0] === "[" ? "json" : bare.includes("=") && !/[ \t\r\n]/.test(bare) ? "form" : "";
+}
+
 /** The texts in a form, multipart or JSON body, each with its field, in order. */
 function entries(contentType, data, exempt) {
   const [base, params] = headerParams(contentType);
   let found = [];
-  if (base === "multipart/form-data") {
+  if (base === MULTIPART) {
     const boundary = params.get("boundary") || "";
     if (boundary) found = multipart(data, boundary, exempt);
   } else {
-    const known = base.includes("json") ? "json" : base === "application/x-www-form-urlencoded" ? "form" : "";
-    if (!known && base !== "" && base !== "text/plain") return found;
+    const known = knownKind(base);
+    if (known === null) return found;
     for (const text of readings(data, params.get("charset") || "")) {
-      let kind = known;
-      if (!kind) {
-        const bare = strip(text, BLANK + "\ufeff");
-        kind = bare[0] === "{" || bare[0] === "[" ? "json" : bare.includes("=") && !/[ \t\r\n]/.test(bare) ? "form" : "";
-      }
+      const kind = known || looks(text);
       if (kind) found = found.concat(kind === "json" ? json(text, exempt) : form(text, exempt));
     }
   }
   return found.filter(([, text]) => text).map(([name, text]) => [name, flat(text)]);
 }
 
-module.exports = { entries, exempts, fieldLabel };
+/** Whether a JSON text writes an ASCII letter or digit as an escape: no library does. */
+function needlessEscape(text) {
+  for (const [, hex] of text.matchAll(/\\(?:u00([3-7][0-9A-Fa-f])|[^])/g)) {
+    if (hex && /[0-9A-Za-z]/.test(String.fromCharCode(parseInt(hex, 16)))) return true;
+  }
+  return false;
+}
+
+/** How a form, multipart or JSON body is written, and what it says: two bodies
+ * that say the same in two encodings differ in the first alone. null when it
+ * is neither, or says nothing. What ordinary clients differ in is left out. */
+function spelling(contentType, data) {
+  const [base, params] = headerParams(contentType);
+  let how = /;[ \t]*(?:charset|boundary)[ \t]*=[ \t]*"/i.test(contentType) ? QUOTED : 0;
+  if ([...params.keys()].some((name) => name !== "charset" && name !== "boundary")) how |= EXTRA;
+  let kind;
+  let found;
+  if (base === MULTIPART) {
+    kind = "multipart";
+    const boundary = params.get("boundary") || "";
+    found = boundary ? multipart(data, boundary, () => false) : [];
+    for (const [, name, before, after] of data.toString("latin1").matchAll(/(?:^|\n)(content-disposition)([ \t]*):([ \t]*)/gi)) {
+      if (/[a-z][A-Z]/.test(name)) how |= CASE;
+      if (before || (after && after !== " ")) how |= BLANKS;
+    }
+  } else {
+    const known = knownKind(base);
+    if (known === null) return null;
+    const charset = params.get("charset") || "";
+    const name = charsetName(charset);
+    const texts = readings(data, charset);
+    let text = texts[texts.length - 1];
+    if (Object.hasOwn(EBCDIC, name)) {
+      how |= CHARSET_CODES[name];
+    } else if (texts.length > 1) {                 // UTF-16: which bytes come first, the body says best
+      const mark = data.length < 2 ? "" : data.toString("latin1", 0, 2);
+      const big = mark === "\xfe\xff"
+        || (mark !== "\xff\xfe" && (name === "utf-16be" || (name !== "utf-16le" && data[0] === 0)));
+      if (big) text = texts[1];
+      how |= CHARSET_CODES[big ? "utf-16be" : "utf-16le"];
+    }
+    kind = known || looks(text);
+    if (!kind) return null;
+    found = kind === "json" ? json(text, () => false) : form(text, () => false);
+    if (kind === "json" && needlessEscape(text)) how |= ESCAPED;
+  }
+  const said = found.filter(([, text]) => text).map(([name, text]) => `${name}\0${text}`).sort();
+  return said.length ? [how, [kind, ...said].join("\x01")] : null;
+}
+
+module.exports = { FORM, MULTIPART, charsetName, entries, exempts, fieldLabel, headerParams, spelling };

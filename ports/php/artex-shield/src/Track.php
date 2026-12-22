@@ -31,6 +31,9 @@ final class Track
     public int $probeSeen = 0;             // and the probe paths sent HEAD since (bits in opening_probe_paths' order)
     public float $gitAt = 0.0;             // when the first .git/ file a dumper asks for came (0: none),
     public int $gitKinds = 0;              // and which kinds since (Shield::GIT_KINDS, 16 for objects/, Shield::GIT_FIRED)
+    public array $enc = [];                // its requests with a body (encoding_probes), oldest first: [digest of what
+                                           // it says, when it was first sent, its encoding then, the second one (the
+                                           // same as the first until there is one)]
     public array $soft = [];               // soft label -> when it last counted
     public int $strikes = 0;               // blocks so far, each doubling the next one's length,
     public float $strikesUntil = 0.0;      // counted until then: strike_memory after the last block ends
@@ -87,7 +90,8 @@ final class Track
             'r' => $this->throttledUntil, 'p' => $this->pageAt, 'c' => $this->checkedAt, 'a' => $this->automationAt,
             'fs' => $this->first, 'ia' => $this->indAt, 'in' => $this->indN, 'im' => $this->indMiss,
             'il' => $this->indLast, 'sa' => $this->scriptAt, 'sn' => $this->scriptN,
-            'ea' => $this->evAt, 'en' => $this->evN, 'eh' => $this->evHeld, 'q' => $this->seq, 'qa' => $this->seqAt];
+            'ea' => $this->evAt, 'en' => $this->evN, 'eh' => $this->evHeld, 'q' => $this->seq, 'qa' => $this->seqAt,
+            'c4' => $this->enc];
     }
 
     public static function fromArray(array $a): self
@@ -132,6 +136,8 @@ final class Track
         $t->evHeld = (int) ($a['eh'] ?? 0);
         $t->seq = array_map('strval', $a['q'] ?? []);              // absent from tracks saved before it
         $t->seqAt = (float) ($a['qa'] ?? 0.0);
+        $t->enc = array_map(static fn (array $r): array => [(string) $r[0], (float) $r[1], (int) $r[2], (int) $r[3]],
+            $a['c4'] ?? []);                                       // absent from tracks saved before it
         return $t;
     }
 }

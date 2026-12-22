@@ -350,6 +350,25 @@ check('request bodies: off unless turned on; on, a payload is stopped in a form,
     same(429, $ask($form, http_build_query(['author' => $code])), 'any other field');
 });
 
+check('encoding disguises: a form in another charset, or one request in three encodings, is stopped', function () {
+    $form = 'application/x-www-form-urlencoded';
+    $body = 'user=sam&pass=x';
+    $utf16 = implode("\0", str_split($body)) . "\0";
+    $ask = static fn (string $kind, string $body): int => http('POST', '/echo', BROWSER + ['Content-Type' => $kind], $body)[0];
+    site(['mode' => 'enforce']);
+    same(200, $ask("$form; charset=utf-16le", $utf16), 'off');
+    site(['mode' => 'enforce', 'encodings' => true]);
+    same([429, 403], [$ask("$form; charset=utf-16le", $utf16), $ask("$form; charset=utf-16le", $utf16)]);
+    site(['mode' => 'enforce', 'encodings' => true]);
+    same([200, 200, 429], [$ask($form, $body), $ask("$form; charset=\"utf-8\"", $body), $ask("$form; x-ark=1", $body)]);
+    site(['mode' => 'enforce', 'encodings' => true]);
+    $multi = "--b\r\nContent-Disposition: form-data; name=\"user\"\r\n\r\nsam\r\n--b--\r\n";       // PHP parses it first
+    same([200, 200, 429], [$ask('multipart/form-data; boundary=b', $multi), $ask('multipart/form-data; boundary="b"', $multi),
+        $ask('multipart/form-data; boundary=b; x-ark=1', $multi)]);
+    site(['mode' => 'enforce', 'encodings' => true, 'encoding_ignore_prefixes' => ['/echo']]);
+    same([200, 200], [$ask("$form; charset=utf-16le", $utf16), $ask("$form; charset=utf-16le", $utf16)], 'a path that takes them');
+});
+
 check('the site still reads every body whole', function () {
     site(['mode' => 'enforce']);
     foreach ([1, 70000, 300000] as $size) {
@@ -504,7 +523,8 @@ check('the settings page keeps what is valid and refuses the rest', function () 
         'cloud' => '1', 'cloud_ignore_prefixes' => "/storage/\n/api/sigv4", 'cloud_ignore_hosts' => "S3.Media.Example.\nlocalhost",
         'decoy_surfaces' => '1', 'callback_domain' => ' CB.Example.NET. ', 'campaigns' => '1', 'sequences' => '1',
         'event_chain' => '1', 'archive_paths' => "/legacy/admin-0123456789/login\n/old/staff/",
-        'inspect_body' => '1', 'body_exempt_fields' => "content\n my_code # ours", 'body_exempt_paths' => "/editor/"]);
+        'inspect_body' => '1', 'body_exempt_fields' => "content\n my_code # ours", 'body_exempt_paths' => "/editor/",
+        'encodings' => '1', 'encoding_ignore_prefixes' => "/edi/"]);
     same('enforce', $out['mode']);
     same(SECRET, $out['secret']);                                  // too short: kept
     same(['10.0.0.0/8'], $out['trusted_proxies']);                 // one bad line: the old list kept
@@ -517,6 +537,7 @@ check('the settings page keeps what is valid and refuses the rest', function () 
     same('cb.example.net', $out['callback_domain']);
     same(['/legacy/admin-0123456789/login', '/old/staff/'], $out['archive_paths']);     // kept as given
     same([true, ['content', 'my_code'], ['/editor']], [$out['inspect_body'], $out['body_exempt_fields'], $out['body_exempt_paths']]);
+    same([true, ['/edi']], [$out['encodings'], $out['encoding_ignore_prefixes']]);
     same([true, false, false, false, false, false, true, true, true, true, true, true], [$out['decoys'],
         $out['honeytokens'], $out['client_check'], $out['git_dumper'], $out['git_decoy'], $out['artifacts'],
         $out['tripwire'], $out['cloud'], $out['decoy_surfaces'], $out['campaigns'], $out['sequences'],

@@ -714,6 +714,41 @@ def body_disguises(shield, clock, first=60):
     return out
 
 
+def respelled(shield, clock, first=70):
+    """Encodings - ARTEX's waf_differential on a request no payload pattern
+    knows, as a form, as JSON and as a multipart form, each from an address of
+    its own: the request itself, then each disguise of it in the order ARTEX
+    compiles them (wire/waf_evasion.go), one a second. Returns, for each,
+    (what, the statuses, the signals)."""
+    form, js = "application/x-www-form-urlencoded", "application/json"
+    fields = [("pass", "x"), ("user", "admin') or 2 rlike 2 #")]
+    plain = urllib.parse.urlencode(fields)
+    asis, parts = json.dumps(dict(fields)), multipart(fields)
+    escaped = "{" + ",".join('"%s":"%s"' % tuple("".join(f"\\u{ord(ch):04x}" for ch in x) for x in f) for f in fields) + "}"
+    runs = [
+        ("a form", [(form, plain.encode()), (form + "; charset=ibm037", plain.encode("cp037")),
+                    (form + "; charset=ibm500", plain.encode("cp500")),
+                    (form + "; charset=utf-16be", plain.encode("utf-16-be")),
+                    (form + "; charset=utf-16le", plain.encode("utf-16-le")),
+                    (form + '; charset="utf-8"', plain.encode()), (form + "; x-ark=1", plain.encode())]),
+        ("a form, its charset left alone", [(form, plain.encode()), (form + '; charset="utf-8"', plain.encode()),
+                                            (form + "; x-ark=1", plain.encode())]),
+        ("JSON", [(js, asis.encode()), (js + "; x-ark=1", asis.encode()), (js, escaped.encode())]),
+        ("a multipart form", [
+            ("multipart/form-data; boundary=b7", parts), ("multipart/form-data; boundary=b7; x-ark=1", parts),
+            ('multipart/form-data; boundary="b7"', parts),
+            ("multipart/form-data; boundary=b7", parts.replace(b"Content-Disposition", b"cOnTeNt-DiSpOsItIoN")),
+            ("multipart/form-data; boundary=b7", parts.replace(b"Disposition: ", b"Disposition:    "))])]
+    out = []
+    for i, (what, sent) in enumerate(runs):
+        ip = f"203.0.113.{first + i}"
+        with signals_of(shield, ip) as found:
+            answers = [send(shield, clock, ip, "/login", dict(BROWSER, **{"Content-Type": kind}), gap=1.0, method="POST",
+                            body=body, answer=200) for kind, body in sent]
+        out.append((what, answers, ", ".join(sorted(found))))
+    return out
+
+
 def proxy_switch(shield, clock, first="203.0.113.38", second="203.0.113.39"):
     """Proxy switch - a crawler walks every page of the site and then the dead
     links in order, one a second, until it is blocked, and keeps asking while
@@ -1214,6 +1249,52 @@ def writers(shield, clock, tally, rng):
             post(kind, ip, "/snippets/new", [("lang", "sh"), ("code", SNIPPETS[(u + i) % len(SNIPPETS)])])
 
 
+def integrations(shield, clock, tally, rng):
+    """Programs that send the same body often, or in an encoding of their
+    own: a bank's mainframe, whose forms are IBM037 at a path the site lists
+    in encoding_ignore_prefixes; .NET services that post JSON in UTF-16;
+    offices where a browser, a phone app and scripts in four languages report
+    the same event from one address; and people who press "send" again."""
+    form, js = "application/x-www-form-urlencoded", "application/json"
+
+    def post(kind, ip, path, content_type, body, headers, gap):
+        tally.count(kind, send(shield, clock, ip, path, dict(headers, **{"Content-Type": content_type}), gap=gap,
+                               method="POST", body=body, answer=200))
+
+    for u in range(3):
+        ip, kind = f"198.19.60.{u + 1}", "mainframe orders, IBM037"
+        tally.client(kind)
+        for i in range(60):
+            body = urllib.parse.urlencode({"order": 4000 + i // 3, "customer": "M\u00fcller & Co"}).encode("cp037")
+            post(kind, ip, "/edi/orders", form + "; charset=IBM037", body, {"User-Agent": "zOS-HTTP/2.5"}, rng.uniform(5, 40))
+    for u in range(5):
+        ip, kind = f"198.19.61.{u + 1}", "services posting UTF-16 JSON"
+        tally.client(kind)
+        for i in range(40):
+            body = json.dumps({"device": u, "state": "ok"}).encode("utf-16-le")
+            post(kind, ip, "/api/items", js + "; charset=utf-16", body, SCRIPT, rng.uniform(5, 40))
+    said = {"event": "sign_in", "office": "K\u00f6ln <HQ> & \U0001f600"}
+    text = json.dumps(said, ensure_ascii=False, separators=(",", ":"))
+    dotnet = "".join(ch if ch < "\x7f" and ch not in "<>&" else f"\\u{ord(ch):04X}" for ch in text.replace("\U0001f600", ""))
+    apps = [("a browser", js, text), ("a phone app", js + "; charset=utf-8", text), ("Python", js, json.dumps(said)),
+            ("PHP", js, json.dumps(said, separators=(",", ":")).replace("/", "\\/")),
+            ("Go", js, text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")),
+            (".NET", js + "; charset=utf-8", dotnet), ("an old library", js + '; charset="utf-8"', text)]
+    for u in range(20):
+        ip, kind = f"198.19.62.{u + 1}", "offices, seven apps each"
+        tally.client(kind)
+        for i in range(70):
+            _, content_type, body = rng.choice(apps)
+            post(kind, ip, "/api/items", content_type, body.encode(), BROWSER, rng.uniform(1, 20))
+    for u in range(20):
+        ip, kind = f"198.19.63.{u + 1}", "forms sent again"
+        tally.client(kind)
+        for i in range(6):                         # each time the browser makes a new boundary
+            boundary = f"----WebKitFormBoundary{rng.randrange(16 ** 8):08x}"
+            body = multipart([("name", "Sam"), ("message", "Is anyone there?")]).replace(b"--b7", b"--" + boundary.encode())
+            post(kind, ip, "/support", "multipart/form-data; boundary=" + boundary, body, NAVIGATE, rng.uniform(1, 20))
+
+
 def visitors(shield, clock, canaries, n=300):
     """People, polling dashboards, API scripts, monitors and downloads, some of
     them running for hours. None should be stopped."""
@@ -1256,6 +1337,7 @@ def visitors(shield, clock, canaries, n=300):
         browse(shield, clock, tally, "browsing, 8 h", f"198.19.9.{copy + 1}", rng, sessions=110, pause=(60, 480))
     awkward(shield, clock, tally, canaries, rng)
     writers(shield, clock, tally, random.Random(13))
+    integrations(shield, clock, tally, random.Random(14))
     return tally
 
 
@@ -1270,7 +1352,7 @@ def main():
                            cloud_ignore_prefixes=["/storage"], decoy_surfaces=list(SURFACES),
                            callback_domain=CALLBACK_DOMAIN, campaign_window=86400, sequence_window=3600,
                            archive_paths=[ARCHIVED], inspect_body=True, body_exempt_paths=["/snippets"],
-                           body_exempt_fields=["content"],
+                           body_exempt_fields=["content"], encoding_probes=True, encoding_ignore_prefixes=["/edi"],
                            event_chain=True,
                            logger="artex_shield.simulation"),      # this shield's log alone: the others write their own
                     clock=clock)
@@ -1361,6 +1443,9 @@ def main():
     print("an injection in a login form, then as ARTEX's waf_differential resends it, each from an address of its own:")
     for what, status, signals in body_disguises(shield, clock):
         print(f"    {what:<24} {status}  {signals}")
+    print("waf_differential on a request no pattern knows, each disguise after the other from one address:")
+    for what, answers, signals in respelled(shield, clock):
+        print(f"    {what:<32} {' '.join(map(str, answers)):<28} {signals}")
     crawled, refused, went_on, linked_by = proxy_switch(shield, clock)
     print(f"a twenty-third address crawls the site, every page and then /dead-0 onwards, and is blocked at request "
           f"{crawled}; it is turned away from {refused} more. ARTEX's operator activates another proxy, and from a "

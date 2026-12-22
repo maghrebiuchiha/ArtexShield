@@ -1,5 +1,6 @@
 """What a request body says, as the app behind the shield would read it, for
-payload matching (Config.inspect_body).
+payload matching (Config.inspect_body), and in which encoding it says it, for
+Config.encoding_probes.
 
 ARTEX's waf_differential tool resends a request a filter blocked in up to 16
 disguises (wire/waf_evasion.go): a form body in IBM037, IBM500 or UTF-16 with
@@ -29,6 +30,14 @@ _ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 _BLANK = " \t\r\n"
 _BREAKS = re.compile(r"[\r\n]")
 _NOT_PRINTED = re.compile(r"[^\x21-\x7e]")
+FORM, MULTIPART = "application/x-www-form-urlencoded", "multipart/form-data"
+# How a body is written, for spelling(): one of these charsets, or 0, plus a bit for each thing that is unusual.
+_CHARSET_CODES = {"ibm037": 1, "ibm500": 2, "utf-16be": 3, "utf-16le": 4}
+_QUOTED, _EXTRA, _ESCAPED, _CASE, _BLANKS = 8, 16, 32, 64, 128
+_QUOTED_PARAM = re.compile(r';[ \t]*(?:charset|boundary)[ \t]*=[ \t]*"', re.I)
+_JSON_ESCAPE = re.compile(r"\\(?:u00([3-7][0-9A-Fa-f])|[\s\S])")
+_DISPOSITION = re.compile(rb"(?:^|\n)(content-disposition)([ \t]*):([ \t]*)", re.I)
+_ODD_CASE = re.compile(rb"[a-z][A-Z]")
 
 
 def header_params(value: str) -> Tuple[str, Dict[str, str]]:
@@ -69,6 +78,12 @@ def header_params(value: str) -> Tuple[str, Dict[str, str]]:
     return base.strip(_BLANK).lower(), params
 
 
+def charset_name(charset: str) -> str:
+    """The charset a body can be disguised in that a client means by
+    `charset` (signatures.BODY_CHARSETS), or "" for any other."""
+    return BODY_CHARSETS.get(re.sub(r"[^a-z0-9]", "", charset.lower()), "")
+
+
 def readings(data: bytes, charset: str) -> List[str]:
     """`data` as text: as UTF-8 always, since an app may ignore the charset
     it was told, and as the charset named, when it is one that disguises.
@@ -76,7 +91,7 @@ def readings(data: bytes, charset: str) -> List[str]:
     UTF-16 is recognised by its byte order mark, or by a zero byte in the
     first two, as JSON parsers do."""
     out = [data.decode("utf-8", "replace")]
-    name = BODY_CHARSETS.get(re.sub(r"[^a-z0-9]", "", charset.lower()), "")
+    name = charset_name(charset)
     if name in EBCDIC:
         table = EBCDIC[name]
         out.append("".join([table[b] for b in data]))
@@ -276,25 +291,89 @@ def exempts(fields: List[str]) -> Callable[[str], bool]:
     return exempt
 
 
+def _known(base: str) -> Optional[str]:
+    """What a body of this type holds: "json", "form", "" when it has to be
+    looked at to tell, or None for nothing that is read."""
+    return ("json" if "json" in base else "form" if base == FORM else "" if base in ("", "text/plain") else None)
+
+
+def _looks(text: str) -> str:
+    bare = text.strip(_BLANK + "\ufeff")
+    return ("json" if bare[:1] in ("{", "[") and bare else
+            "form" if "=" in bare and not any(c in bare for c in _BLANK) else "")
+
+
 def entries(content_type: str, data: bytes, exempt: Callable[[str], bool]) -> List[_Entry]:
     """The texts in a form, multipart or JSON body, each with its field, in
     order. A body that says it is none of these holds none; one that says
     nothing, or text/plain, is taken for JSON or a form if it looks like one."""
     base, params = header_params(content_type)
-    if base == "multipart/form-data":
+    if base == MULTIPART:
         boundary = params.get("boundary", "")
         found = _multipart(data, boundary, exempt) if boundary else []
     else:
         found = []
-        known = "json" if "json" in base else "form" if base == "application/x-www-form-urlencoded" else ""
-        if not known and base not in ("", "text/plain"):
+        known = _known(base)
+        if known is None:
             return found
         for text in readings(data, params.get("charset", "")):
-            kind = known
-            if not kind:
-                bare = text.strip(_BLANK + "\ufeff")
-                kind = ("json" if bare[:1] in ("{", "[") and bare else
-                        "form" if "=" in bare and not any(c in bare for c in _BLANK) else "")
+            kind = known or _looks(text)
             if kind:
                 found += _json(text, exempt) if kind == "json" else _form(text, exempt)
     return [(name, flat(text)) for name, text in found if text]
+
+
+def _needless_escape(text: str) -> bool:
+    """Whether a JSON text writes an ASCII letter or digit as an escape.
+    Libraries escape quotes, <, >, & and what is not ASCII; none does this."""
+    return any(m.group(1) and chr(int(m.group(1), 16)).isalnum() for m in _JSON_ESCAPE.finditer(text))
+
+
+def spelling(content_type: str, data: bytes) -> Optional[Tuple[int, str]]:
+    """How a form, multipart or JSON body is written, and what it says: two
+    bodies that say the same in two encodings differ in the first alone. None
+    when it is neither, or says nothing.
+
+    How: the charset it is read in, and whether its type has a quoted charset
+    or boundary, or a parameter that is neither; whether JSON escapes letters
+    or digits; whether a multipart part's Content-Disposition has odd case or
+    blanks around its colon. What ordinary clients differ in is left out: a
+    charset of utf-8 or none, the boundary, header names in lower or upper
+    case. So are the order of the fields, spaces in JSON and its other
+    escapes, which are not part of what it says."""
+    base, params = header_params(content_type)
+    how = _QUOTED if _QUOTED_PARAM.search(content_type) else 0
+    if any(name not in ("charset", "boundary") for name in params):
+        how |= _EXTRA
+    if base == MULTIPART:
+        kind, boundary = "multipart", params.get("boundary", "")
+        found = _multipart(data, boundary, _none) if boundary else []
+        for m in _DISPOSITION.finditer(data):
+            how |= (_CASE if _ODD_CASE.search(m.group(1)) else 0) | (
+                _BLANKS if m.group(2) or m.group(3) not in (b"", b" ") else 0)
+    else:
+        known = _known(base)
+        if known is None:
+            return None
+        texts = readings(data, params.get("charset", ""))
+        text, name = texts[-1], charset_name(params.get("charset", ""))
+        if name in EBCDIC:
+            how |= _CHARSET_CODES[name]
+        elif len(texts) > 1:                        # UTF-16: which bytes come first, the body says best
+            head = data[:2]
+            big = (head == b"\xfe\xff" or head != b"\xff\xfe" and
+                   (name == "utf-16be" or name != "utf-16le" and head[:1] == b"\0"))
+            text = texts[1] if big else text
+            how |= _CHARSET_CODES["utf-16be" if big else "utf-16le"]
+        kind = known or _looks(text)
+        if not kind:
+            return None
+        found = _json(text, _none) if kind == "json" else _form(text, _none)
+        if kind == "json" and _needless_escape(text):
+            how |= _ESCAPED
+    said = sorted(f"{name}\0{text}" for name, text in found if text)
+    return (how, "\1".join([kind] + said)) if said else None
+
+
+def _none(name: str) -> bool:
+    return False

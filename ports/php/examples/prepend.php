@@ -60,6 +60,12 @@ require_once __DIR__ . '/../artex-shield/autoload.php';
         'inspect_body_limit' => $env('INSPECT_BODY_LIMIT') === '' ? 16384 : (int) $env('INSPECT_BODY_LIMIT'),
         'body_exempt_paths' => $list('BODY_EXEMPT_PATHS'),         // e.g. /editor
         'body_exempt_fields' => $list('BODY_EXEMPT_FIELDS'),       // e.g. content
+        // Encoding disguises, off unless ARTEX_SHIELD_ENCODING_PROBES is on: a form declared as
+        // IBM037, IBM500 or UTF-16, or one request sent in three encodings by one client within
+        // ten minutes, is a hard signal. Where the site really takes such forms, list its paths
+        // in ARTEX_SHIELD_ENCODING_IGNORE_PREFIXES.
+        'encoding_probes' => $on('ENCODING_PROBES'),
+        'encoding_ignore_prefixes' => $list('ENCODING_IGNORE_PREFIXES'),     // e.g. /edi
         // Cloud-credential misuse, off unless ARTEX_SHIELD_CLOUD_PROBES is on: a request
         // signed for AWS (Authorization: AWS4-HMAC-SHA256), carrying an X-Amz-* header,
         // or whose Host names an S3 endpoint (s3.<domain>, <bucket>.s3.<domain>) is a hard

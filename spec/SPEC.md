@@ -82,6 +82,7 @@ Only the keys that change decisions. `soft_cap` defaults to 80% of `throttle_sco
 | `git_decoy_secret` | none (off; `""` is off too; see "Decoy repository") | `artifact_probes` | false |
 | `artifact_ignore_prefixes` | `[]` (see "After the app answers") | `tripwire_secret` | none (off; `""` is off too; at least 16 bytes; see "Tripwire") |
 | `tripwire_openapi_paths` | `[]` (paths, refused without `tripwire_secret`) | `cloud_probes` | false |
+| `encoding_probes` | false (see "Encodings") | `encoding_ignore_prefixes` | `[]` (paths, refused as `exempt_paths` entries are; see "Encodings") |
 | `cloud_ignore_prefixes` | `[]` (paths; see "Cloud probes") | `cloud_ignore_hosts` | `[]` (host names; see "Cloud probes") |
 | `client_check` | false | `client_check_secret` | none: a random key per process |
 | `client_check_path` | `/_artex/check` | `client_check_cookie` | `artex_check` |
@@ -109,7 +110,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Matching an engagement's reference, source CIDR and time window: pass, `friendly`, hit `iff:engagement=<REF>`.
    - Otherwise: hit `artex:unverified-assessment-label` (100), and go on.
 4. **Blocked**, in enforce mode: `block`, score = `block_score`, hits `["blocklist"]`. With `sequence_window` on, a request that is not induced (step 7's test) and whose path counts as a guess goes on in the client's sequence first (its track is made, or touched), as blocked (see "Sequences").
-5. **Read the request's signals** (table below), the body's (see "Body inspection"), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
+5. **Read the request's signals** (table below), the body's (see "Body inspection"), the declared charset's (see "Encodings"), the cloud probes (see "Cloud probes"), honeytokens and tripwire tokens included.
 6. **Blocked**, in monitor mode: `block`, score = `block_score`, hits `blocklist` plus the signals, then the campaign's (see "Campaigns"). Nothing is stopped and the client's own score stays frozen until the block would have ended.
 7. **Induced:** a web page made the browser send it.
    - Which requests count: `Sec-Fetch-Site` is `cross-site` or `same-site`; or it is `same-origin` and `Sec-Fetch-Dest` is something a page embeds (not `document`, `empty` or absent); or, without `Sec-Fetch-Site` and with a `Host`, an `Origin` that is `null` (stripped, any case), or an `Origin` or else a `Referer` whose host (after any `@`, lower case) is not `Host` (stripped, lower case). Each of the two is read in that order, and one that will not parse ends it: not induced.
@@ -124,6 +125,7 @@ Whatever it decides, the decision carries `method`, which the adapter passes on 
    - Add the volume and cadence signals, and the client check's (see "Client check").
    - Add parameter guessing (see "Parameter guessing").
    - Add repository dumping (see "Repository dumpers").
+   - Add one request in several encodings (see "Encodings").
    - Add ARTEX's opening probe (see "Opening probe"), last: whether it is hard depends on the hits before it.
    - In enforce mode only, add `behavior:ignored-retry-after` (5) if the client is still inside a `Retry-After` it was given.
    - Hard points add without limit; soft points add into a bucket capped at `soft_cap`. The score is hard + soft.
@@ -212,6 +214,8 @@ Labels are part of the contract. Patterns are in `src/artex_shield/signatures.py
 | `payload:jndi` `payload:oob-callback` | 50 each | hard, URL and every header value |
 | `body:sqli` `body:xss` `body:traversal` `body:cmdi` `body:ssti` `body:ssrf-metadata` `body:jndi` `body:oob-callback` (with `inspect_body`: see "Body inspection") | 50 for the first, 0 for the rest | hard |
 | `body:field=<name>` (after them, the field the first was found in) | 0 | hard |
+| `encoding:form-ibm037` `encoding:form-ibm500` `encoding:form-utf-16` (with `encoding_probes`: see "Encodings") | 60 | hard |
+| `encoding:variants` (one request in three encodings within 600 s: see "Encodings") | 60 | hard |
 | `decoy:honeytoken-header` `-cookie` `-query` `-path` `-body` | `max(100, block_score)` | hard |
 | `lure:<place>` (with a `decoy:honeytoken-*` hit, when the value found is a lure's) | 0 | hard |
 | `decoy:tripwire-header` `-cookie` `-query` `-path` `-body` (a tripwire token, after any honeytoken hit: see "Tripwire") | `max(100, block_score)` | hard |
@@ -265,6 +269,22 @@ Empty texts are dropped. In each other text, line breaks (CR and LF) become spac
 
 **Matching.** Each of the payload and out-of-band patterns, in the order of `payloads` then `oob`, fires when it matches some text, or that text with its own SQL comments turned into spaces, *and* matches all the texts joined with NUL, or all so stripped (a port may look at the joined texts first; almost every body ends there). The labels are the patterns' with `body:` for `payload:`. If any fired, and the field of the first text the first one matched has a name, `body:field=<name>` follows: each character outside `!` to `~` a `.`, then the first 64.
 
+## Encodings
+
+Off unless `encoding_probes` is on, and never for a path under `encoding_ignore_prefixes` (whole segments, as for `exempt_paths`). `spelling` in `src/artex_shield/body.py` is the reference; header parameters, readings, kinds and entries are those of "Body inspection", with no field exempt.
+
+**A disguised form** (step 5, without shared state). When the `Content-Type`'s base is `application/x-www-form-urlencoded` or `multipart/form-data` and its `charset`, looked up in `body_charsets`, is there: `encoding:form-ibm037`, `encoding:form-ibm500`, or `encoding:form-utf-16` for each of the three UTF-16 names (60). The header alone decides, whatever the body holds and whether or not there is one.
+
+**How a body is written, and what it says.** The first 16384 bytes of the body, if it has any, are read once, giving a set of marks and a text. Two bodies that say the same in two encodings have the same text and different marks.
+
+- *Reading.* A multipart body is read as its boundary says. Any other is one reading: as `ibm037` or `ibm500` when the `charset` names it; else as UTF-16 when "Readings" has such a reading, big endian if it starts with FE FF, or, without a byte order mark, if the charset is `utf-16be`, or is not `utf-16le` and the first byte is zero, and little endian otherwise; else as UTF-8. The kind is found in that reading. A body of no kind has neither marks nor text: stop.
+- *Marks:* the charset it was read as, if not UTF-8 (`ibm037`, `ibm500`, `utf-16be`, `utf-16le`); *quoted*, when the header holds, in any case, a `;`, then `charset` or `boundary`, `=` and `"`, with only spaces and tabs between; *extra*, when it has a parameter named neither; *escaped*, when a JSON reading holds an escape `\u00XX` of an ASCII letter or digit (read from the start, a backslash takes the character after it, so `\\u0041` is none); and in a multipart body, for its lines (at its start or after an LF) that start with `Content-Disposition` in any case, then spaces and tabs, then `:`: *case*, when in one of them a small letter is followed by a capital, and *blanks*, when one has a space or tab before the colon, or after it anything but nothing or one space.
+- *Text:* the kind, then every non-empty entry as its field, NUL and its text (line breaks as they are), sorted. None: stop. So the order of fields, white space in JSON, its other escapes and the boundary make no difference, and neither do numbers.
+
+**One request in several encodings** (step 8). The *request* is the method in upper case, the normalised path and the text. A client has a list of requests, oldest first, at most 16, each with when it was first sent and the one or two sets of marks it came with. Entries older than 600 s are dropped first. A request not in the list is added with its marks (dropping the oldest at 16). For one that is: marks it has already come with change nothing; a second set is kept; a third adds `encoding:variants` (60), and the request leaves the list. A block does not clear the list. Requests that end before step 8 (blocked, induced) are not in it.
+
+A port may key the list by a digest. Chunked encoding, and a parameter sent twice, are not encodings here: servers undo the first before the shield sees the body, and the second says something else.
+
 ## Honeytokens
 
 A request carries a honeytoken when one of the configured values is a substring of one of these, looked at in this order; the first place found names the signal:
@@ -272,7 +292,7 @@ A request carries a honeytoken when one of the configured values is a substring 
 1. **Each header value** but `Referer`, in the order the headers came, its first 16384 characters: `cookie` for the `Cookie` header, `header` for any other. For `Authorization` and `Proxy-Authorization` of the form `Basic <base64>` (any case, base64 of 4 to 8192 characters, standard or URL-safe alphabet, padding optional), the decoded credentials too, read as Latin-1: `header`.
 2. **The query string**, its first 65536 characters: `query`.
 3. **The path**, percent-decoded with `//` runs collapsed: `path`.
-4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read before deciding at most the larger of that, when honeytokens or the tripwire are set, and `inspect_body_limit`, when `inspect_body` is on; nothing when neither is.
+4. **The body**, its first `honeytoken_body_limit` bytes read as Latin-1: `body`. Implementations that hand bodies on (adapters, proxies) read before deciding at most the larger of that, when honeytokens or the tripwire are set, `inspect_body_limit`, when `inspect_body` is on, and 16384, when `encoding_probes` is on; nothing when none is.
 
 Each text is searched as it is and, if different, after undoing up to two layers of URL encoding (`+` as a space). A hit is a hard signal worth `max(100, block_score)`, so it blocks on its own however `block_score` is set. Like any hard signal, on an induced request it refuses the request and blocks no one.
 

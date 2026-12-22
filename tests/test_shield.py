@@ -2581,7 +2581,7 @@ class Cost(unittest.TestCase):
             self.assertLess(self.timed(fn), self.BUDGET, name)
 
     def test_hostile_bodies_are_read_in_linear_time(self):
-        s, _ = shield(mode="monitor", inspect_body=True, inspect_body_limit=65536)
+        s, _ = shield(mode="monitor", inspect_body=True, inspect_body_limit=65536, encoding_probes=True)
         form, js, multi = "application/x-www-form-urlencoded", "application/json", "multipart/form-data; boundary=B"
         every = "x=1'+or+'1'%3d'1&y=<script>a()</script>&z=../../../etc&w=;cat+/x&v={{7*7}}&u=${jndi:a}"
         cases = [(form, "", "a&", ""), (form, "", "%27&", ""), (form, "", "a=1&", every), (form, "m=", "' or ", ""),
@@ -2589,6 +2589,8 @@ class Cost(unittest.TestCase):
                  (js, '"', "\\", ""), (multi, "--B\nA: b", "\n c", "\n\n1"), (multi, "", "\n--B\n\n", ""),
                  (multi, "", "\n--B\nContent-Disposition: form-data; name=a\n\n1", ""),
                  (js + ";" * 60000 + "a=b", "", "{}", ""), (js + ';a="' + "\\" * 60000, "", "{}", ""),
+                 (js, '"', "\\\\", ""), (js, "", '"b","a",', ""), (multi, "", "\ncontent-disposition ", ""),
+                 (multi, "", "\nContent-Disposition:" + " " * 99, ""), (js + "; charset =" * 5000, "", "{}", ""),
                  (js + " " * 60000 + "x", "", "{}", ""), (form + "; charset=utf-16", "", "a&", "")]
         for kind, lead, atom, tail in cases:
             body = (lead + atom * ((65536 - len(lead) - len(tail)) // len(atom)) + tail).encode()

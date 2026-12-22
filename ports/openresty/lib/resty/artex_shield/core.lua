@@ -36,6 +36,9 @@ local push, score_of = track_.push, track_.score
 
 local MISSING_MEMORY = 128
 local MATRIX_MEMORY = 64                  -- paths per client whose methods are being watched
+local ENCODING_BODY = 16384               -- how much of a body is read to tell what it says (encoding_probes)
+local ENCODING_MEMORY = 16                -- requests with a body per client whose encodings are being told apart
+local ENCODING_WINDOW = 600               -- for this long
 local PARAM_MEMORY = 16                   -- paths per client whose parameter names are being counted
 local PARAM_TEACH = 16                    -- names a request from the site's own pages makes known
 local KNOWN_TTL = 7 * 86400               -- how long a name stays known after a page of the site last sent it
@@ -1202,6 +1205,33 @@ local function body_hits(self, path, content_type, body, hits)
     end
 end
 
+-- The request said, in the encoding how: 60 when it is the third encoding this
+-- client sends it in within ENCODING_WINDOW.
+local function variant_hits(t, said, how, now)
+    local list = t.enc
+    while list[1] and now - list[1][2] > ENCODING_WINDOW do
+        remove(list, 1)
+    end
+    local k = sub(ngx.md5(said), 1, 16)
+    for i, r in ipairs(list) do
+        if r[1] == k then
+            if how == r[3] or how == r[4] then
+                return {}
+            elseif r[3] == r[4] then
+                r[4] = how
+                return {}
+            end
+            remove(list, i)
+            return {{"encoding:variants", 60, false}}
+        end
+    end
+    if #list >= ENCODING_MEMORY then
+        remove(list, 1)
+    end
+    list[#list + 1] = {k, now, how, how}
+    return {}
+end
+
 local function radar(self, t, now, seen, script)
     local cfg = self.cfg
     local hits = {}
@@ -1675,6 +1705,18 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     if cfg.inspect_body and body and body ~= "" then
         body_hits(self, path, h["content-type"] or "", body, seen)
     end
+    local how, said
+    if cfg.encoding_probes and not util.under(path, cfg.encoding_ignore_prefixes) then
+        local kind = h["content-type"] or ""
+        local base, params = body_.header_params(kind)
+        local name = (base == body_.FORM or base == body_.MULTIPART) and body_.charset_name(params.charset or "")
+        if name then                                 -- a form declaring a charset no browser sends one in
+            seen[#seen + 1] = {"encoding:form-" .. sub(name, 1, 6), 60, false}      -- utf-16, whichever byte comes first
+        end
+        if body and body ~= "" then
+            how, said = body_.spelling(kind, sub(body, 1, ENCODING_BODY))
+        end
+    end
     if cfg.cloud_probes then
         for _, hit in ipairs(cloud_hits(self, path, h, order)) do
             seen[#seen + 1] = hit
@@ -1759,6 +1801,9 @@ local function decide(self, cx, addr, key, method, path, query, headers, body, v
     local script = cfg.script_rate_limit > 0 and own_script(h)
     hits = concat_lists(hits, radar(self, t, now, seen, script), client_hits(self, t, now, checked))
     hits = concat_lists(hits, param_hits(self, t, path, npath, query, h, now), git_hits(self, t, npath, now))
+    if how then
+        hits = concat_lists(hits, variant_hits(t, py.upper(method) .. " " .. npath .. "\0" .. said, how, now))
+    end
     hits = concat_lists(hits, probe_hits(self, t, method, npath, hits, now))
     if not script then
         push(t.times, now, self.history)
@@ -1857,11 +1902,11 @@ function Shield:tripwire_openapi(addr)
 end
 
 -- How much of the start of a body check() looks at: for honeytokens,
--- tripwire tokens and payloads.
+-- tripwire tokens, payloads and encodings.
 function Shield:body_limit()
     local cfg = self.cfg
     return max((cfg.honeytokens[1] ~= nil or self.tripwire ~= nil) and cfg.honeytoken_body_limit or 0,
-        cfg.inspect_body and cfg.inspect_body_limit or 0)
+        cfg.inspect_body and cfg.inspect_body_limit or 0, cfg.encoding_probes and ENCODING_BODY or 0)
 end
 
 -- Whether check() looks at the body; access() reads its first body_limit() bytes then.

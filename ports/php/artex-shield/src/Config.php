@@ -84,6 +84,15 @@ final class Config
         'inspect_body_limit' => 16384,
         'body_exempt_paths' => [],
         'body_exempt_fields' => [],
+        // Encoding disguises, off by default: two hard signals, 60 points each. A form
+        // (application/x-www-form-urlencoded or multipart/form-data) whose Content-Type declares the charset IBM037,
+        // IBM500 or UTF-16 (encoding:form-ibm037, -ibm500, -utf-16): no browser sends one. And one request sent in
+        // three different encodings by one client within ten minutes (encoding:variants), told by what its body says:
+        // the charset, quoted or added Content-Type parameters, letters written as JSON escapes, odd multipart
+        // headers. The first 16 KB of a body are read for it. A site that does take such forms lists where in
+        // encoding_ignore_prefixes: neither counts there.
+        'encoding_probes' => false,
+        'encoding_ignore_prefixes' => [],
         // Lure credentials with provenance (Decoys::lures, Decoys::lureTokens):
         // each planted value => the place it was planted. They are honeytokens
         // too; a request presenting one also gets `lure:<place>` among its hits.
@@ -273,6 +282,7 @@ final class Config
         $c['enum_ignore_prefixes'] = Util::prefixes($c['enum_ignore_prefixes'], 'enum_ignore_prefixes');
         $c['artifact_ignore_prefixes'] = Util::prefixes($c['artifact_ignore_prefixes'], 'artifact_ignore_prefixes');
         $c['cloud_ignore_prefixes'] = Util::prefixes($c['cloud_ignore_prefixes'], 'cloud_ignore_prefixes');
+        $c['encoding_ignore_prefixes'] = Util::prefixes($c['encoding_ignore_prefixes'], 'encoding_ignore_prefixes');
         $c['cloud_ignore_hosts'] = Util::hosts($c['cloud_ignore_hosts'], 'cloud_ignore_hosts');
         if (is_string($c['honeytokens'])) {
             throw new \InvalidArgumentException('honeytokens must be a list of values, not one string');

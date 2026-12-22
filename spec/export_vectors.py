@@ -2,9 +2,8 @@
 
 Runs the detection tests (tests/test_shield.py, test_client_check.py,
 test_honeytokens.py, test_git_decoy.py, test_tripwire.py, test_cloud.py,
-test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py and test_body.py) with Shield instrumented, and records
-every decision
-they make: each test's shield becomes one case (its config, then every
+test_decoy_surfaces.py, test_callbacks.py, test_campaigns.py, test_body.py and test_encoding.py) with Shield
+instrumented, and records every decision they make: each test's shield becomes one case (its config, then every
 request, status fed back, client check call, unblock and blocklist check, in
 order, with the outcome, and the answer of a decoy surface or the fake
 openapi.json when the test asked for it with the whole request). The canary and honeytoken derivations and the client check script are
@@ -54,7 +53,7 @@ PATTERNS = os.path.join(ROOT, "spec", "patterns.json")
 # Tests of Python plumbing, not of decisions: adapters, the block file, the
 # lock, the block table's memory bound, and timing.
 MODULES = ("test_shield", "test_client_check", "test_honeytokens", "test_git_decoy", "test_tripwire", "test_cloud",
-           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body")
+           "test_decoy_surfaces", "test_callbacks", "test_campaigns", "test_body", "test_encoding")
 SKIP_CLASSES = {"Adapters", "Export", "Delivery", "Cost", "WebSockets", "Making"}
 SKIP_TESTS = {"test_blocklist_export", "test_track_table_is_bounded", "test_block_table_is_capped",
               "test_expired_blocks_are_dropped_without_being_asked_for", "test_asgi_passes_the_context_through",
@@ -438,7 +437,7 @@ def patterns() -> Dict[str, Any]:
         "amz_header_skip": list(sig.AMZ_HEADER_SKIP),
         "payloads": [[src(rx), label] for rx, label in sig.PAYLOADS],
         "oob": [[src(rx), label] for rx, label in sig.OOB],
-        # Config.inspect_body: charset names (letters and digits only, lower case) and what each means; the two
+        # Config.inspect_body and encoding_probes: charset names (letters and digits only, lower case) and what each means; the two
         # EBCDIC code pages, one character a byte.
         "body_charsets": dict(sorted(sig.BODY_CHARSETS.items())),
         "ebcdic": dict(sig.EBCDIC),

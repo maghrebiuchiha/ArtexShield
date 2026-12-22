@@ -170,6 +170,17 @@ test("request bodies: a payload is stopped before the app, and the app still rea
   await s.close();
 });
 
+test("encoding disguises: one request in three encodings is stopped, and the app still reads each body before it", async () => {
+  const s = await site({ mode: "enforce", encodingProbes: true });
+  const post = (type) => request(s.port, { method: "POST", path: "/login", body: ["user=sa", "m&pass=x"],
+    headers: { ...BROWSER, "Content-Type": `application/x-www-form-urlencoded${type}`, "Transfer-Encoding": "chunked" } });
+  assert.deepStrictEqual([(await post("")).status, (await post('; charset="utf-8"')).status, (await post("; x-ark=1")).status],
+    [200, 200, 429]);
+  assert.strictEqual(s.reached.length, 2);
+  assert.strictEqual((await post("; charset=ibm037")).status, 403);
+  await s.close();
+});
+
 test("honeytokens: in a chunked form, and in a header", async () => {
   const s = await site({ mode: "enforce", honeytokens: TOKENS });
   const form = `log=admin-legacy&pwd=${encodeURIComponent(TOKENS.passwords[1])}`;

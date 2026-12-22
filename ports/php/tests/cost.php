@@ -126,7 +126,7 @@ check('oversized requests are checked quickly', function () {
 });
 
 check('hostile bodies are read in linear time', function () {
-    $s = new Shield(['inspect_body' => true, 'inspect_body_limit' => 65536, 'on_event' => static function (): void {
+    $s = new Shield(['inspect_body' => true, 'inspect_body_limit' => 65536, 'encoding_probes' => true, 'on_event' => static function (): void {
     }]);
     [$form, $js, $multi] = ['application/x-www-form-urlencoded', 'application/json', 'multipart/form-data; boundary=B'];
     $every = "x=1'+or+'1'%3d'1&y=<script>a()</script>&z=../../../etc&w=;cat+/x&v={{7*7}}&u=\${jndi:a}";
@@ -135,6 +135,8 @@ check('hostile bodies are read in linear time', function () {
         [$multi, "--B\nA: b", "\n c", "\n\n1"], [$multi, '', "\n--B\n\n", ''],
         [$multi, '', "\n--B\nContent-Disposition: form-data; name=a\n\n1", ''],
         [$js . str_repeat(';', 60000) . 'a=b', '', '{}', ''], [$js . ';a="' . str_repeat('\\', 60000), '', '{}', ''],
+        [$js, '"', '\\\\', ''], [$js, '', '"b","a",', ''], [$multi, '', "\ncontent-disposition ", ''],
+        [$multi, '', "\nContent-Disposition:" . str_repeat(' ', 99), ''], [$js . str_repeat('; charset =', 5000), '', '{}', ''],
         [$js . str_repeat(' ', 60000) . 'x', '', '{}', ''], ["$form; charset=utf-16", '', 'a&', '']];
     foreach ($cases as [$kind, $lead, $atom, $tail]) {
         $body = $lead . str_repeat($atom, intdiv(65536 - strlen($lead . $tail), strlen($atom))) . $tail;

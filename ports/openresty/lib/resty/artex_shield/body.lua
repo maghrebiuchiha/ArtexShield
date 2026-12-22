@@ -1,5 +1,6 @@
 -- What a request body says, as the app behind the shield would read it, for
--- payload matching (inspect_body): the port of the Python reference's body.py.
+-- payload matching (inspect_body), and in which encoding it says it
+-- (encoding_probes): the port of the Python reference's body.py.
 -- The charset is undone, then the escapes, then each field is read on its own
 -- and repeated ones joined as well. Nothing here fails on a broken or cut-off
 -- body: it reads what is there. Texts are UTF-8.
@@ -15,7 +16,12 @@ local CR = {[13] = true}
 local REPLACEMENT = "\239\191\189"
 local ESCAPES = {b = "\b", f = "\f", n = "\n", r = "\r", t = "\t"}
 
-local _M = {}
+-- How a body is written, for spelling(): one of these charsets, or 0, plus a
+-- number for each thing that is unusual, added once.
+local CHARSET_CODES = {ibm037 = 1, ibm500 = 2, ["utf-16be"] = 3, ["utf-16le"] = 4}
+local QUOTED, EXTRA, ESCAPED, CASE, BLANKS = 8, 16, 32, 64, 128
+
+local _M = {FORM = "application/x-www-form-urlencoded", MULTIPART = "multipart/form-data"}
 
 local function strip(s)
     return py.trim_bytes(s, BLANK)
@@ -107,12 +113,18 @@ local function utf16(data, order)
     return concat(out)
 end
 
+-- The charset a body can be disguised in that a client means by charset, or
+-- nil for any other.
+function _M.charset_name(charset)
+    return signatures.get().body_charsets[(gsub(py.lower(charset), "[^a-z0-9]", ""))]
+end
+
 -- data as text: as UTF-8 always, and as the charset named, or UTF-16 told by
 -- its byte order mark or a zero byte in the first two.
 function _M.readings(data, charset)
     local sig = signatures.get()
     local out = {py.utf8(data)}
-    local name = sig.body_charsets[(gsub(py.lower(charset), "[^a-z0-9]", ""))]
+    local name = _M.charset_name(charset)
     if name and sig.ebcdic[name] then
         out[2] = (gsub(data, ".", sig.ebcdic[name]))
         return out
@@ -404,33 +416,42 @@ function _M.exempts(fields)
     end
 end
 
+-- What a body of this type holds: "json", "form", "" when it has to be looked
+-- at to tell, or nil for nothing that is read.
+local function known_kind(base)
+    if find(base, "json", 1, true) then
+        return "json"
+    end
+    return base == _M.FORM and "form" or (base == "" or base == "text/plain") and "" or nil
+end
+
+local function looks(text)
+    local bare = strip(text)
+    while sub(bare, 1, 3) == "\239\187\191" do
+        bare = strip(sub(bare, 4))
+    end
+    local first = sub(bare, 1, 1)
+    if first == "{" or first == "[" then
+        return "json"
+    end
+    return find(bare, "=", 1, true) and not find(bare, "[ \t\r\n]") and "form" or ""
+end
+
 -- The texts in a form, multipart or JSON body, each as {field, text}, in order.
 function _M.entries(content_type, data, exempt)
     local base, params = _M.header_params(content_type)
     local found = {}
-    if base == "multipart/form-data" then
+    if base == _M.MULTIPART then
         if (params.boundary or "") ~= "" then
             multipart(data, params.boundary, exempt, found)
         end
     else
-        local known = find(base, "json", 1, true) and "json" or base == "application/x-www-form-urlencoded" and "form"
-        if not known and base ~= "" and base ~= "text/plain" then
+        local known = known_kind(base)
+        if not known then
             return found
         end
         for _, text in ipairs(_M.readings(data, params.charset or "")) do
-            local kind = known
-            if not kind then
-                local bare = strip(text)
-                while sub(bare, 1, 3) == "\239\187\191" do
-                    bare = strip(sub(bare, 4))
-                end
-                local first = sub(bare, 1, 1)
-                if first == "{" or first == "[" then
-                    kind = "json"
-                elseif find(bare, "=", 1, true) and not find(bare, "[ \t\r\n]") then
-                    kind = "form"
-                end
-            end
+            local kind = known ~= "" and known or looks(text)
             if kind == "json" then
                 json(text, exempt, found)
             elseif kind == "form" then
@@ -445,6 +466,112 @@ function _M.entries(content_type, data, exempt)
         end
     end
     return out
+end
+
+-- Whether a JSON text writes an ASCII letter or digit as an escape: no
+-- library does.
+local function needless_escape(text)
+    local i = 1
+    while true do
+        i = find(text, "\\", i, true)
+        if not i then
+            return false
+        end
+        if sub(text, i + 1, i + 3) == "u00" then
+            local h = sub(text, i + 4, i + 5)
+            if find(h, "^%x%x$") and find(char(tonumber(h, 16)), "^[0-9A-Za-z]$") then
+                return true
+            end
+        end
+        i = i + 2
+    end
+end
+
+-- How the Content-Disposition lines of a multipart body are written: odd case
+-- (a small letter, then a capital), or other than nothing or one space around
+-- the colon.
+local function dispositions(data)
+    local low, odd, blanks, i = string.lower(data), false, false, 1
+    while true do
+        local from, to = find(low, "content-disposition", i, true)
+        if not from then
+            return odd, blanks
+        end
+        i = to + 1
+        if from == 1 or byte(data, from - 1) == 10 then
+            local before, after = string.match(data, "^([ \t]*):([ \t]*)", i)
+            if before then
+                odd = odd or find(sub(data, from, to), "[a-z][A-Z]") ~= nil
+                blanks = blanks or before ~= "" or (after ~= "" and after ~= " ")
+            end
+        end
+    end
+end
+
+local function none()
+    return false
+end
+
+-- How a form, multipart or JSON body is written, and what it says: two bodies
+-- that say the same in two encodings differ in the first alone. nil when it is
+-- neither, or says nothing. What ordinary clients differ in is left out.
+function _M.spelling(content_type, data)
+    local base, params = _M.header_params(content_type)
+    local how, found, kind, low = 0, {}, nil, string.lower(content_type)
+    if find(low, ';[ \t]*charset[ \t]*=[ \t]*"') or find(low, ';[ \t]*boundary[ \t]*=[ \t]*"') then
+        how = QUOTED
+    end
+    for name in pairs(params) do
+        if name ~= "charset" and name ~= "boundary" then
+            how = how + EXTRA
+            break
+        end
+    end
+    if base == _M.MULTIPART then
+        kind = "multipart"
+        if (params.boundary or "") ~= "" then
+            multipart(data, params.boundary, none, found)
+        end
+        local odd, blanks = dispositions(data)
+        how = how + (odd and CASE or 0) + (blanks and BLANKS or 0)
+    else
+        local known = known_kind(base)
+        if not known then
+            return nil
+        end
+        local charset = params.charset or ""
+        local name, texts = _M.charset_name(charset), _M.readings(data, charset)
+        local text = texts[#texts]
+        if name and signatures.get().ebcdic[name] then
+            how = how + CHARSET_CODES[name]
+        elseif #texts > 1 then                       -- UTF-16: which bytes come first, the body says best
+            local mark = sub(data, 1, 2)
+            local big = mark == "\254\255" or (mark ~= "\255\254"
+                and (name == "utf-16be" or (name ~= "utf-16le" and byte(data) == 0)))
+            text = big and texts[2] or text
+            how = how + CHARSET_CODES[big and "utf-16be" or "utf-16le"]
+        end
+        kind = known ~= "" and known or looks(text)
+        if kind == "json" then
+            json(text, none, found)
+            how = how + (needless_escape(text) and ESCAPED or 0)
+        elseif kind == "form" then
+            form(text, none, found)
+        else
+            return nil
+        end
+    end
+    local said = {}
+    for _, e in ipairs(found) do
+        if e[2] ~= "" then
+            said[#said + 1] = e[1] .. "\0" .. e[2]
+        end
+    end
+    if not said[1] then
+        return nil
+    end
+    table.sort(said)
+    return how, kind .. "\1" .. concat(said, "\1")
 end
 
 return _M
